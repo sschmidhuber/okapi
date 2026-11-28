@@ -154,9 +154,11 @@ QString highlightedTitle(const QString &title, const QStringList &terms, const Q
 
 // Item delegate that renders rich-text labels (the search highlight in chat
 // titles) through a QTextDocument: Qt's default delegate draws item text as
-// plain text, which would show the HTML markup literally. Everything else
-// (background, selection, icons) goes through the default painting with the
-// text blanked out, so only the text drawing differs.
+// plain text, which would show the HTML markup literally. For rich-text
+// items everything except the text is painted through the style with the
+// text blanked out (QStyledItemDelegate::paint() cannot be reused here: it
+// re-reads the raw text from the model in its own initStyleOption and would
+// draw the markup literally on top of the rich text drawn below).
 class SidebarItemDelegate : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
@@ -171,9 +173,11 @@ public:
         }
         const QString richText = opt.text;
         opt.text.clear();
-        QStyledItemDelegate::paint(painter, opt, index);
-        QStyle *style = opt.widget ? opt.widget->style() : QApplication::style();
-        const QRect textRect = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, opt.widget);
+        opt.features &= ~QStyleOptionViewItem::HasDisplay;
+        const QWidget *widget = opt.widget;
+        QStyle *style = widget ? widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
+        const QRect textRect = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, widget);
         if (textRect.isEmpty())
             return;
         const QColor textColor = (opt.state & QStyle::State_Selected)

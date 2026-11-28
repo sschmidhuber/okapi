@@ -4,11 +4,14 @@
 
 #include <QApplication>
 #include <QDropEvent>
+#include <QImage>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMimeData>
+#include <QPainter>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QStyleOptionViewItem>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QtTest>
@@ -212,6 +215,7 @@ private slots:
     void deletableSelectionExcludesRunningAndUnread();
     void deleteKeyEmitsDeletableSelection();
     void selectSessionClearsMultiSelection();
+    void searchHighlightRendersWithoutRawMarkup();
     void searchFiltersTreeExpandsHitsAndHidesRest();
     void searchHighlightsTitleMatches();
     void searchContentMatchShowsChatWithoutTitleMatch();
@@ -1082,6 +1086,69 @@ void TestSidebar::searchFiltersTreeExpandsHitsAndHidesRest() {
 }
 
 // A match in the chat title is highlighted in the item text (rich text).
+void TestSidebar::searchHighlightRendersWithoutRawMarkup() {
+    const QDateTime now = QDateTime::currentDateTime();
+    auto hit = makeSession(QStringLiteral("how to change background"), now);
+    const QVector<ChatSession *> sessions{hit.get()};
+
+    Sidebar sidebar;
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    auto *searchBox = sidebar.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(tree);
+    QVERIFY(searchBox);
+    sidebar.setSessions(sessions);
+    searchBox->setText(QStringLiteral("w"));
+    sidebar.setSearchResults({hit->id()});
+
+    auto *item = chatItem(tree, hit->id());
+    QVERIFY(item);
+    const QString html = item->text(0);
+    QVERIFY(Qt::mightBeRichText(html)); // the title carries highlight markup
+
+    const QColor hl = QApplication::palette().color(QPalette::Highlight);
+    const auto countPixels = [&](const QImage &img, auto matches) {
+        int count = 0;
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x)
+                if (matches(QColor(img.pixel(x, y))))
+                    ++count;
+        return count;
+    };
+    const auto paintItem = [&](const QString &text) {
+        item->setText(0, text);
+        QImage img(272, 24, QImage::Format_ARGB32);
+        img.fill(Qt::white);
+        QPainter p(&img);
+        QStyleOptionViewItem opt;
+        opt.rect = QRect(0, 0, 272, 24);
+        opt.font = QApplication::font();
+        tree->itemDelegate()->paint(&p, opt, tree->indexFromItem(item));
+        p.end();
+        return img;
+    };
+    const auto isInk = [](const QColor &c) { return c.red() + c.green() + c.blue() < 3 * 200; };
+    const auto isHighlight = [&](const QColor &c) {
+        return qAbs(c.red() - hl.red()) < 30 && qAbs(c.green() - hl.green()) < 30 &&
+               qAbs(c.blue() - hl.blue()) < 30;
+    };
+
+    // Control: the plain title paints only its own glyphs.
+    const QImage plainImg = paintItem(hit->title());
+    const int plainInk = countPixels(plainImg, isInk);
+    // The highlighted (rich-text) title must render the highlight span...
+    const QImage richImg = paintItem(html);
+    const int richHighlight = countPixels(richImg, isHighlight);
+    QVERIFY2(richHighlight > 20, "rich-text highlight span was not painted");
+    // ...and must NOT also paint the raw HTML markup on top of it (which
+    // would roughly double the ink of the plain-title control).
+    const int richInk = countPixels(richImg, isInk);
+    QVERIFY2(richInk <= plainInk * 3 / 2 + 20,
+             qPrintable(QStringLiteral("raw markup painted on top: ink %1 vs plain %2")
+                            .arg(richInk)
+                            .arg(plainInk)));
+    item->setText(0, html);
+}
+
 void TestSidebar::searchHighlightsTitleMatches() {
     const QDateTime now = QDateTime::currentDateTime();
     auto hit = makeSession(QStringLiteral("Kubernetes Deploy Notes"), now);
