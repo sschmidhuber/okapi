@@ -1088,7 +1088,11 @@ void TestSidebar::searchFiltersTreeExpandsHitsAndHidesRest() {
 // A match in the chat title is highlighted in the item text (rich text).
 void TestSidebar::searchHighlightRendersWithoutRawMarkup() {
     const QDateTime now = QDateTime::currentDateTime();
-    auto hit = makeSession(QStringLiteral("how to change background"), now);
+    // A one-character title keeps the test font-independent: the rendered
+    // highlight is a single glyph, while the raw markup string (the whole
+    // <span style="...">...</span> tag) is dozens of characters — painting
+    // both would be unmistakably more ink than the plain control.
+    auto hit = makeSession(QStringLiteral("w"), now);
     const QVector<ChatSession *> sessions{hit.get()};
 
     Sidebar sidebar;
@@ -1104,6 +1108,7 @@ void TestSidebar::searchHighlightRendersWithoutRawMarkup() {
     QVERIFY(item);
     const QString html = item->text(0);
     QVERIFY(Qt::mightBeRichText(html)); // the title carries highlight markup
+    QVERIFY(html.contains(QStringLiteral("<span")));
 
     const QColor hl = QApplication::palette().color(QPalette::Highlight);
     const auto countPixels = [&](const QImage &img, auto matches) {
@@ -1126,23 +1131,26 @@ void TestSidebar::searchHighlightRendersWithoutRawMarkup() {
         p.end();
         return img;
     };
-    const auto isInk = [](const QColor &c) { return c.red() + c.green() + c.blue() < 3 * 200; };
     const auto isHighlight = [&](const QColor &c) {
         return qAbs(c.red() - hl.red()) < 30 && qAbs(c.green() - hl.green()) < 30 &&
                qAbs(c.blue() - hl.blue()) < 30;
     };
+    // Ink = text glyphs (dark), excluding the highlight background itself.
+    const auto isInk = [&](const QColor &c) {
+        return c.red() + c.green() + c.blue() < 3 * 200 && !isHighlight(c);
+    };
 
-    // Control: the plain title paints only its own glyphs.
+    // Control: the plain title paints only its own glyph.
     const QImage plainImg = paintItem(hit->title());
     const int plainInk = countPixels(plainImg, isInk);
     // The highlighted (rich-text) title must render the highlight span...
     const QImage richImg = paintItem(html);
     const int richHighlight = countPixels(richImg, isHighlight);
-    QVERIFY2(richHighlight > 20, "rich-text highlight span was not painted");
-    // ...and must NOT also paint the raw HTML markup on top of it (which
-    // would roughly double the ink of the plain-title control).
+    QVERIFY2(richHighlight > 5, "rich-text highlight span was not painted");
+    // ...and must NOT also paint the raw HTML markup on top of it.
     const int richInk = countPixels(richImg, isInk);
-    QVERIFY2(richInk <= plainInk * 3 / 2 + 20,
+    qDebug() << "rich ink" << richInk << "plain ink" << plainInk << "highlight" << richHighlight;
+    QVERIFY2(richInk <= (plainInk * 3) + 40,
              qPrintable(QStringLiteral("raw markup painted on top: ink %1 vs plain %2")
                             .arg(richInk)
                             .arg(plainInk)));
