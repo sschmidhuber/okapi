@@ -185,6 +185,7 @@ private slots:
     void deletedSectionNotExpandedAfterDelete();
     void sidebarSearchFiltersChatsByTitleAndContent();
     void chatCycleRespectsSidebarSearchFilter();
+    void ctrlFShowsSidebarAndFocusesSearch();
 
 private:
     QTemporaryDir m_home;
@@ -1266,6 +1267,36 @@ void TestMainWindow::chatCycleRespectsSidebarSearchFilter() {
         sawC = window.currentSession()->id() == c;
     }
     QVERIFY(sawC);
+}
+
+// Ctrl+F (the "focusSearch" shortcut) focuses the sidebar's search field;
+// when the sidebar is hidden it is shown first. Any existing query text is
+// selected, so typing replaces it.
+void TestMainWindow::ctrlFShowsSidebarAndFocusesSearch() {
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *sidebar = window.findChild<Sidebar *>();
+    auto *searchBox = window.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(sidebar);
+    QVERIFY(searchBox);
+    QVERIFY(sidebar->isVisible());
+
+    // With the sidebar visible, Ctrl+F focuses the search field and selects
+    // its content.
+    searchBox->setText(QStringLiteral("abc"));
+    QTest::keyClick(&window, Qt::Key_F, Qt::ControlModifier);
+    QVERIFY(QApplication::focusWidget() == searchBox);
+    QCOMPARE(searchBox->selectedText(), QStringLiteral("abc"));
+
+    // Hide the sidebar (F9): the search field loses focus with it. Ctrl+F
+    // shows the sidebar again and focuses the search field.
+    QTest::keyClick(&window, Qt::Key_F9);
+    QVERIFY(!sidebar->isVisible());
+    QVERIFY(QApplication::focusWidget() != searchBox);
+    QTest::keyClick(&window, Qt::Key_F, Qt::ControlModifier);
+    QVERIFY(sidebar->isVisible());
+    QVERIFY(QApplication::focusWidget() == searchBox);
 }
 
 int main(int argc, char *argv[]) {

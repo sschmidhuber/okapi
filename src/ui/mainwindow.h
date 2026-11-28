@@ -172,6 +172,9 @@ private slots:
     // "toggleSidebar" shortcut); the visibility is persisted via
     // setSidebarVisible() so it survives restarts.
     void toggleSidebar();
+    // The "focusSearch" shortcut: shows the sidebar when hidden and focuses
+    // its search field (Ctrl+F by default).
+    void focusSidebarSearch();
     void onSessionSelected(const QUuid &id);
     // The sidebar's search field changed: runs the full-text search (chat
     // titles and message contents) in the database, pushes the matching

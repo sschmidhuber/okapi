@@ -313,6 +313,11 @@ bool Sidebar::searchActive() const {
     return !m_searchQuery.trimmed().isEmpty();
 }
 
+void Sidebar::focusSearchBox() {
+    m_ui->searchBox->setFocus(Qt::ShortcutFocusReason);
+    m_ui->searchBox->selectAll();
+}
+
 QStringList Sidebar::searchTerms() const {
     return m_searchQuery.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
 }

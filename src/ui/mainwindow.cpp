@@ -401,6 +401,14 @@ void MainWindow::toggleSidebar() {
     setSidebarVisible(!m_sidebar->isVisible());
 }
 
+void MainWindow::focusSidebarSearch() {
+    // Searching lives in the sidebar: reveal it when it is hidden, then
+    // move the focus into the search field.
+    if (!m_sidebar->isVisible())
+        setSidebarVisible(true);
+    m_sidebar->focusSearchBox();
+}
+
 void MainWindow::setSidebarVisible(bool visible) {
     if (!m_sidebar)
         return;
@@ -1189,6 +1197,10 @@ void MainWindow::createWindowShortcuts() {
     previousChatShortcut->setContext(Qt::WindowShortcut);
     connect(previousChatShortcut, &QShortcut::activated, this, [this]() { cycleChat(-1); });
     m_windowShortcuts.append(previousChatShortcut);
+    auto *searchShortcut = new QShortcut(m_shortcuts.sequence(QStringLiteral("focusSearch")), this);
+    searchShortcut->setContext(Qt::WindowShortcut);
+    connect(searchShortcut, &QShortcut::activated, this, &MainWindow::focusSidebarSearch);
+    m_windowShortcuts.append(searchShortcut);
 }
 
 void MainWindow::simulateStreamStartForTest() {
