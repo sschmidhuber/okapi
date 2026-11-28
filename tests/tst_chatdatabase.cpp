@@ -61,6 +61,11 @@ private slots:
     void openUsesWalAndNormalSync();
     void persistStreamResultAsyncPersistsFinishedStream();
     void persistStreamResultAsyncPersistsFailure();
+    void searchSessionsFindsTitleAndContentMatches();
+    void searchSessionsRequiresAllTerms();
+    void searchSessionsIsCaseInsensitiveAndEscapesWildcards();
+    void searchSessionsEmptyQueryMatchesNothing();
+    void searchSessionsIncludesDeletedSessions();
 
 private:
     ChatDatabase &db() { return m_database; }
@@ -954,6 +959,94 @@ void TestChatDatabase::attachmentsLoadedOnlyForRequestedMessages() {
     QCOMPARE(otherSession.size(), 1);
     QCOMPARE(otherSession.at(0).images.size(), 1);
     QCOMPARE(otherSession.at(0).images.at(0).data, QByteArrayLiteral("image-of-B"));
+}
+
+// Seeds a session with one user and one assistant message; on success
+// stores the session id string in idOut.
+static void seedSessionWithMessages(ChatDatabase &db, ChatSession &session, QString &idOut,
+                                    const QString &userText, const QString &assistantText) {
+    const auto sessionId = session.id().toString(QUuid::WithoutBraces);
+    QVERIFY(db.insertSession(session));
+    const auto userMsg = session.appendMessage(Role::User, userText);
+    QVERIFY(db.insertMessage(sessionId, userMsg.id.toString(QUuid::WithoutBraces),
+                             userMsg.roleName(), userMsg.content, userMsg.timestamp));
+    const auto assistantMsg = session.appendMessage(Role::Assistant, assistantText);
+    QVERIFY(db.insertMessage(sessionId, assistantMsg.id.toString(QUuid::WithoutBraces),
+                             assistantMsg.roleName(), assistantMsg.content,
+                             assistantMsg.timestamp));
+    idOut = sessionId;
+}
+
+void TestChatDatabase::searchSessionsFindsTitleAndContentMatches() {
+    ChatSession byTitle(QStringLiteral("Kubernetes cluster setup"), QStringLiteral("b"));
+    QString titleId;
+    seedSessionWithMessages(db(), byTitle, titleId, QStringLiteral("hi"),
+                            QStringLiteral("hello there"));
+    ChatSession byContent(QStringLiteral("Random chat"), QStringLiteral("b"));
+    QString contentId;
+    seedSessionWithMessages(db(), byContent, contentId, QStringLiteral("how do I configure nginx?"),
+                            QStringLiteral("edit the server block"));
+    ChatSession noMatch(QStringLiteral("Cooking"), QStringLiteral("b"));
+    QString otherId;
+    seedSessionWithMessages(db(), noMatch, otherId, QStringLiteral("pasta"),
+                            QStringLiteral("boil water"));
+
+    // Title match.
+    QCOMPARE(db().searchSessions(QStringLiteral("kubernetes")), QSet<QString>{titleId});
+    // Content match (in a user message and in an assistant message).
+    QCOMPARE(db().searchSessions(QStringLiteral("nginx")), QSet<QString>{contentId});
+    QCOMPARE(db().searchSessions(QStringLiteral("server block")), QSet<QString>{contentId});
+    // No match anywhere.
+    QCOMPARE(db().searchSessions(QStringLiteral("zebra")), QSet<QString>{});
+    QVERIFY(!db().searchSessions(QStringLiteral("kubernetes")).contains(otherId));
+}
+
+void TestChatDatabase::searchSessionsRequiresAllTerms() {
+    ChatSession session(QStringLiteral("Deploy notes"), QStringLiteral("b"));
+    QString id;
+    seedSessionWithMessages(db(), session, id, QStringLiteral("docker compose up"),
+                            QStringLiteral("use kubectl apply"));
+    // Both terms occur (title + content) -> match.
+    QCOMPARE(db().searchSessions(QStringLiteral("deploy kubectl")), QSet<QString>{id});
+    // One term missing -> no match.
+    QCOMPARE(db().searchSessions(QStringLiteral("deploy zebra")), QSet<QString>{});
+    // Extra whitespace between terms is fine.
+    QCOMPARE(db().searchSessions(QStringLiteral("  docker   compose  ")), QSet<QString>{id});
+}
+
+void TestChatDatabase::searchSessionsIsCaseInsensitiveAndEscapesWildcards() {
+    ChatSession session(QStringLiteral("MiXeD Case Title"), QStringLiteral("b"));
+    QString id;
+    seedSessionWithMessages(db(), session, id, QStringLiteral("Hello World"),
+                            QStringLiteral("plain answer"));
+    // Case-insensitive on title and content.
+    QCOMPARE(db().searchSessions(QStringLiteral("mixed case")), QSet<QString>{id});
+    QCOMPARE(db().searchSessions(QStringLiteral("HELLO")), QSet<QString>{id});
+    // LIKE wildcards in the query match literally, not as patterns.
+    QCOMPARE(db().searchSessions(QStringLiteral("100%")), QSet<QString>{});
+    ChatSession pct(QStringLiteral("Discounts"), QStringLiteral("b"));
+    QString pctId;
+    seedSessionWithMessages(db(), pct, pctId, QStringLiteral("100% off today"),
+                            QStringLiteral("nice"));
+    QCOMPARE(db().searchSessions(QStringLiteral("100%")), QSet<QString>{pctId});
+    QCOMPARE(db().searchSessions(QStringLiteral("100_")), QSet<QString>{});
+}
+
+void TestChatDatabase::searchSessionsEmptyQueryMatchesNothing() {
+    ChatSession session(QStringLiteral("Chat"), QStringLiteral("b"));
+    QString id;
+    seedSessionWithMessages(db(), session, id, QStringLiteral("hello"), QStringLiteral("hi"));
+    QVERIFY(db().searchSessions(QStringLiteral("")).isEmpty());
+    QVERIFY(db().searchSessions(QStringLiteral("   ")).isEmpty());
+}
+
+void TestChatDatabase::searchSessionsIncludesDeletedSessions() {
+    ChatSession session(QStringLiteral("Deleted chat"), QStringLiteral("b"));
+    QString id;
+    seedSessionWithMessages(db(), session, id, QStringLiteral("needle in hay"),
+                            QStringLiteral("answer"));
+    QVERIFY(db().setSessionDeletedAt(id, QDateTime::currentDateTime()));
+    QCOMPARE(db().searchSessions(QStringLiteral("needle")), QSet<QString>{id});
 }
 
 QTEST_GUILESS_MAIN(TestChatDatabase)

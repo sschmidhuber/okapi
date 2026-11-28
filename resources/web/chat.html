@@ -77,9 +77,48 @@
       }
       .msg pre {
         background: var(--code-bg);
-        padding: 8px;
+        /* right padding leaves room for the copy button (top right) */
+        padding: 8px 34px 8px 8px;
         border-radius: 6px;
         overflow-x: auto;
+        position: relative;
+      }
+      /* Copy button in the top-right corner of every code block: copies the
+     block's code text. */
+      .msg pre .code-copy-btn {
+        position: absolute;
+        top: 4px;
+        right: 4px;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--muted);
+        background: var(--code-bg);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .msg pre .code-copy-btn:hover {
+        color: var(--fg);
+        border-color: var(--muted);
+      }
+      .msg pre .code-copy-btn svg.icon {
+        width: 14px;
+        height: 14px;
+      }
+      /* Search hits in the message content (the sidebar's chat search). */
+      mark.search-hit {
+        background: #ffe066;
+        color: #1b1b1b;
+        border-radius: 2px;
+        padding: 0 1px;
+      }
+      html.dark mark.search-hit {
+        background: #8a6d00;
+        color: #fff;
       }
       .msg code {
         font-family: monospace;
@@ -444,18 +483,28 @@
         return html;
       }
 
+      // Breeze edit-copy-symbolic / checkmark icons, shared by the message
+      // copy button and the per-code-block copy buttons.
+      var COPY_ICON =
+        '<svg class="icon" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15 h-1.5 a1 1 0 0 1 -1 -1 v-10.5 a1 1 0 0 1 1 -1 h10.5 a1 1 0 0 1 1 1 v1.5"/></g></svg>';
+      var CHECK_ICON =
+        '<svg class="icon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 6L9 17l-5-5"/></svg>';
+
+      // Briefly swaps the given button's icon to a checkmark ("Copied").
+      function flashCopied(btn) {
+        btn.innerHTML = CHECK_ICON;
+        btn.style.color = 'var(--accent)';
+        clearTimeout(btn._timer);
+        btn._timer = setTimeout(function () {
+          btn.style.color = '';
+          btn.innerHTML = COPY_ICON;
+        }, 1500);
+      }
+
       function showCopied(el) {
         const copyBtn = el.querySelector('.copy-btn');
         if (!copyBtn) return;
-        copyBtn.innerHTML =
-          '<svg class="icon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 6L9 17l-5-5"/></svg>';
-        copyBtn.style.color = 'var(--accent)';
-        clearTimeout(copyBtn._timer);
-        copyBtn._timer = setTimeout(function () {
-          copyBtn.style.color = '';
-          copyBtn.innerHTML =
-            '<svg class="icon" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15 h-1.5 a1 1 0 0 1 -1 -1 v-10.5 a1 1 0 0 1 1 -1 h10.5 a1 1 0 0 1 1 1 v1.5"/></g></svg>';
-        }, 1500);
+        flashCopied(copyBtn);
       }
 
       // Copies a message's raw (markdown) content through the Qt clipboard via
@@ -484,6 +533,111 @@
           document.body.removeChild(ta);
           showCopied(el);
         }
+      }
+
+      // Copies arbitrary text (e.g. a code block) through the Qt clipboard
+      // via the web channel bridge, with JS clipboard fallbacks, and flashes
+      // the given button's check icon.
+      function copyTextWithFeedback(text, btn) {
+        if (window.qtBridge && window.qtBridge.copyToClipboard) {
+          window.qtBridge.copyToClipboard(text);
+          flashCopied(btn);
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(
+            function () {
+              flashCopied(btn);
+            },
+            function () {},
+          );
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          flashCopied(btn);
+        }
+      }
+
+      // Adds a copy button (top right) to every code block (<pre>) under
+      // root that does not have one yet; the button copies the block's code.
+      function decorateCodeBlocks(root) {
+        if (!root) return;
+        const pres = root.querySelectorAll('pre');
+        for (const pre of pres) {
+          if (pre.querySelector(':scope > .code-copy-btn')) continue;
+          const btn = document.createElement('button');
+          btn.className = 'code-copy-btn';
+          btn.title = 'Copy code';
+          btn.setAttribute('aria-label', 'Copy code');
+          btn.innerHTML = COPY_ICON;
+          const code = pre.innerText.replace(/\n$/, '');
+          btn.addEventListener('click', function (ev) {
+            ev.stopPropagation();
+            copyTextWithFeedback(code, btn);
+          });
+          pre.appendChild(btn);
+        }
+      }
+
+      // The sidebar chat search: the current query's terms, highlighted in
+      // the displayed chat's message bodies (set from the C++ side through
+      // setSearchQuery(); every message (re-)render re-applies it).
+      var searchTerms = [];
+
+      function escapeRegExp(s) {
+        return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      }
+
+      function clearSearchHighlight() {
+        const marks = document.querySelectorAll('#log mark.search-hit');
+        for (const mark of marks) {
+          const parent = mark.parentNode;
+          parent.replaceChild(document.createTextNode(mark.textContent), mark);
+          parent.normalize();
+        }
+      }
+
+      // Wraps every occurrence of the search terms in the text nodes of root
+      // in <mark class="search-hit"> (case-insensitive).
+      function applySearchHighlight(root) {
+        if (!searchTerms.length || !root) return;
+        const re = new RegExp('(' + searchTerms.map(escapeRegExp).join('|') + ')', 'gi');
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        for (const node of nodes) {
+          const text = node.nodeValue;
+          if (!text) continue;
+          re.lastIndex = 0;
+          if (!re.test(text)) continue;
+          re.lastIndex = 0;
+          const frag = document.createDocumentFragment();
+          let last = 0;
+          let m;
+          while ((m = re.exec(text)) !== null) {
+            if (m.index > last)
+              frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+            const mark = document.createElement('mark');
+            mark.className = 'search-hit';
+            mark.textContent = m[0];
+            frag.appendChild(mark);
+            last = m.index + m[0].length;
+          }
+          if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+          node.parentNode.replaceChild(frag, node);
+        }
+      }
+
+      function setSearchQuery(q) {
+        searchTerms = (q || '').split(/\s+/).filter(function (t) {
+          return t.length > 0;
+        });
+        clearSearchHighlight();
+        if (!searchTerms.length) return;
+        const roots = document.querySelectorAll('#log .msg .body, #log .tc-result');
+        for (const root of roots) applySearchHighlight(root);
       }
 
       function createThinkingElement(idx) {
@@ -533,7 +687,10 @@
         const resultWrap = d.querySelector('.tc-result-wrap');
         if (call.status !== 'running' && call.result) {
           resultWrap.style.display = '';
-          d.querySelector('.tc-result').innerHTML = renderMarkdown(call.result);
+          const resultEl = d.querySelector('.tc-result');
+          resultEl.innerHTML = renderMarkdown(call.result);
+          decorateCodeBlocks(resultEl);
+          applySearchHighlight(resultEl);
         } else {
           resultWrap.style.display = 'none';
         }
@@ -759,8 +916,7 @@
             actions.className = 'actions';
             const btn = document.createElement('button');
             btn.className = 'copy-btn';
-            btn.innerHTML =
-              '<svg class="icon" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15 h-1.5 a1 1 0 0 1 -1 -1 v-10.5 a1 1 0 0 1 1 -1 h10.5 a1 1 0 0 1 1 1 v1.5"/></g></svg>';
+            btn.innerHTML = COPY_ICON;
             btn.addEventListener('click', function (ev) {
               ev.stopPropagation();
               copyMessageContent(id);
@@ -834,6 +990,10 @@
           if (streaming) body.classList.add('cursor');
           else body.classList.remove('cursor');
         }
+        // Every code block gets a copy button (top right); the active search
+        // query's terms are highlighted in the rendered content.
+        decorateCodeBlocks(body);
+        applySearchHighlight(body);
         // Show the copy button for assistant messages only when streaming is done
         // and the message actually has answer content; a message that only
         // requested tool calls (empty body) must not get a button below the

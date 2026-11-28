@@ -561,6 +561,7 @@ void MainWindow::setupConnections() {
     connect(m_sidebar, &Sidebar::topicCreateRequested, this, &MainWindow::onTopicCreateRequested);
     connect(m_sidebar, &Sidebar::topicRenameRequested, this, &MainWindow::onTopicRenameRequested);
     connect(m_sidebar, &Sidebar::topicDeleteRequested, this, &MainWindow::onTopicDeleteRequested);
+    connect(m_sidebar, &Sidebar::searchTextChanged, this, &MainWindow::onSidebarSearchChanged);
     connect(m_composer, &Composer::sendRequested, this,
             [this](const QString &text, const QVector<ImageAttachment> &images,
                    const QVector<FileAttachment> &files) { onSend(text, images, files); });
@@ -1749,6 +1750,22 @@ void MainWindow::refreshSidebar() {
     m_sidebar->setTopics(m_topics);
     if (m_currentSession)
         m_sidebar->selectSession(m_currentSession->id());
+    // While a search is active, re-run it so newly arrived messages/chats
+    // are reflected in the filtered tree.
+    if (!m_searchQuery.trimmed().isEmpty())
+        onSidebarSearchChanged(m_searchQuery);
+}
+
+void MainWindow::onSidebarSearchChanged(const QString &query) {
+    m_searchQuery = query;
+    QSet<QUuid> matches;
+    if (!query.trimmed().isEmpty()) {
+        for (const QString &id : m_database.searchSessions(query))
+            matches.insert(QUuid(id));
+    }
+    m_sidebar->setSearchResults(matches);
+    // The selected chat's content highlights the matches as well.
+    m_chatView->setSearchQuery(query);
 }
 
 void MainWindow::refreshBackendSelector() {

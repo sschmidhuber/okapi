@@ -602,6 +602,45 @@ int ChatDatabase::messageCount(const QString &sessionId) const {
     return query.value(0).toInt();
 }
 
+QSet<QString> ChatDatabase::searchSessions(const QString &query) const {
+    QSet<QString> result;
+    const QStringList terms = query.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (terms.isEmpty())
+        return result;
+    // Escape LIKE wildcards so the terms match literally; lower() on both
+    // sides makes the match case-insensitive (ASCII).
+    const auto likePattern = [](const QString &term) {
+        QString escaped = term;
+        escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"))
+            .replace(QLatin1Char('%'), QStringLiteral("\\%"))
+            .replace(QLatin1Char('_'), QStringLiteral("\\_"));
+        return QStringLiteral("%") + escaped + QStringLiteral("%");
+    };
+    QStringList conditions;
+    QVariantList bindings;
+    for (const QString &term : terms) {
+        const QString pattern = likePattern(term);
+        conditions.append(QStringLiteral("(lower(title) LIKE lower(?) ESCAPE '\\' OR EXISTS "
+                                         "(SELECT 1 FROM messages m WHERE m.session_id = "
+                                         "sessions.id AND lower(m.content) LIKE lower(?) ESCAPE "
+                                         "'\\'))"));
+        bindings.append(pattern);
+        bindings.append(pattern);
+    }
+    QSqlQuery statement(m_database);
+    statement.prepare(QStringLiteral("SELECT id FROM sessions WHERE ") +
+                      conditions.join(QStringLiteral(" AND ")));
+    for (const QVariant &binding : bindings)
+        statement.addBindValue(binding);
+    if (!statement.exec()) {
+        m_lastError = statement.lastError().text();
+        return result;
+    }
+    while (statement.next())
+        result.insert(statement.value(0).toString());
+    return result;
+}
+
 void ChatDatabase::insertBackend(const BackendConfig &config) {
     execute(QStringLiteral("INSERT INTO backends (id, name, kind, base_url, api_key, "
                            "default_model, enabled, context_window) "

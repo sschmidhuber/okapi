@@ -11,6 +11,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QDateTime>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
@@ -182,6 +183,7 @@ private slots:
     void renameChatUpdatesSidebar();
     void dragAndDropMovesChatsBetweenSectionsAndTopics();
     void deletedSectionNotExpandedAfterDelete();
+    void sidebarSearchFiltersChatsByTitleAndContent();
 
 private:
     QTemporaryDir m_home;
@@ -1165,6 +1167,58 @@ void TestMainWindow::recentChatsArePrefetchedInBackground() {
     QCOMPARE(recent->messages().constFirst().content, QStringLiteral("hello recent"));
     // Prefetching must not change which chat is shown: still the new chat.
     QCOMPARE(window.currentSession()->title(), QStringLiteral("New chat"));
+}
+
+// The sidebar's search field filters the chat tree by chat title and by
+// message content (full-text search in the database); title matches are
+// highlighted, and clearing the search restores the tree while the selected
+// chat stays active.
+void TestMainWindow::sidebarSearchFiltersChatsByTitleAndContent() {
+    const QDateTime now = QDateTime::currentDateTime();
+    const QUuid titleId = QUuid::createUuid();
+    seedStoredChat(titleId, QStringLiteral("Kubernetes migration"), QStringLiteral("hello"), now);
+    const QUuid contentId = QUuid::createUuid();
+    seedStoredChat(contentId, QStringLiteral("Random notes"), QStringLiteral("the needle is here"),
+                   now.addSecs(-60));
+    const QUuid otherId = QUuid::createUuid();
+    seedStoredChat(otherId, QStringLiteral("Cooking"), QStringLiteral("pasta recipe"),
+                   now.addSecs(-120));
+
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.selectSessionForTest(otherId);
+    QCOMPARE(window.currentSession()->id(), otherId);
+
+    auto *tree = window.findChild<QTreeWidget *>();
+    auto *searchBox = window.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(tree);
+    QVERIFY(searchBox);
+    QVERIFY(sidebarHasSession(window, titleId));
+    QVERIFY(sidebarHasSession(window, contentId));
+    QVERIFY(sidebarHasSession(window, otherId));
+
+    // Content match: only the chat whose message contains the term stays.
+    searchBox->setText(QStringLiteral("needle"));
+    QVERIFY(sidebarHasSession(window, contentId));
+    QVERIFY(!sidebarHasSession(window, titleId));
+    QVERIFY(!sidebarHasSession(window, otherId));
+
+    // Title match: highlighted in the tree item.
+    searchBox->setText(QStringLiteral("kubernetes"));
+    QVERIFY(sidebarHasSession(window, titleId));
+    QVERIFY(!sidebarHasSession(window, contentId));
+    auto *item = findSessionItem(tree, titleId);
+    QVERIFY(item);
+    QVERIFY(item->text(0).contains(QStringLiteral("<span")));
+
+    // Clearing the search restores all chats; the selected chat is still
+    // the one that was active before the search.
+    searchBox->setText(QStringLiteral(""));
+    QVERIFY(sidebarHasSession(window, titleId));
+    QVERIFY(sidebarHasSession(window, contentId));
+    QVERIFY(sidebarHasSession(window, otherId));
+    QCOMPARE(window.currentSession()->id(), otherId);
 }
 
 int main(int argc, char *argv[]) {

@@ -56,6 +56,11 @@ public:
     // Whether assistant messages show their output token throughput (t/s)
     // next to the copy button; re-renders the current session on change.
     void setShowThroughput(bool enabled);
+    // The sidebar's chat search: the page highlights every occurrence of
+    // the query's terms in the displayed (selected) chat's messages. An
+    // empty query clears the highlighting. Re-applied on page load and
+    // session switches.
+    void setSearchQuery(const QString &query);
     // Dark mode of the web content (chat.html setTheme()); re-applied when
     // the page finishes loading.
     void setDarkMode(bool dark);
@@ -90,6 +95,7 @@ private:
     bool m_ready = false;
     bool m_showThroughput = false;
     bool m_darkMode = false;
+    QString m_searchQuery;
 };
 
 } // namespace okapi
