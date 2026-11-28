@@ -184,6 +184,7 @@ private slots:
     void dragAndDropMovesChatsBetweenSectionsAndTopics();
     void deletedSectionNotExpandedAfterDelete();
     void sidebarSearchFiltersChatsByTitleAndContent();
+    void chatCycleRespectsSidebarSearchFilter();
 
 private:
     QTemporaryDir m_home;
@@ -1219,6 +1220,52 @@ void TestMainWindow::sidebarSearchFiltersChatsByTitleAndContent() {
     QVERIFY(sidebarHasSession(window, contentId));
     QVERIFY(sidebarHasSession(window, otherId));
     QCOMPARE(window.currentSession()->id(), otherId);
+}
+
+// While a sidebar search is active, Ctrl+Tab / Ctrl+Shift+Tab cycle only
+// over the chats still visible in the sidebar (the search hits), never over
+// the hidden ones.
+void TestMainWindow::chatCycleRespectsSidebarSearchFilter() {
+    const QDateTime now = QDateTime::currentDateTime();
+    const QUuid a = QUuid::createUuid();
+    seedStoredChat(a, QStringLiteral("ChatA"), QStringLiteral("xan one"), now);
+    const QUuid b = QUuid::createUuid();
+    seedStoredChat(b, QStringLiteral("ChatB"), QStringLiteral("xan two"), now.addSecs(-60));
+    const QUuid c = QUuid::createUuid();
+    seedStoredChat(c, QStringLiteral("ChatC"), QStringLiteral("zzz three"), now.addSecs(-120));
+
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.selectSessionForTest(a);
+    QCOMPARE(window.currentSession()->id(), a);
+
+    auto *searchBox = window.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(searchBox);
+    // "xan" matches only the contents of a and b; c stays hidden.
+    searchBox->setText(QStringLiteral("xan"));
+    QVERIFY(sidebarHasSession(window, a));
+    QVERIFY(sidebarHasSession(window, b));
+    QVERIFY(!sidebarHasSession(window, c));
+
+    // Visual order is newest first: [a, b]. Cycling from a wraps to b, then
+    // back to a; the hidden chat c is never selected.
+    QTest::keyClick(&window, Qt::Key_Tab, Qt::ControlModifier);
+    QCOMPARE(window.currentSession()->id(), b);
+    QTest::keyClick(&window, Qt::Key_Tab, Qt::ControlModifier);
+    QCOMPARE(window.currentSession()->id(), a);
+    QTest::keyClick(&window, Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(window.currentSession()->id(), b);
+
+    // Clearing the search makes all chats cyclable again.
+    searchBox->setText(QStringLiteral(""));
+    QVERIFY(sidebarHasSession(window, c));
+    bool sawC = false;
+    for (int i = 0; i < 8 && !sawC; ++i) {
+        QTest::keyClick(&window, Qt::Key_Tab, Qt::ControlModifier);
+        sawC = window.currentSession()->id() == c;
+    }
+    QVERIFY(sawC);
 }
 
 int main(int argc, char *argv[]) {

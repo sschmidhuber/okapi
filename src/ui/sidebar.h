@@ -81,6 +81,9 @@ public:
 
     // The current search-field text (empty when no search is active).
     [[nodiscard]] QString searchQuery() const { return m_searchQuery; }
+    // The chat ids currently visible in the tree, in visual (top-to-bottom)
+    // order — while a search is active this is the filtered (matching) set.
+    [[nodiscard]] QList<QUuid> visibleSessionIds() const;
     // Session ids matching the current search (title or message content,
     // from the database). While searchQuery() is non-empty the tree shows
     // only these chats; an empty query ignores the results.

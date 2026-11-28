@@ -221,6 +221,7 @@ private slots:
     void searchContentMatchShowsChatWithoutTitleMatch();
     void searchWithoutMatchesHidesEverything();
     void clearingSearchRestoresTreeAndKeepsSelection();
+    void visibleSessionIdsFollowsTreeOrderAndFilter();
 };
 
 void TestSidebar::firstBuildExpandsOnlyToday() {
@@ -1258,6 +1259,38 @@ void TestSidebar::clearingSearchRestoresTreeAndKeepsSelection() {
     QCOMPARE(countChatItems(tree), 2);
     QCOMPARE(tree->topLevelItemCount(), 4);
     QCOMPARE(sidebar.currentSessionId(), a->id());
+}
+
+// visibleSessionIds() returns the chats currently in the tree in visual
+// top-to-bottom order; while a search is active only the matching chats.
+void TestSidebar::visibleSessionIdsFollowsTreeOrderAndFilter() {
+    const QDateTime now = QDateTime::currentDateTime();
+    auto pinned = makeSession(QStringLiteral("pinned chat"), now.addDays(-2));
+    pinned->setPinned(true);
+    auto today = makeSession(QStringLiteral("today chat"), now);
+    auto yesterday = makeSession(QStringLiteral("yesterday chat"), now.addDays(-1));
+    const QVector<ChatSession *> sessions{pinned.get(), today.get(), yesterday.get()};
+
+    Sidebar sidebar;
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    auto *searchBox = sidebar.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(tree);
+    QVERIFY(searchBox);
+    sidebar.setSessions(sessions);
+
+    // Visual order: "Pinned" section first, then the date groups newest first.
+    const QList<QUuid> allVisible{pinned->id(), today->id(), yesterday->id()};
+    QCOMPARE(sidebar.visibleSessionIds(), allVisible);
+
+    // While searching, only the matching chat is visible (and returned).
+    searchBox->setText(QStringLiteral("today"));
+    sidebar.setSearchResults({today->id()});
+    const QList<QUuid> onlyToday{today->id()};
+    QCOMPARE(sidebar.visibleSessionIds(), onlyToday);
+
+    // Clearing the search restores the full visible list.
+    searchBox->setText(QStringLiteral(""));
+    QCOMPARE(sidebar.visibleSessionIds(), allVisible);
 }
 
 // Sidebar is a QWidget, so the test needs a QApplication; force the

@@ -317,6 +317,23 @@ QStringList Sidebar::searchTerms() const {
     return m_searchQuery.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
 }
 
+QList<QUuid> Sidebar::visibleSessionIds() const {
+    QList<QUuid> ids;
+    const std::function<void(const QTreeWidgetItem *)> walk = [&](const QTreeWidgetItem *item) {
+        if (!item->data(0, kIsGroupRole).toBool()) {
+            const QUuid id(item->data(0, kSessionIdRole).toString());
+            if (!id.isNull())
+                ids.append(id);
+            return;
+        }
+        for (int i = 0; i < item->childCount(); ++i)
+            walk(item->child(i));
+    };
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
+        walk(m_tree->topLevelItem(i));
+    return ids;
+}
+
 QStringList Sidebar::collectExpandedKeys() const {
     // Remembers which group items were expanded so a rebuild keeps the state.
     QStringList expandedKeys;

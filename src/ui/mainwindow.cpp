@@ -789,18 +789,30 @@ ChatSession *MainWindow::sessionForTest(const QUuid &id) const {
 
 void MainWindow::cycleChat(int direction) {
     // Deleted chats (sidebar "Deleted" section) are not part of the cycle.
+    // While a sidebar search is active, the cycle only covers the chats
+    // still visible in the sidebar (the search hits), in their visual
+    // top-to-bottom order.
     QVector<ChatSession *> cyclable;
-    for (auto *session : m_sessions) {
-        if (!session->deletedAt().isValid())
-            cyclable.push_back(session);
+    if (!m_sidebar->searchQuery().trimmed().isEmpty()) {
+        for (const QUuid &id : m_sidebar->visibleSessionIds()) {
+            const auto it = std::ranges::find_if(
+                m_sessions, [&id](const ChatSession *s) { return s->id() == id; });
+            if (it != m_sessions.end() && !(*it)->deletedAt().isValid())
+                cyclable.push_back(*it);
+        }
+    } else {
+        for (auto *session : m_sessions) {
+            if (!session->deletedAt().isValid())
+                cyclable.push_back(session);
+        }
+        // The sidebar lists chats sorted by last activity (newest first);
+        // cycling walks that visual order and wraps around at both ends.
+        std::ranges::sort(cyclable, [](const ChatSession *a, const ChatSession *b) {
+            return a->lastActivityAt() > b->lastActivityAt();
+        });
     }
     if (cyclable.isEmpty())
         return;
-    // The sidebar lists chats sorted by last activity (newest first);
-    // cycling walks that visual order and wraps around at both ends.
-    std::ranges::sort(cyclable, [](const ChatSession *a, const ChatSession *b) {
-        return a->lastActivityAt() > b->lastActivityAt();
-    });
     const int count = static_cast<int>(cyclable.size());
     int index = 0;
     for (int i = 0; i < count; ++i) {
