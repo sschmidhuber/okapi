@@ -244,10 +244,6 @@ private slots:
 
 private:
     void setupUi();
-    // Creates the chat web view on first show (not in setupUi()): constructing
-    // a QWebEngineView initializes Qt WebEngine and loads the chat page, which
-    // would otherwise delay the first paint; created after show instead.
-    void ensureChatView();
     // Applies and persists the sidebar visibility (ui/sidebarVisible in
     // okapi.conf) and keeps the toolbar button's checked state in sync.
     void setSidebarVisible(bool visible);
@@ -526,8 +522,9 @@ private:
     // While true (during the constructor), MCP reconnects and model detection
     // are deferred until after the window is shown.
     bool m_startupPending = true;
-    // Set once the lazy chat view creation has been scheduled from paintEvent.
-    bool m_chatViewScheduled = false;
+    // Set once the chat page load has been scheduled (first paint, or the
+    // 250 ms fallback in showEvent).
+    bool m_chatLoadScheduled = false;
 };
 
 } // namespace okapi

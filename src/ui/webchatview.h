@@ -51,6 +51,11 @@ class WebChatView : public QWebEngineView {
 public:
     explicit WebChatView(QWidget *parent = nullptr);
 
+    // Starts loading the chat page. Called by the main window after the
+    // first paint (the view itself is created before show() so the window
+    // is never recreated); idempotent.
+    void loadPage();
+
     void setSession(ChatSession *session);
     void prependMessages(const QVector<Message> &messages);
     // Whether assistant messages show their output token throughput (t/s)
@@ -88,6 +93,7 @@ private:
     QWebChannel *m_channel = nullptr;
     WebChatBridge *m_bridge = nullptr;
     bool m_ready = false;
+    bool m_loadStarted = false;
     bool m_showThroughput = false;
     bool m_darkMode = false;
 };

@@ -179,6 +179,14 @@ WebChatView::WebChatView(QWidget *parent) : QWebEngineView(parent) {
     // composer's attachment strip; a highlight marks the drop target.
     setAcceptDrops(true);
 
+    // The page is not loaded here: loadPage() is called after the first
+    // paint, so the renderer work does not delay the first frame.
+}
+
+void WebChatView::loadPage() {
+    if (m_loadStarted)
+        return;
+    m_loadStarted = true;
     startupProfile::mark(QStringLiteral("chat page load started"));
     setUrl(QUrl(QStringLiteral("qrc:/resources/web/chat.html")));
 }

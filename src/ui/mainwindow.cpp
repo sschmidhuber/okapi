@@ -284,11 +284,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_mcpManager(&m_m
     startupProfile::mark(QStringLiteral("ctor begin"));
     setWindowTitle(tr("Okapi"));
     resize(1100, 720);
-    // The chat web view (QWebEngineView) is created lazily after the first
-    // paint. A WebEngine widget needs a native window handle; adding it to an
-    // already-shown non-native window would recreate the top-level window
-    // (visible close+reopen). Make the main window native up front instead.
-    setAttribute(Qt::WA_NativeWindow);
 
     if (!openDatabase())
         setStatusBase(tr("Warning: chat storage unavailable, chats will not be "
@@ -359,32 +354,14 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_mcpManager(&m_m
     startupProfile::mark(QStringLiteral("ctor end"));
 }
 
-void MainWindow::ensureChatView() {
-    if (m_chatView)
-        return;
-    // The chat web view is created only once the window is shown: the
-    // QWebEngineView constructor initializes Qt WebEngine (spawns the
-    // Chromium processes) and loads the chat page, which would otherwise
-    // happen before the first paint and delay startup.
-    m_chatView = new WebChatView(m_ui->chatViewHost);
-    m_ui->chatMarginLayout->insertWidget(0, m_chatView);
-    m_chatView->setShowThroughput(m_uiSettings.showThroughput());
-    m_chatView->setDarkMode(m_darkMode);
-    connect(m_chatView, &WebChatView::messageEditRequested, this, &MainWindow::startEditMessage);
-    setupChatViewConnections();
-    m_chatView->setSession(m_currentSession);
-    m_chatView->setVisible(!m_emptyLabel->isVisible());
-    startupProfile::mark(QStringLiteral("WebChatView ensured (after show)"));
-}
-
 void MainWindow::showEvent(QShowEvent *event) {
     startupProfile::mark(QStringLiteral("showEvent"));
     QMainWindow::showEvent(event);
     // Fallback in case no paint event is delivered promptly (some platforms
-    // paint lazily): the chat view must exist shortly after show regardless.
-    if (!m_chatViewScheduled) {
-        m_chatViewScheduled = true;
-        QTimer::singleShot(250, this, [this]() { ensureChatView(); });
+    // paint lazily): the chat page must load shortly after show regardless.
+    if (!m_chatLoadScheduled) {
+        m_chatLoadScheduled = true;
+        QTimer::singleShot(250, this, [this]() { m_chatView->loadPage(); });
     }
     // The chat composer is where a conversation starts: focus it on every
     // show of the main window (first launch and re-show alike) so the user
@@ -396,13 +373,13 @@ void MainWindow::showEvent(QShowEvent *event) {
 
 void MainWindow::paintEvent(QPaintEvent *event) {
     QMainWindow::paintEvent(event);
-    // Create the chat web view only after the first frame has been painted:
-    // the QWebEngineView constructor spawns the Chromium processes, which
-    // would otherwise delay the first presented frame. The singleShot(0)
-    // fires after the current paint pass (and its backing-store flush).
-    if (!m_chatViewScheduled) {
-        m_chatViewScheduled = true;
-        QTimer::singleShot(0, this, [this]() { ensureChatView(); });
+    // Start loading the chat page only after the first frame has been
+    // painted: the singleShot(0) fires after the current paint pass (and
+    // its backing-store flush), so the renderer work does not delay the
+    // first presented frame.
+    if (!m_chatLoadScheduled) {
+        m_chatLoadScheduled = true;
+        QTimer::singleShot(0, this, [this]() { m_chatView->loadPage(); });
     }
 }
 
@@ -428,6 +405,14 @@ void MainWindow::setupUi() {
     m_stopButton = m_ui->stopButton;
     m_cancelEditButton = m_ui->cancelEditButton;
     m_speakButton = m_ui->speakButton;
+
+    // The chat web view is created here, before the window is shown: a
+    // QWebEngineView created only after show() would recreate the top-level
+    // window (visible close/reopen). Only the page load is deferred until
+    // after the first paint (see showEvent/paintEvent); the engine init in
+    // the view constructor is the remaining pre-paint cost.
+    m_chatView = new WebChatView(m_ui->chatViewHost);
+    m_ui->chatMarginLayout->insertWidget(0, m_chatView);
 
     // Icons need the current theme (re-set on theme changes as well).
     m_newChatButton->setIcon(
@@ -576,6 +561,8 @@ void MainWindow::setupConnections() {
             closePromptMenu();
     });
     connect(&m_shortcuts, &ShortcutRegistry::changed, this, &MainWindow::reapplyShortcuts);
+    m_chatView->setShowThroughput(m_uiSettings.showThroughput());
+    m_chatView->setDarkMode(m_darkMode);
     connect(&m_uiSettings, &UiSettings::changed, this, &MainWindow::onUiSettingsChanged);
     // In Auto mode also follow live OS color-scheme changes.
     connect(qApp->styleHints(), &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme) {
@@ -666,6 +653,8 @@ void MainWindow::setupConnections() {
     });
     connect(m_stopButton, &QPushButton::clicked, this, &MainWindow::onStop);
     connect(m_cancelEditButton, &QPushButton::clicked, this, &MainWindow::cancelEditMessage);
+    connect(m_chatView, &WebChatView::messageEditRequested, this, &MainWindow::startEditMessage);
+    setupChatViewConnections();
     connect(m_modelPicker, &ModelPickerButton::backendSelected, this, [this](const QString &id) {
         if (m_currentSession && !id.isEmpty()) {
             m_currentSession->setBackendId(id);
@@ -820,8 +809,7 @@ void MainWindow::onSessionSelected(const QUuid &id) {
     // already prefetched in the background by then).
     if (m_currentSession)
         loadInitialMessages(m_currentSession);
-    if (m_chatView)
-        m_chatView->setSession(m_currentSession);
+    m_chatView->setSession(m_currentSession);
     m_sidebar->selectSession(id);
     // The composer now shows the newly selected chat's unsent draft.
     loadDraftIntoComposer();
@@ -906,8 +894,7 @@ void MainWindow::softDeleteSession(const QUuid &id) {
     m_unreadSessions.remove(id);
     if (session == m_currentSession) {
         m_currentSession = nullptr;
-        if (m_chatView)
-            m_chatView->setSession(nullptr);
+        m_chatView->setSession(nullptr);
     }
     refreshSidebar();
     if (!m_currentSession)
@@ -1135,8 +1122,7 @@ void MainWindow::deleteSession(const QUuid &id) {
             cancelContext(*it);
             if (*it == m_currentSession) {
                 m_currentSession = nullptr;
-                if (m_chatView)
-                    m_chatView->setSession(nullptr);
+                m_chatView->setSession(nullptr);
             }
             if (m_database.isOpen())
                 m_database.deleteSession((*it)->id().toString(QUuid::WithoutBraces));
@@ -1587,8 +1573,7 @@ void MainWindow::loadOlderMessages(ChatSession *session) {
     }
     if (!older.isEmpty()) {
         session->prependMessages(older);
-        if (m_chatView)
-            m_chatView->prependMessages(older);
+        m_chatView->prependMessages(older);
         // Track how many DB rows sit above the live tail: previously paged-in
         // history plus the live messages themselves.
         session->setProperty("okapi_loadedCount", session->property("okapi_loadedCount").toInt() +
@@ -1671,7 +1656,7 @@ void MainWindow::applyPrefetchedMessages(const QString &sessionId,
             appendStoredMessage(session, stored);
         session->setProperty("okapi_loadedCount", loadedCount);
         session->setProperty("okapi_messagesLoaded", true);
-        if (session == m_currentSession && m_chatView)
+        if (session == m_currentSession)
             m_chatView->setSession(m_currentSession);
         return;
     }
@@ -2731,8 +2716,7 @@ void MainWindow::updateEmptyState() {
     const bool noBackends = m_registry.backends().isEmpty();
     const bool noSession = m_currentSession == nullptr;
     m_emptyLabel->setVisible(noBackends || noSession);
-    if (m_chatView)
-        m_chatView->setVisible(!m_emptyLabel->isVisible());
+    m_chatView->setVisible(!m_emptyLabel->isVisible());
     if (noBackends)
         m_emptyLabel->setText(tr("No backends configured yet.\n\n"
                                  "Open \"Settings… → Model backends\" to add Ollama, llama.cpp,\n"
