@@ -45,6 +45,10 @@ struct CliOptions {
 [[nodiscard]] bool parseCliArguments(const QStringList &arguments, CliOptions &options,
                                      QString &error);
 
+// The full --help text: usage, options, and the arguments with the commands
+// (chats, models, session) listed below "message".
+[[nodiscard]] QString cliHelpText();
+
 [[nodiscard]] bool parseCliFormat(const QString &name, CliFormat &format);
 
 // True when the positional arguments select the "chats" command.

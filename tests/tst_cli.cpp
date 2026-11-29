@@ -173,6 +173,7 @@ private slots:
     void parseSessionCommand();
     void parseSessionCommandArgumentCount();
     void parseHelpAndVersion();
+    void helpListsCommandsBelowMessage();
     void formatTextOutput();
     void formatMarkdownOutput();
     void formatJsonOutput();
@@ -1203,6 +1204,27 @@ void TestCli::terminalStreamTable() {
     QVERIFY(out.contains(QStringLiteral("1  22")));
     QVERIFY(out.contains(QChar(0x2500)));
     QVERIFY(!out.contains(QLatin1Char('|')));
+}
+
+void TestCli::helpListsCommandsBelowMessage() {
+    const QString help = cliHelpText();
+    QVERIFY(help.contains(QStringLiteral("Usage:")));
+    QVERIFY(help.contains(QStringLiteral("[message|command]")));
+    // In the Arguments section the commands are listed below "message", each
+    // with its own description.
+    const QString arguments = help.section(QStringLiteral("Arguments:"), 1);
+    const qsizetype messagePos = arguments.indexOf(QStringLiteral("\n  message "));
+    const qsizetype chatsPos = arguments.indexOf(QStringLiteral("\n  chats "));
+    const qsizetype modelsPos = arguments.indexOf(QStringLiteral("\n  models "));
+    const qsizetype sessionPos = arguments.indexOf(QStringLiteral("\n  session <session-id>"));
+    QVERIFY(messagePos >= 0);
+    QVERIFY(messagePos < chatsPos);
+    QVERIFY(chatsPos < modelsPos);
+    QVERIFY(modelsPos < sessionPos);
+    QVERIFY(arguments.contains(QStringLiteral("List all chats with their session IDs.")));
+    QVERIFY(
+        arguments.contains(QStringLiteral("List all available models of all enabled backends.")));
+    QVERIFY(arguments.contains(QStringLiteral("Activate the chat with this session ID")));
 }
 
 QTEST_GUILESS_MAIN(TestCli)

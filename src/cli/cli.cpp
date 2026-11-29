@@ -75,16 +75,17 @@ void setupCliParser(QCommandLineParser &parser) {
                       QStringLiteral("path")});
     parser.addPositionalArgument(
         QStringLiteral("message"),
-        QObject::tr("User message, or a command: \"chats\" lists all chats with their session "
-                    "IDs, \"models\" lists all available models, \"session <id>\" activates a "
-                    "chat so the next message continues it."),
+        QObject::tr("User message to send; continues the last active chat unless -n is given."),
         QStringLiteral("[message|command]"));
-}
-
-QString cliHelpText() {
-    QCommandLineParser parser;
-    setupCliParser(parser);
-    return parser.helpText();
+    // The commands are listed as their own arguments below "message".
+    parser.addPositionalArgument(QStringLiteral("chats"),
+                                 QObject::tr("List all chats with their session IDs."));
+    parser.addPositionalArgument(QStringLiteral("models"),
+                                 QObject::tr("List all available models of all enabled backends."));
+    parser.addPositionalArgument(
+        QStringLiteral("session <session-id>"),
+        QObject::tr("Activate the chat with this session ID, so the next message continues it "
+                    "(run \"chats\" to list all chats)."));
 }
 
 void saveLastModelForBackend(const QString &backendId, const QString &model) {
@@ -155,6 +156,12 @@ QString markdownEscape(QString text) {
 }
 
 } // namespace
+
+QString cliHelpText() {
+    QCommandLineParser parser;
+    setupCliParser(parser);
+    return parser.helpText();
+}
 
 bool parseCliFormat(const QString &name, CliFormat &format) {
     const QString lower = name.trimmed().toLower();
