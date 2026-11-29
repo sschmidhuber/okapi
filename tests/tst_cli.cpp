@@ -26,10 +26,13 @@ struct FakeState {
     int lastHistorySize = 0;
     QString lastModel;
     QString failWith;
+    int failStatus = 0;
     QString reasoning;
     QString reply;
     bool chunked = false;
     QStringList models = {QStringLiteral("fake-model"), QStringLiteral("fake-model-2")};
+    // Optional per-backend model lists, keyed by backend id (with braces).
+    QHash<QString, QStringList> modelsByBackend;
 };
 
 class FakeBackend : public IBackend {
@@ -38,7 +41,9 @@ public:
         : IBackend(std::move(config)), m_state(state) {}
 
     void listModels() override {
-        QTimer::singleShot(0, this, [this] { emit modelsReady(m_state->models); });
+        const QStringList models =
+            m_state->modelsByBackend.value(config().id.toString(), m_state->models);
+        QTimer::singleShot(0, this, [this, models] { emit modelsReady(models); });
     }
 
     void sendMessage(ChatSession *session, const QString &model,
@@ -51,7 +56,7 @@ public:
             beginAssistantMessage(session, continueMessageId, accumulated, accumulatedReasoning);
         QTimer::singleShot(0, this, [this, id] {
             if (!m_state->failWith.isEmpty()) {
-                emit failed(id, m_state->failWith, 0);
+                emit failed(id, m_state->failWith, m_state->failStatus);
                 return;
             }
             if (!m_state->reasoning.isEmpty())
@@ -74,19 +79,28 @@ private:
     FakeState *m_state;
 };
 
-// Creates a fresh chat database with one enabled backend and returns its id.
-QString makeDatabaseWithBackend(const QString &path) {
+// Adds one enabled backend to an existing chat database and returns its id.
+QString addBackend(const QString &dbPath, const QString &name) {
     ChatDatabase database;
-    if (!database.open(path))
+    if (!database.open(dbPath))
         return {};
     BackendRegistry registry;
     registry.load(database);
-    auto &config = registry.add(QStringLiteral("Fake backend"), BackendKind::Ollama);
+    auto &config = registry.add(name, BackendKind::Ollama);
     config.baseUrl = QStringLiteral("http://127.0.0.1:1");
     config.enabled = true;
     registry.save();
     database.close();
     return config.id.toString();
+}
+
+// Creates a fresh chat database with one enabled backend and returns its id.
+QString makeDatabaseWithBackend(const QString &path) {
+    ChatDatabase database;
+    if (!database.open(path))
+        return {};
+    database.close();
+    return addBackend(path, QStringLiteral("Fake backend"));
 }
 
 // Sets the CLI default model (as the GUI's Settings > Models > Defaults tab
@@ -192,7 +206,11 @@ private slots:
     void runnerSessionCommandInvalidId();
     void runnerNoModelWithoutCliDefault();
     void runnerModelOptionOverridesCliDefault();
+    void runnerModelOptionPicksBackendThatHasTheModel();
+    void runnerUnknownModelFailsWithBackendList();
     void runnerBackendFailure();
+    void runnerModelNotFoundListsAvailableModels();
+    void runnerNestedJsonErrorIsUnwrapped();
     void runnerChatsCommand();
     void runnerChatsCommandJson();
     void runnerModelsCommand();
@@ -1225,6 +1243,143 @@ void TestCli::helpListsCommandsBelowMessage() {
     QVERIFY(
         arguments.contains(QStringLiteral("List all available models of all enabled backends.")));
     QVERIFY(arguments.contains(QStringLiteral("Activate the chat with this session ID")));
+}
+
+void TestCli::runnerModelNotFoundListsAvailableModels() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+    setCliDefault(backendId, QStringLiteral("fake-model"));
+
+    QString outString;
+    QString errString;
+    QTextStream out(&outString);
+    QTextStream err(&errString);
+    FakeState state;
+    state.failWith = QStringLiteral("{\"error\":\"model 'gemma-4-31b-it' not found\"}");
+    state.failStatus = 404;
+    CliRunner runner(messageOptions(QStringLiteral("hi")), dbPath, &out, &err);
+    runner.backendFactory = [&state](const BackendConfig &config) {
+        return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+    };
+    QCOMPARE(runner.run(), 1);
+    // The raw JSON body is unwrapped to a readable error...
+    QVERIFY(errString.contains(QStringLiteral("model 'gemma-4-31b-it' not found")));
+    QVERIFY(!errString.contains(QLatin1Char('{')));
+    // ...and the backend's available models are listed.
+    QVERIFY(errString.contains(QStringLiteral("available models")));
+    QVERIFY(errString.contains(QStringLiteral("Fake backend")));
+    QVERIFY(errString.contains(QStringLiteral("fake-model")));
+    QVERIFY(errString.contains(QStringLiteral("fake-model-2")));
+    QVERIFY(errString.contains(QStringLiteral("okapi models")));
+    // The persisted error is the readable one, not the raw JSON.
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    const QVector<StoredMessage> messages = db.messagesForSession(db.loadSessions().first().id);
+    QCOMPARE(messages.size(), 2);
+    QCOMPARE(messages.at(1).error, QStringLiteral("model 'gemma-4-31b-it' not found"));
+}
+
+void TestCli::runnerNestedJsonErrorIsUnwrapped() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+    setCliDefault(backendId, QStringLiteral("fake-model"));
+
+    // OpenAI-compatible shape: {"error":{"message":"..."}}
+    QString outString;
+    QString errString;
+    QTextStream out(&outString);
+    QTextStream err(&errString);
+    FakeState state;
+    state.failWith =
+        QStringLiteral("{\"error\":{\"message\":\"model 'x' does not exist\",\"type\":\"404\"}}");
+    state.failStatus = 404;
+    CliRunner runner(messageOptions(QStringLiteral("hi")), dbPath, &out, &err);
+    runner.backendFactory = [&state](const BackendConfig &config) {
+        return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+    };
+    QCOMPARE(runner.run(), 1);
+    QVERIFY(errString.contains(QStringLiteral("model 'x' does not exist")));
+    QVERIFY(!errString.contains(QLatin1Char('{')));
+}
+
+void TestCli::runnerModelOptionPicksBackendThatHasTheModel() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendA = makeDatabaseWithBackend(dbPath);
+    const QString backendB = addBackend(dbPath, QStringLiteral("Second backend"));
+    QVERIFY(!backendA.isEmpty());
+    QVERIFY(!backendB.isEmpty());
+    clearCliDefault();
+
+    // "special-model" exists only on the second backend; -m must pick it.
+    QString outString;
+    QString errString;
+    QTextStream out(&outString);
+    QTextStream err(&errString);
+    FakeState state;
+    state.modelsByBackend.insert(backendA, QStringList{QStringLiteral("fake-model")});
+    state.modelsByBackend.insert(backendB, QStringList{QStringLiteral("special-model")});
+    CliOptions options = messageOptions(QStringLiteral("hi"));
+    options.model = QStringLiteral("special-model");
+    CliRunner runner(options, dbPath, &out, &err);
+    runner.backendFactory = [&state](const BackendConfig &config) {
+        return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+    };
+    QCOMPARE(runner.run(), 0);
+    QCOMPARE(outString, QStringLiteral("Hello, world\n"));
+    QCOMPARE(state.lastModel, QStringLiteral("special-model"));
+    // The session was stored with the backend that actually has the model.
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    const QVector<StoredSession> sessions = db.loadSessions();
+    QCOMPARE(sessions.size(), 1);
+    QCOMPARE(sessions.first().backendId, backendB);
+    QCOMPARE(sessions.first().model, QStringLiteral("special-model"));
+}
+
+void TestCli::runnerUnknownModelFailsWithBackendList() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendA = makeDatabaseWithBackend(dbPath);
+    const QString backendB = addBackend(dbPath, QStringLiteral("Second backend"));
+    QVERIFY(!backendA.isEmpty());
+    QVERIFY(!backendB.isEmpty());
+    clearCliDefault();
+
+    QString outString;
+    QString errString;
+    QTextStream out(&outString);
+    QTextStream err(&errString);
+    FakeState state;
+    state.modelsByBackend.insert(backendA, QStringList{QStringLiteral("fake-model")});
+    state.modelsByBackend.insert(backendB, QStringList{QStringLiteral("special-model")});
+    CliOptions options = messageOptions(QStringLiteral("hi"));
+    options.model = QStringLiteral("no-such-model");
+    CliRunner runner(options, dbPath, &out, &err);
+    runner.backendFactory = [&state](const BackendConfig &config) {
+        return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+    };
+    QCOMPARE(runner.run(), 1);
+    QVERIFY(errString.contains(QStringLiteral("no-such-model")));
+    QVERIFY(errString.contains(QStringLiteral("not available on any enabled backend")));
+    // Each backend's models are listed, plus the hint at "okapi models".
+    QVERIFY(errString.contains(QStringLiteral("Fake backend")));
+    QVERIFY(errString.contains(QStringLiteral("fake-model")));
+    QVERIFY(errString.contains(QStringLiteral("Second backend")));
+    QVERIFY(errString.contains(QStringLiteral("special-model")));
+    QVERIFY(errString.contains(QStringLiteral("okapi models")));
+    // Nothing was persisted: the turn never started.
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    QVERIFY(db.loadSessions().isEmpty());
 }
 
 QTEST_GUILESS_MAIN(TestCli)

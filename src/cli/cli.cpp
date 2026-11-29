@@ -44,6 +44,34 @@ constexpr int kMaxAttachments = 50;
 constexpr int kDocumentThumbRenderSize = 256;
 // Upper bound for the "models" command to wait for all backends' listModels().
 constexpr int kModelsCommandTimeoutMs = 20000;
+// Upper bound for the extra listModels() call after a "model not found" error.
+constexpr int kModelListTimeoutMs = 10000;
+
+// Backends often report errors as a JSON body like {"error":"..."} (Ollama)
+// or {"error":{"message":"..."}} (OpenAI-compatible); unwrap that to a
+// readable message. Anything that is not such JSON is returned unchanged.
+QString readableBackendError(const QString &error) {
+    const QString trimmed = error.trimmed();
+    if (!trimmed.startsWith(QLatin1Char('{')))
+        return error;
+    const QJsonValue errorValue =
+        QJsonDocument::fromJson(trimmed.toUtf8()).object().value(QStringLiteral("error"));
+    QString inner;
+    if (errorValue.isString())
+        inner = errorValue.toString();
+    else if (errorValue.isObject())
+        inner = errorValue.toObject().value(QStringLiteral("message")).toString();
+    return inner.isEmpty() ? error : inner;
+}
+
+// True when the failure looks like "the requested model does not exist on
+// this backend" (Ollama answers 404, or an error mentioning model+not found).
+bool isModelNotFoundError(const QString &error, int httpStatus) {
+    if (httpStatus == 404)
+        return true;
+    const QString lower = error.toLower();
+    return lower.contains(QStringLiteral("model")) && lower.contains(QStringLiteral("not found"));
+}
 
 bool stdoutIsTerminal() {
 #ifdef Q_OS_WIN
@@ -635,30 +663,41 @@ void CliRunner::loadHistory(ChatDatabase &database, const StoredSession &stored)
 }
 
 bool CliRunner::resolveBackendAndModel(BackendRegistry &registry) {
-    BackendConfig *config = registry.find(m_session->backendId());
     QString model = m_options.model.trimmed();
+    const bool modelFromOption = !model.isEmpty();
     if (model.isEmpty() && m_cliDefault.isSet()) {
         // No -m/--model: use the CLI default (backend + model) from
         // Settings > Models > Defaults.
         model = m_cliDefault.model;
-        if (BackendConfig *cliBackend = registry.find(m_cliDefault.backendId))
-            config = cliBackend;
     }
-    if (!config && !m_cliDefault.backendId.isEmpty())
-        config = registry.find(m_cliDefault.backendId);
-    if (!config) {
-        const auto enabled = registry.enabled();
-        if (!enabled.isEmpty())
-            config = registry.find(enabled.first().id);
+    // Backend candidates in priority order: with -m the session's backend
+    // first, without -m the CLI default's backend first; then the first
+    // enabled backend as a fallback.
+    QStringList candidateIds;
+    if ((modelFromOption || !m_cliDefault.isSet()) && !m_session->backendId().isEmpty())
+        candidateIds << m_session->backendId();
+    if (m_cliDefault.isSet() && !m_cliDefault.backendId.isEmpty())
+        candidateIds << m_cliDefault.backendId;
+    const QVector<BackendConfig> enabled = registry.enabled();
+    if (!enabled.isEmpty())
+        candidateIds << enabled.first().id.toString();
+    BackendConfig config;
+    bool haveConfig = false;
+    for (const QString &id : candidateIds) {
+        if (BackendConfig *found = registry.find(id)) {
+            config = *found;
+            haveConfig = true;
+            break;
+        }
     }
-    if (!config) {
+    if (!haveConfig) {
         *m_err << QObject::tr("okapi: no backend configured; add one in the GUI under "
                               "\"Settings - Models - LLM\" first")
                << '\n';
         return false;
     }
-    if (!config->enabled) {
-        *m_err << QObject::tr("okapi: the backend \"%1\" is disabled").arg(config->name) << '\n';
+    if (!config.enabled) {
+        *m_err << QObject::tr("okapi: the backend \"%1\" is disabled").arg(config.name) << '\n';
         return false;
     }
     if (model.isEmpty()) {
@@ -668,11 +707,121 @@ bool CliRunner::resolveBackendAndModel(BackendRegistry &registry) {
                << '\n';
         return false;
     }
-    m_backendConfig = *config;
+    if (modelFromOption) {
+        // A -m/--model may live on a different backend than the session's:
+        // ask the enabled backends which one provides the model.
+        BackendConfig resolved;
+        QVector<CliModelEntry> available;
+        switch (resolveBackendForModel(registry, model, config, resolved, available)) {
+        case CliModelResolve::Resolved:
+            config = std::move(resolved);
+            break;
+        case CliModelResolve::NotFound:
+            *m_err << QObject::tr("okapi: model \"%1\" is not available on any enabled backend:\n")
+                          .arg(model);
+            for (const CliModelEntry &entry : available) {
+                if (entry.models.isEmpty())
+                    continue;
+                QStringList sorted = entry.models;
+                std::ranges::sort(sorted);
+                *m_err << QStringLiteral("  %1: %2\n")
+                              .arg(entry.backendName, sorted.join(QStringLiteral(", ")));
+            }
+            *m_err << QObject::tr(
+                "okapi: run \"okapi models\" to list the models of all backends\n");
+            return false;
+        case CliModelResolve::Unknown:
+            // No backend answered listModels (e.g. server down); proceed with
+            // the preferred backend and let the turn fail with the real error.
+            break;
+        }
+    }
+    m_backendConfig = config;
     m_model = model;
-    m_session->setBackendId(config->id.toString());
+    m_session->setBackendId(config.id.toString());
     m_session->setModel(model);
     return true;
+}
+
+CliModelResolve CliRunner::resolveBackendForModel(BackendRegistry &registry, const QString &model,
+                                                  const BackendConfig &preferred,
+                                                  BackendConfig &resolved,
+                                                  QVector<CliModelEntry> &available) {
+    // Candidate order: the preferred backend first, then the remaining
+    // enabled backends.
+    QVector<BackendConfig> candidates;
+    if (preferred.enabled)
+        candidates.push_back(preferred);
+    for (const BackendConfig &config : registry.enabled()) {
+        if (config.id != preferred.id)
+            candidates.push_back(config);
+    }
+    // With a single candidate there is nothing to choose; let the turn fail
+    // with the backend's own error if the model is wrong.
+    if (candidates.size() <= 1)
+        return CliModelResolve::Unknown;
+    QEventLoop loop;
+    QVector<CliModelEntry> entries;
+    QVector<bool> answered;
+    QVector<bool> hasModel;
+    std::vector<std::unique_ptr<IBackend>> backends;
+    int pending = 0;
+    const auto onModelsReady = [&entries, &answered, &hasModel, &pending, &loop,
+                                model](qsizetype index, const QStringList &models) {
+        entries[index].models = models;
+        answered[index] = true;
+        hasModel[index] = models.contains(model);
+        --pending;
+        if (pending == 0)
+            loop.quit();
+    };
+    const auto onModelsFailed = [&answered, &pending, &loop](qsizetype index) {
+        answered[index] = true;
+        --pending;
+        if (pending == 0)
+            loop.quit();
+    };
+    for (const BackendConfig &config : candidates) {
+        auto backend = backendFactory ? backendFactory(config) : createBackend(config);
+        if (!backend)
+            continue;
+        const qsizetype index = entries.size();
+        entries.append({
+            .backendId = config.id.toString(QUuid::WithoutBraces),
+            .backendName = config.name,
+            .models = {},
+        });
+        answered.append(false);
+        hasModel.append(false);
+        ++pending;
+        connect(
+            backend.get(), &IBackend::modelsReady, this,
+            [onModelsReady, index](const QStringList &models) { onModelsReady(index, models); });
+        connect(backend.get(), &IBackend::modelsFailed, this,
+                [onModelsFailed, index](const QString &) { onModelsFailed(index); });
+        backend->listModels();
+        backends.push_back(std::move(backend));
+    }
+    QTimer::singleShot(kModelListTimeoutMs, &loop, &QEventLoop::quit);
+    if (pending > 0)
+        loop.exec();
+    bool anyAnswered = false;
+    for (qsizetype i = 0; i < entries.size(); ++i) {
+        if (!answered.at(i))
+            continue;
+        anyAnswered = true;
+        if (hasModel.at(i)) {
+            resolved = candidates.at(i);
+            return CliModelResolve::Resolved;
+        }
+    }
+    if (!anyAnswered)
+        return CliModelResolve::Unknown;
+    for (qsizetype i = 0; i < entries.size(); ++i) {
+        if (answered.at(i))
+            available.push_back(entries.at(i));
+    }
+    return CliModelResolve::NotFound;
 }
 
 bool CliRunner::collectAttachments() {
@@ -746,6 +895,7 @@ int CliRunner::streamTurn() {
                << '\n';
         return 1;
     }
+    m_backend = backend.get();
     QEventLoop loop;
     m_loop = &loop;
     m_exitCode = -1;
@@ -775,6 +925,7 @@ int CliRunner::streamTurn() {
         loop.exec();
     backend->cancel();
     m_loop = nullptr;
+    m_backend = nullptr;
     if (m_exitCode < 0) {
         *m_err << QObject::tr("okapi: the backend did not finish the turn") << '\n';
         return 1;
@@ -881,18 +1032,44 @@ void CliRunner::onFinished(const QUuid &messageId) {
 }
 
 void CliRunner::onFailed(const QUuid &messageId, const QString &error, int httpStatus) {
-    Q_UNUSED(httpStatus)
     if (m_exitCode >= 0) {
         quitLoop(m_exitCode);
         return;
     }
-    m_session->failMessage(messageId, error);
-    m_db->failMessage(messageId.toString(QUuid::WithoutBraces), error);
+    // Show (and persist) a readable message instead of a raw JSON error body.
+    const QString cleanError = readableBackendError(error);
+    m_session->failMessage(messageId, cleanError);
+    m_db->failMessage(messageId.toString(QUuid::WithoutBraces), cleanError);
     closeReasoningBlock();
     printTurnOutput(messageId, messageContent(messageId));
-    *m_err << QStringLiteral("okapi: %1\n").arg(error);
+    *m_err << QStringLiteral("okapi: %1\n").arg(cleanError);
+    // A wrong -m/--model name is the common cause of a 404: show what the
+    // backend actually offers so the user can pick the right name.
+    if (isModelNotFoundError(cleanError, httpStatus))
+        printAvailableModels();
     m_err->flush();
     quitLoop(1);
+}
+
+void CliRunner::printAvailableModels() {
+    if (!m_backend)
+        return;
+    QEventLoop loop;
+    QStringList models;
+    connect(m_backend, &IBackend::modelsReady, &loop, [&models, &loop](const QStringList &ready) {
+        models = ready;
+        loop.quit();
+    });
+    connect(m_backend, &IBackend::modelsFailed, &loop, [&loop](const QString &) { loop.quit(); });
+    m_backend->listModels();
+    QTimer::singleShot(kModelListTimeoutMs, &loop, &QEventLoop::quit);
+    loop.exec();
+    if (models.isEmpty())
+        return;
+    std::ranges::sort(models);
+    *m_err << QObject::tr("okapi: available models on backend \"%1\": %2\n")
+                  .arg(m_backendConfig.name, models.join(QStringLiteral(", ")))
+           << QObject::tr("okapi: run \"okapi models\" to list the models of all backends\n");
 }
 
 void CliRunner::onToolCallsRequested(const QUuid &messageId, const QVector<ToolCall> &toolCalls) {

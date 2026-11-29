@@ -103,6 +103,13 @@ struct CliAttachments {
 [[nodiscard]] bool buildCliAttachments(const QStringList &paths, CliAttachments &result,
                                        QStringList &errors);
 
+// Result of asking the enabled backends which one provides a -m/--model.
+enum class CliModelResolve {
+    Resolved, // a backend answered listModels() with a list containing the model
+    NotFound, // backends answered, but none has the model
+    Unknown,  // no backend answered (e.g. server down); proceed unvalidated
+};
+
 // Runs one CLI invocation against the chat database: the "ls" command, the
 // "session <id>" command, or a single user message whose answer is streamed
 // to the output stream. A user message continues the last active session
@@ -137,6 +144,12 @@ private:
     void resolveSession(ChatDatabase &database, const QSettings &settings);
     void loadHistory(ChatDatabase &database, const StoredSession &stored);
     bool resolveBackendAndModel(BackendRegistry &registry);
+    // With -m/--model, picks the enabled backend whose listModels() contains
+    // the model (the preferred backend first, then the remaining enabled
+    // ones). Fills \p resolved on Resolved and \p available on NotFound.
+    CliModelResolve resolveBackendForModel(BackendRegistry &registry, const QString &model,
+                                           const BackendConfig &preferred, BackendConfig &resolved,
+                                           QVector<CliModelEntry> &available);
     bool collectAttachments();
     void startMessageTurn(const QString &text);
     void injectSystemPrompt(QSettings &settings);
@@ -148,6 +161,8 @@ private:
     void onFinished(const QUuid &messageId);
     void onFailed(const QUuid &messageId, const QString &error, int httpStatus);
     void onToolCallsRequested(const QUuid &messageId, const QVector<ToolCall> &toolCalls);
+    // On a "model not found" failure: lists the backend's available models.
+    void printAvailableModels();
     // Shared tail of onFinished()/onFailed(): persist + print + quit.
     void persistStreamResult(const QUuid &messageId, const QString &content,
                              double tokensPerSecond);
@@ -191,6 +206,9 @@ private:
     QDateTime m_firstToken;
     QEventLoop *m_loop = nullptr;
     int m_exitCode = -1;
+    // The backend of the current turn (owned by streamTurn()); used by
+    // onFailed() to query listModels() when the model was not found.
+    IBackend *m_backend = nullptr;
     // Terminal-markdown streaming state (only used when terminalMarkdown()).
     std::unique_ptr<TerminalMarkdownStream> m_mdStream;
     QString m_mdRendered;

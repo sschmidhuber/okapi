@@ -230,6 +230,10 @@ okapi "And what about entanglement?"   # continues it
 If no model is given with `-m`, the **CLI default model** from
 **Settings → Models → Defaults** is used; when none is configured, `okapi`
 exits with an error asking for `-m/--model` or a configured CLI default.
+With `-m/--model`, `okapi` asks the enabled backends (`listModels`) which one
+provides that model and uses that backend (the current chat's backend is
+preferred); if no backend has the model, it exits with an error listing each
+backend's models.
 
 With the default `text` format the answer streams to stdout (reasoning of
 thinking models goes to stderr, so stdout stays pipeable); `json` prints one
@@ -244,7 +248,10 @@ collapsible `<details>` block; the `chats`/`models` tables are rendered as
 aligned columns on a terminal and as markdown tables when piped. The
 session ID of a new chat is printed to stderr, and `okapi chats` lists all chats
 with their IDs. `okapi models` queries every enabled backend's model list
-(`listModels`) and prints it in the same formats. The exit code is 0 on
+(`listModels`) and prints it in the same formats. Backend errors are printed as
+readable messages (a JSON error body like `{"error":"..."}` is unwrapped); on a
+"model not found" failure (HTTP 404) `okapi` also lists the backend's available
+models on stderr and hints at `okapi models`. The exit code is 0 on
 success, 1 on backend errors and 2 on usage errors.
 
 ### Debugging streaming issues
