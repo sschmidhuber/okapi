@@ -197,7 +197,7 @@ versa.
 
 ```bash
 okapi [options] <user message>   # send a message, print the answer
-okapi [options] ls               # list all chats with their session IDs
+okapi [options] chats            # list all chats with their session IDs
 okapi session <session-id>       # activate a chat (see "okapi chats")
 ```
 
@@ -232,9 +232,15 @@ If no model is given with `-m`, the **CLI default model** from
 exits with an error asking for `-m/--model` or a configured CLI default.
 
 With the default `text` format the answer streams to stdout (reasoning of
-thinking models goes to stderr, so stdout stays pipeable); `markdown` wraps
-the reasoning in a collapsible `<details>` block; `json` prints one JSON
-object with `sessionId`, `messageId`, `content`, `reasoning` and more. The
+thinking models goes to stderr, so stdout stays pipeable); `json` prints one
+JSON object with `sessionId`, `messageId`, `content`, `reasoning` and more.
+With `-f markdown`, output is rendered **formatted in the terminal** (ANSI
+colors: bold headings, lists, tables, code blocks, blockquotes for reasoning)
+when stdout is a terminal — the answer is then buffered and printed once
+instead of streamed. When piped (or with `NO_COLOR` set for the colors), the
+raw markdown source is printed instead, with the reasoning wrapped in a
+collapsible `<details>` block; the `chats`/`models` tables are rendered as
+aligned columns on a terminal and as markdown tables when piped. The
 session ID of a new chat is printed to stderr, and `okapi chats` lists all chats
 with their IDs. `okapi models` queries every enabled backend's model list
 (`listModels`) and prints it in the same formats. The exit code is 0 on

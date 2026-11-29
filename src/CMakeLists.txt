@@ -124,6 +124,8 @@ set(OKAPI_CORE_SOURCES
 
     cli/cli.h
     cli/cli.cpp
+    cli/terminalmarkdown.h
+    cli/terminalmarkdown.cpp
 )
 
 add_library(okapi-core STATIC ${OKAPI_CORE_SOURCES})

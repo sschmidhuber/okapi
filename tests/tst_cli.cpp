@@ -1,6 +1,7 @@
 #include "cli/cli.h"
 
 #include "backends/ibackend.h"
+#include "cli/terminalmarkdown.h"
 #include "core/apppaths.h"
 #include "core/backendconfig.h"
 #include "core/backendregistry.h"
@@ -26,6 +27,7 @@ struct FakeState {
     QString lastModel;
     QString failWith;
     QString reasoning;
+    QString reply;
     QStringList models = {QStringLiteral("fake-model"), QStringLiteral("fake-model-2")};
 };
 
@@ -53,8 +55,8 @@ public:
             }
             if (!m_state->reasoning.isEmpty())
                 emit reasoningReceived(id, m_state->reasoning);
-            emit tokenReceived(id, QStringLiteral("Hello"));
-            emit tokenReceived(id, QStringLiteral("Hello, world"));
+            emit tokenReceived(id, m_state->reply.isEmpty() ? QStringLiteral("Hello, world")
+                                                            : m_state->reply);
             emit finished(id);
         });
     }
@@ -104,7 +106,7 @@ struct RunResult {
 };
 
 RunResult runRunner(const CliOptions &options, const QString &databasePath,
-                    const QString &reasoning = {}) {
+                    const QString &reasoning = {}, bool terminal = false) {
     QString outString;
     QString errString;
     QTextStream out(&outString);
@@ -113,6 +115,8 @@ RunResult runRunner(const CliOptions &options, const QString &databasePath,
     if (!reasoning.isEmpty())
         result.state.reasoning = reasoning;
     CliRunner runner(options, databasePath, &out, &err);
+    runner.terminalOutput = terminal;
+    runner.colorOutput = terminal;
     runner.backendFactory = [&result](const BackendConfig &config) {
         return std::unique_ptr<IBackend>(new FakeBackend(config, &result.state));
     };
@@ -186,6 +190,14 @@ private slots:
     void runnerModelsCommand();
     void runnerModelsCommandJson();
     void runnerAttachesFileToMessage();
+    void renderTerminalMarkdownPlain();
+    void renderTerminalMarkdownColor();
+    void renderTerminalMarkdownBlocks();
+    void runnerMarkdownTerminalOutput();
+    void runnerMarkdownTerminalReasoning();
+    void runnerMarkdownPipedStaysRaw();
+    void runnerTextFormatStaysPlainOnTerminal();
+    void runnerChatsMarkdownTerminal();
 
 private:
     QTemporaryDir m_home;
@@ -895,6 +907,214 @@ void TestCli::runnerAttachesFileToMessage() {
     QCOMPARE(user.files.size(), 1);
     QCOMPARE(user.files.first().fileName, QStringLiteral("doc.txt"));
     QVERIFY(user.files.first().extractedText.contains(QStringLiteral("attached document")));
+}
+
+void TestCli::renderTerminalMarkdownPlain() {
+    const QString markdown = QStringLiteral("# Title\n"
+                                            "\n"
+                                            "Some **bold** and *italic* and `code` and ~~gone~~.\n"
+                                            "\n"
+                                            "- first\n"
+                                            "- second\n"
+                                            "1. one\n"
+                                            "2. two\n"
+                                            "\n"
+                                            "> quoted line\n"
+                                            "\n"
+                                            "| A | B |\n"
+                                            "| --- | --- |\n"
+                                            "| 1 | 22 |\n"
+                                            "\n"
+                                            "---\n"
+                                            "\n"
+                                            "[a link](https://example.com)\n"
+                                            "\n"
+                                            "```python\n"
+                                            "print('hi')\n"
+                                            "```\n");
+    const QString text = QString::fromUtf8(renderMarkdownTerminal(markdown, {.color = false}));
+    // Structure is kept, but no ANSI escape codes are emitted.
+    QVERIFY(!text.contains(QLatin1Char('\x1b')));
+    QVERIFY(text.contains(QStringLiteral("Title")));
+    QVERIFY(!text.contains(QStringLiteral("**")));
+    QVERIFY(text.contains(QStringLiteral("bold")));
+    QVERIFY(text.contains(QStringLiteral("italic")));
+    QVERIFY(text.contains(QStringLiteral("code")));
+    QVERIFY(!text.contains(QLatin1Char('`')));
+    QVERIFY(text.contains(QStringLiteral("gone")));
+    QVERIFY(!text.contains(QStringLiteral("~~")));
+    QVERIFY(text.contains(QStringLiteral("\u2022 first")));
+    QVERIFY(text.contains(QStringLiteral("\u2022 second")));
+    QVERIFY(text.contains(QStringLiteral("1. one")));
+    QVERIFY(text.contains(QStringLiteral("2. two")));
+    QVERIFY(text.contains(QStringLiteral("\u2502 quoted line")));
+    // Table columns are padded to the widest cell, no pipe characters remain.
+    QVERIFY(text.contains(QStringLiteral("A  B")));
+    QVERIFY(text.contains(QStringLiteral("1  22")));
+    QVERIFY(text.contains(QChar(0x2500)));
+    QVERIFY(!text.contains(QLatin1Char('|')));
+    QVERIFY(text.contains(QStringLiteral("a link (https://example.com)")));
+    QVERIFY(text.contains(QStringLiteral("print('hi')")));
+    QVERIFY(!text.contains(QStringLiteral("```")));
+}
+
+void TestCli::renderTerminalMarkdownColor() {
+    const QString markdown = QStringLiteral("# Hi\n\n**bold** `x` [t](https://e.com)\n");
+    const QString text = QString::fromUtf8(renderMarkdownTerminal(markdown, {.color = true}));
+    QVERIFY(text.contains(QStringLiteral("\x1b[1;4;96m"))); // h1: bold + underline + bright cyan
+    QVERIFY(text.contains(QStringLiteral("\x1b[1m")));      // bold
+    QVERIFY(text.contains(QStringLiteral("\x1b[36m")));     // inline code cyan
+    QVERIFY(text.contains(QStringLiteral("\x1b[4m")));      // link underline
+    QVERIFY(text.contains(QStringLiteral("\x1b[2m")));      // link URL dim
+    QVERIFY(text.contains(QStringLiteral("\x1b[0m")));      // reset
+    QVERIFY(text.contains(QStringLiteral("Hi")));
+    QVERIFY(text.contains(QStringLiteral("bold")));
+    QVERIFY(!text.contains(QStringLiteral("**")));
+}
+
+void TestCli::renderTerminalMarkdownBlocks() {
+    const QString markdown = QStringLiteral("intro\n"
+                                            "\n"
+                                            "> line one\n"
+                                            "> line two\n"
+                                            "\n"
+                                            "```cpp\n"
+                                            "int x = 1;\n"
+                                            "```\n"
+                                            "\n"
+                                            "~~gone~~\n"
+                                            "\n"
+                                            "---\n");
+    const QString colored = QString::fromUtf8(renderMarkdownTerminal(markdown, {.color = true}));
+    QVERIFY(colored.contains(QStringLiteral("\x1b[90m"))); // fenced code gray
+    QVERIFY(colored.contains(QStringLiteral("int x = 1;")));
+    QVERIFY(!colored.contains(QStringLiteral("```")));
+    QVERIFY(colored.contains(QStringLiteral("\x1b[34m"))); // blockquote bar blue
+    QVERIFY(colored.contains(QChar(0x2502)));
+    QVERIFY(colored.contains(QStringLiteral("line one")));
+    QVERIFY(colored.contains(QStringLiteral("line two")));
+    QVERIFY(colored.contains(QStringLiteral("\x1b[9m"))); // strikethrough
+    QVERIFY(colored.contains(QStringLiteral("gone")));
+    QVERIFY(colored.contains(QChar(0x2500))); // horizontal rule
+    const QString plain = QString::fromUtf8(renderMarkdownTerminal(markdown, {.color = false}));
+    QVERIFY(!plain.contains(QLatin1Char('\x1b')));
+    QVERIFY(plain.contains(QStringLiteral("\u2502 line one")));
+    QVERIFY(plain.contains(QStringLiteral("int x = 1;")));
+}
+
+void TestCli::runnerMarkdownTerminalOutput() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+    setCliDefault(backendId, QStringLiteral("fake-model"));
+
+    QString outString;
+    QString errString;
+    QTextStream out(&outString);
+    QTextStream err(&errString);
+    FakeState state;
+    state.reply = QStringLiteral("# Answer\n\nSome **bold** reply\n");
+    CliOptions options = messageOptions(QStringLiteral("hi"));
+    options.format = QStringLiteral("markdown");
+    CliRunner runner(options, dbPath, &out, &err);
+    runner.terminalOutput = true;
+    runner.colorOutput = true;
+    runner.backendFactory = [&state](const BackendConfig &config) {
+        return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+    };
+    QCOMPARE(runner.run(), 0);
+    // Rendered with ANSI codes, markdown markers gone.
+    QVERIFY(outString.contains(QStringLiteral("\x1b[")));
+    QVERIFY(outString.contains(QStringLiteral("Answer")));
+    QVERIFY(outString.contains(QStringLiteral("bold")));
+    QVERIFY(!outString.contains(QStringLiteral("**")));
+    QVERIFY(!outString.contains(QStringLiteral("# Answer")));
+}
+
+void TestCli::runnerMarkdownTerminalReasoning() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+    setCliDefault(backendId, QStringLiteral("fake-model"));
+
+    CliOptions options = messageOptions(QStringLiteral("hi"));
+    options.format = QStringLiteral("markdown");
+    const RunResult result = runRunner(options, dbPath, QStringLiteral("let me think"), true);
+    QCOMPARE(result.exitCode, 0);
+    QVERIFY(result.out.contains(QStringLiteral("\x1b[")));
+    // Reasoning is rendered as a blockquote below a bold "Thinking" heading.
+    QVERIFY(result.out.contains(QStringLiteral("Thinking")));
+    QVERIFY(result.out.contains(QChar(0x2502)));
+    QVERIFY(result.out.contains(QStringLiteral("let me think")));
+    QVERIFY(result.out.contains(QStringLiteral("Hello, world")));
+    QVERIFY(!result.out.contains(QStringLiteral("<details>")));
+}
+
+void TestCli::runnerMarkdownPipedStaysRaw() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+    setCliDefault(backendId, QStringLiteral("fake-model"));
+
+    // Without a terminal the markdown source is streamed raw (pipe-friendly).
+    CliOptions options = messageOptions(QStringLiteral("hi"));
+    options.format = QStringLiteral("markdown");
+    const RunResult result = runRunner(options, dbPath, QStringLiteral("thinking hard"));
+    QCOMPARE(result.exitCode, 0);
+    QVERIFY(result.out.contains(QStringLiteral("<details>")));
+    QVERIFY(result.out.contains(QStringLiteral("thinking hard")));
+    QVERIFY(result.out.contains(QStringLiteral("</details>")));
+    QVERIFY(result.out.contains(QStringLiteral("Hello, world")));
+    QVERIFY(!result.out.contains(QLatin1Char('\x1b')));
+}
+
+void TestCli::runnerTextFormatStaysPlainOnTerminal() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+    setCliDefault(backendId, QStringLiteral("fake-model"));
+
+    // Only the markdown format is rendered; text output stays plain even on
+    // a terminal.
+    const RunResult result = runRunner(messageOptions(QStringLiteral("hi")), dbPath, {}, true);
+    QCOMPARE(result.exitCode, 0);
+    QCOMPARE(result.out, QStringLiteral("Hello, world\n"));
+}
+
+void TestCli::runnerChatsMarkdownTerminal() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+
+    {
+        ChatDatabase db;
+        QVERIFY(db.open(dbPath));
+        ChatSession session(QStringLiteral("Chatty"), backendId);
+        db.insertSession(session);
+        db.close();
+    }
+
+    CliOptions options;
+    options.positional = {QStringLiteral("chats")};
+    options.format = QStringLiteral("markdown");
+    const RunResult result = runRunner(options, dbPath, {}, true);
+    QCOMPARE(result.exitCode, 0);
+    // The markdown table is rendered as aligned columns, not raw pipes.
+    QVERIFY(result.out.contains(QStringLiteral("\x1b[")));
+    QVERIFY(result.out.contains(QStringLiteral("Session ID")));
+    QVERIFY(result.out.contains(QStringLiteral("Chatty")));
+    QVERIFY(!result.out.contains(QStringLiteral("| --- |")));
+    QVERIFY(!result.out.contains(QLatin1Char('|')));
 }
 
 QTEST_GUILESS_MAIN(TestCli)

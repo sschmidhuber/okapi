@@ -112,6 +112,12 @@ public:
     // Injectable backend factory for tests; defaults to createBackend().
     std::function<std::unique_ptr<IBackend>(const BackendConfig &)> backendFactory;
 
+    // True when stdout is a terminal: markdown output is then rendered with
+    // ANSI formatting instead of raw source. colorOutput additionally honors
+    // NO_COLOR. Both are detected in the constructor; tests override them.
+    bool terminalOutput = false;
+    bool colorOutput = false;
+
     // Returns the process exit code (0 success, 1 runtime error, 2 usage).
     int run();
 
@@ -141,6 +147,15 @@ private:
     void persistStreamResult(const QUuid &messageId, const QString &content,
                              double tokensPerSecond);
     void printTurnOutput(const QUuid &messageId, const QString &content);
+    // True when markdown should be rendered as ANSI terminal output (markdown
+    // format + stdout is a terminal); then the turn is buffered, not streamed.
+    [[nodiscard]] bool terminalMarkdown() const;
+    // Prints a markdown document (chats/models/session output), rendered for
+    // the terminal when terminalMarkdown() is true, raw otherwise.
+    void printDocument(const QByteArray &document);
+    // Prints the finished assistant message (reasoning + content) as rendered
+    // markdown; used instead of streaming when terminalMarkdown() is true.
+    void printTerminalMessage(const QUuid &messageId);
     [[nodiscard]] QString messageContent(const QUuid &messageId) const;
     void closeReasoningBlock();
     void quitLoop(int exitCode);

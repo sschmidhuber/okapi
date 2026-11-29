@@ -2,6 +2,7 @@
 
 #include "backends/backendfactory.h"
 #include "backends/ibackend.h"
+#include "cli/terminalmarkdown.h"
 #include "core/apppaths.h"
 #include "core/backendregistry.h"
 #include "core/chatsession.h"
@@ -22,9 +23,17 @@
 #include <QSettings>
 #include <QTimer>
 #include <QUuid>
+#include <QtEnvironmentVariables>
 
 #include <algorithm>
+#include <cstdio>
 #include <vector>
+
+#ifdef Q_OS_WIN
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace okapi {
 
@@ -35,6 +44,14 @@ constexpr int kMaxAttachments = 50;
 constexpr int kDocumentThumbRenderSize = 256;
 // Upper bound for the "models" command to wait for all backends' listModels().
 constexpr int kModelsCommandTimeoutMs = 20000;
+
+bool stdoutIsTerminal() {
+#ifdef Q_OS_WIN
+    return _isatty(_fileno(stdout)) != 0;
+#else
+    return isatty(fileno(stdout)) != 0;
+#endif
+}
 
 void setupCliParser(QCommandLineParser &parser) {
     parser.setApplicationDescription(
@@ -397,6 +414,8 @@ CliRunner::CliRunner(CliOptions options, QString databasePath, QTextStream *out,
       m_out(out), m_err(err) {
     if (!parseCliFormat(m_options.format, m_format))
         m_format = CliFormat::Text;
+    terminalOutput = stdoutIsTerminal();
+    colorOutput = terminalOutput && !qEnvironmentVariableIsSet("NO_COLOR");
 }
 
 int CliRunner::run() {
@@ -436,8 +455,7 @@ int CliRunner::runChats() {
         entry.messageCount = database.messageCount(stored.id);
         entries.push_back(std::move(entry));
     }
-    *m_out << formatSessionList(entries, m_format);
-    m_out->flush();
+    printDocument(formatSessionList(entries, m_format));
     return 0;
 }
 
@@ -467,9 +485,11 @@ int CliRunner::runModels() {
             continue;
         }
         const int index = static_cast<int>(entries.size());
-        entries.append({.backendId = config.id.toString(QUuid::WithoutBraces),
-                        .backendName = config.name,
-                        .models = {}});
+        entries.append({
+            .backendId = config.id.toString(QUuid::WithoutBraces),
+            .backendName = config.name,
+            .models = {},
+        });
         ++pending;
         connect(backend.get(), &IBackend::modelsReady, this,
                 [this, &entries, index, &pending, &loop](const QStringList &models) {
@@ -493,8 +513,7 @@ int CliRunner::runModels() {
         loop.exec();
     for (auto &entry : entries)
         std::ranges::sort(entry.models);
-    *m_out << formatModelList(entries, m_format);
-    m_out->flush();
+    printDocument(formatModelList(entries, m_format));
     return 0;
 }
 
@@ -550,8 +569,7 @@ int CliRunner::runActivateSession(const QString &sessionIdArg) {
     entry.session.lastActivityAt = session->lastActivityAt();
     entry.backendName = backendNames.value(stored.backendId);
     entry.messageCount = database.messageCount(stored.id);
-    *m_out << formatSessionList({entry}, m_format);
-    m_out->flush();
+    printDocument(formatSessionList({entry}, m_format));
     return 0;
 }
 
@@ -759,7 +777,9 @@ void CliRunner::onTokenReceived(const QUuid &messageId, const QString &accumulat
         if (!m_firstToken.isValid())
             m_firstToken = QDateTime::currentDateTime();
     }
-    if (m_format == CliFormat::Json)
+    // JSON and terminal-rendered markdown buffer the turn and print it once
+    // finished (printTurnOutput/printTerminalMessage).
+    if (m_format == CliFormat::Json || terminalMarkdown())
         return;
     if (accumulated.size() < m_streamedLength)
         m_streamedLength = 0;
@@ -773,7 +793,7 @@ void CliRunner::onTokenReceived(const QUuid &messageId, const QString &accumulat
 
 void CliRunner::onReasoningReceived(const QUuid &messageId, const QString &accumulated) {
     m_session->updateReasoning(messageId, accumulated, true);
-    if (m_format == CliFormat::Json)
+    if (m_format == CliFormat::Json || terminalMarkdown())
         return;
     if (accumulated.size() < m_reasoningLength)
         m_reasoningLength = 0;
@@ -876,6 +896,39 @@ void CliRunner::persistStreamResult(const QUuid &messageId, const QString &conte
         m_db->setThroughput(messageIdString, tokensPerSecond);
 }
 
+bool CliRunner::terminalMarkdown() const {
+    return m_format == CliFormat::Markdown && terminalOutput;
+}
+
+void CliRunner::printDocument(const QByteArray &document) {
+    if (terminalMarkdown())
+        *m_out << renderMarkdownTerminal(QString::fromUtf8(document), {.color = colorOutput});
+    else
+        *m_out << document;
+    m_out->flush();
+}
+
+void CliRunner::printTerminalMessage(const QUuid &messageId) {
+    for (const auto &message : m_session->messages()) {
+        if (message.id != messageId)
+            continue;
+        QString document;
+        if (message.hasReasoning()) {
+            document += QStringLiteral("**%1**\n\n").arg(QObject::tr("Thinking"));
+            const QStringList reasoningLines = message.reasoningText().split(QLatin1Char('\n'));
+            for (const QString &line : reasoningLines)
+                document += QStringLiteral("> %1\n").arg(line);
+            document += QLatin1Char('\n');
+        }
+        document += message.content;
+        if (!document.endsWith(QLatin1Char('\n')))
+            document += QLatin1Char('\n');
+        *m_out << renderMarkdownTerminal(document, {.color = colorOutput});
+        m_out->flush();
+        return;
+    }
+}
+
 void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) {
     if (m_format == CliFormat::Json) {
         for (const auto &message : m_session->messages()) {
@@ -889,6 +942,10 @@ void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) 
             }
         }
         m_out->flush();
+        return;
+    }
+    if (terminalMarkdown()) {
+        printTerminalMessage(messageId);
         return;
     }
     if (m_streamedLength == 0) {
