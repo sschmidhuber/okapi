@@ -28,6 +28,7 @@ struct FakeState {
     QString failWith;
     QString reasoning;
     QString reply;
+    bool chunked = false;
     QStringList models = {QStringLiteral("fake-model"), QStringLiteral("fake-model-2")};
 };
 
@@ -55,8 +56,14 @@ public:
             }
             if (!m_state->reasoning.isEmpty())
                 emit reasoningReceived(id, m_state->reasoning);
-            emit tokenReceived(id, m_state->reply.isEmpty() ? QStringLiteral("Hello, world")
-                                                            : m_state->reply);
+            const QString reply =
+                m_state->reply.isEmpty() ? QStringLiteral("Hello, world") : m_state->reply;
+            if (m_state->chunked && reply.size() > 1) {
+                emit tokenReceived(id, reply.left(reply.size() / 2));
+                emit tokenReceived(id, reply);
+            } else {
+                emit tokenReceived(id, reply);
+            }
             emit finished(id);
         });
     }
@@ -198,6 +205,10 @@ private slots:
     void runnerMarkdownPipedStaysRaw();
     void runnerTextFormatStaysPlainOnTerminal();
     void runnerChatsMarkdownTerminal();
+    void runnerMarkdownTerminalStreamsChunks();
+    void terminalStreamHoldsIncompleteLines();
+    void terminalStreamDoesNotSplitMarkup();
+    void terminalStreamTable();
 
 private:
     QTemporaryDir m_home;
@@ -1115,6 +1126,83 @@ void TestCli::runnerChatsMarkdownTerminal() {
     QVERIFY(result.out.contains(QStringLiteral("Chatty")));
     QVERIFY(!result.out.contains(QStringLiteral("| --- |")));
     QVERIFY(!result.out.contains(QLatin1Char('|')));
+}
+
+void TestCli::runnerMarkdownTerminalStreamsChunks() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+    setCliDefault(backendId, QStringLiteral("fake-model"));
+
+    // The reply arrives in two chunks that split a "**bold**" construct; the
+    // streamed rendering must still come out correct.
+    QString outString;
+    QString errString;
+    QTextStream out(&outString);
+    QTextStream err(&errString);
+    FakeState state;
+    state.reply = QStringLiteral("# Answer\n\nSome **bold** and `code` reply\n");
+    state.chunked = true;
+    CliOptions options = messageOptions(QStringLiteral("hi"));
+    options.format = QStringLiteral("markdown");
+    CliRunner runner(options, dbPath, &out, &err);
+    runner.terminalOutput = true;
+    runner.colorOutput = true;
+    runner.backendFactory = [&state](const BackendConfig &config) {
+        return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+    };
+    QCOMPARE(runner.run(), 0);
+    QVERIFY(outString.contains(QStringLiteral("\x1b[")));
+    QVERIFY(outString.contains(QStringLiteral("Answer")));
+    QVERIFY(outString.contains(QStringLiteral("bold")));
+    QVERIFY(outString.contains(QStringLiteral("code")));
+    QVERIFY(!outString.contains(QStringLiteral("**")));
+    QVERIFY(!outString.contains(QLatin1Char('`')));
+}
+
+void TestCli::terminalStreamHoldsIncompleteLines() {
+    QString out;
+    TerminalMarkdownStream stream(true);
+    stream.feed(QStringLiteral("# Title\nfirst line\nsecond"), out);
+    // The heading is complete and rendered; the last complete line is held
+    // back for lookahead, the partial line even more so.
+    QVERIFY(out.contains(QStringLiteral("\x1b[1;4;96m")));
+    QVERIFY(out.contains(QStringLiteral("Title")));
+    QVERIFY(!out.contains(QStringLiteral("first line")));
+    QVERIFY(!out.contains(QStringLiteral("second")));
+    stream.feed(QStringLiteral(" line\n"), out);
+    QVERIFY(out.contains(QStringLiteral("first line")));
+    QVERIFY(!out.contains(QStringLiteral("second")));
+    stream.finish(out);
+    QVERIFY(out.contains(QStringLiteral("second line")));
+    QVERIFY(out.endsWith(QStringLiteral("\n")));
+}
+
+void TestCli::terminalStreamDoesNotSplitMarkup() {
+    QString out;
+    TerminalMarkdownStream stream(false);
+    stream.feed(QStringLiteral("a **bo"), out);
+    QVERIFY(out.isEmpty());
+    stream.feed(QStringLiteral("ld** c\n"), out);
+    stream.finish(out);
+    QVERIFY(out.contains(QStringLiteral("a bold c")));
+    QVERIFY(!out.contains(QStringLiteral("**")));
+    QVERIFY(!out.contains(QLatin1Char('\x1b')));
+}
+
+void TestCli::terminalStreamTable() {
+    QString out;
+    TerminalMarkdownStream stream(false);
+    // The table rows arrive across feeds; it is rendered once complete.
+    stream.feed(QStringLiteral("| A | B |\n| --- | --- |\n"), out);
+    stream.feed(QStringLiteral("| 1 | 22 |\n"), out);
+    stream.finish(out);
+    QVERIFY(out.contains(QStringLiteral("A  B")));
+    QVERIFY(out.contains(QStringLiteral("1  22")));
+    QVERIFY(out.contains(QChar(0x2500)));
+    QVERIFY(!out.contains(QLatin1Char('|')));
 }
 
 QTEST_GUILESS_MAIN(TestCli)

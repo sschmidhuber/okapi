@@ -742,6 +742,13 @@ int CliRunner::streamTurn() {
     QEventLoop loop;
     m_loop = &loop;
     m_exitCode = -1;
+    if (terminalMarkdown()) {
+        m_mdStream = std::make_unique<TerminalMarkdownStream>(colorOutput);
+        m_mdRendered.clear();
+        m_mdEmitted = 0;
+        m_reasoningStreamed = false;
+        m_reasoningAtLineStart = false;
+    }
     connect(backend.get(), &IBackend::tokenReceived, this, &CliRunner::onTokenReceived);
     connect(backend.get(), &IBackend::reasoningReceived, this, &CliRunner::onReasoningReceived);
     connect(backend.get(), &IBackend::finished, this, &CliRunner::onFinished);
@@ -777,14 +784,25 @@ void CliRunner::onTokenReceived(const QUuid &messageId, const QString &accumulat
         if (!m_firstToken.isValid())
             m_firstToken = QDateTime::currentDateTime();
     }
-    // JSON and terminal-rendered markdown buffer the turn and print it once
-    // finished (printTurnOutput/printTerminalMessage).
-    if (m_format == CliFormat::Json || terminalMarkdown())
+    if (m_format == CliFormat::Json)
         return;
     if (accumulated.size() < m_streamedLength)
         m_streamedLength = 0;
     const QString delta = accumulated.mid(m_streamedLength);
     m_streamedLength = accumulated.size();
+    if (terminalMarkdown()) {
+        // Rendered markdown streams line by line; a streamed reasoning
+        // blockquote ends before the answer text starts.
+        if (m_reasoningStreamed) {
+            // Blank line(s) after the reasoning blockquote; two because the
+            // stream holds one line back, so one lands before the quote.
+            feedMarkdownDelta(QStringLiteral("\n\n"));
+            m_reasoningStreamed = false;
+            m_reasoningAtLineStart = true;
+        }
+        feedMarkdownDelta(delta);
+        return;
+    }
     if (m_format == CliFormat::Markdown && m_reasoningOpen)
         closeReasoningBlock();
     *m_out << delta;
@@ -793,12 +811,18 @@ void CliRunner::onTokenReceived(const QUuid &messageId, const QString &accumulat
 
 void CliRunner::onReasoningReceived(const QUuid &messageId, const QString &accumulated) {
     m_session->updateReasoning(messageId, accumulated, true);
-    if (m_format == CliFormat::Json || terminalMarkdown())
+    if (m_format == CliFormat::Json)
         return;
     if (accumulated.size() < m_reasoningLength)
         m_reasoningLength = 0;
     const QString delta = accumulated.mid(m_reasoningLength);
     m_reasoningLength = accumulated.size();
+    if (terminalMarkdown()) {
+        // Reasoning streams as a blockquote below a bold "Thinking" heading.
+        if (!delta.isEmpty())
+            feedReasoningMarkdown(delta, accumulated);
+        return;
+    }
     if (m_format == CliFormat::Text) {
         // Keep stdout clean for piping: thinking goes to stderr.
         *m_err << delta;
@@ -908,25 +932,43 @@ void CliRunner::printDocument(const QByteArray &document) {
     m_out->flush();
 }
 
-void CliRunner::printTerminalMessage(const QUuid &messageId) {
-    for (const auto &message : m_session->messages()) {
-        if (message.id != messageId)
-            continue;
-        QString document;
-        if (message.hasReasoning()) {
-            document += QStringLiteral("**%1**\n\n").arg(QObject::tr("Thinking"));
-            const QStringList reasoningLines = message.reasoningText().split(QLatin1Char('\n'));
-            for (const QString &line : reasoningLines)
-                document += QStringLiteral("> %1\n").arg(line);
-            document += QLatin1Char('\n');
-        }
-        document += message.content;
-        if (!document.endsWith(QLatin1Char('\n')))
-            document += QLatin1Char('\n');
-        *m_out << renderMarkdownTerminal(document, {.color = colorOutput});
-        m_out->flush();
+void CliRunner::feedMarkdownDelta(const QString &delta) {
+    if (!m_mdStream || delta.isEmpty())
         return;
+    m_mdStream->feed(delta, m_mdRendered);
+    writeNewRendered();
+}
+
+void CliRunner::feedReasoningMarkdown(const QString &delta, const QString &accumulated) {
+    if (!m_reasoningStreamed) {
+        feedMarkdownDelta(QStringLiteral("**%1**\n\n").arg(QObject::tr("Thinking")));
+        m_reasoningStreamed = true;
+        m_reasoningAtLineStart = true;
     }
+    // Prefix every reasoning line with "> " so it renders as a blockquote.
+    QString prefixed;
+    if (m_reasoningAtLineStart)
+        prefixed += QStringLiteral("> ");
+    prefixed += delta;
+    prefixed.replace(QLatin1Char('\n'), QStringLiteral("\n> "));
+    m_reasoningAtLineStart = accumulated.endsWith(QLatin1Char('\n'));
+    feedMarkdownDelta(prefixed);
+}
+
+void CliRunner::finishMarkdownStream() {
+    if (!m_mdStream)
+        return;
+    m_mdStream->finish(m_mdRendered);
+    writeNewRendered();
+    m_out->flush();
+}
+
+void CliRunner::writeNewRendered() {
+    if (m_mdEmitted >= m_mdRendered.size())
+        return;
+    *m_out << m_mdRendered.mid(m_mdEmitted);
+    m_mdEmitted = m_mdRendered.size();
+    m_out->flush();
 }
 
 void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) {
@@ -945,7 +987,9 @@ void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) 
         return;
     }
     if (terminalMarkdown()) {
-        printTerminalMessage(messageId);
+        // The turn was streamed through the markdown renderer; flush the
+        // remaining buffered lines (and a pending table).
+        finishMarkdownStream();
         return;
     }
     if (m_streamedLength == 0) {

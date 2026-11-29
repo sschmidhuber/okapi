@@ -236,8 +236,9 @@ thinking models goes to stderr, so stdout stays pipeable); `json` prints one
 JSON object with `sessionId`, `messageId`, `content`, `reasoning` and more.
 With `-f markdown`, output is rendered **formatted in the terminal** (ANSI
 colors: bold headings, lists, tables, code blocks, blockquotes for reasoning)
-when stdout is a terminal — the answer is then buffered and printed once
-instead of streamed. When piped (or with `NO_COLOR` set for the colors), the
+when stdout is a terminal — the answer streams line by line (incomplete
+lines are held back so markup is never split mid-construct). When piped (or
+with `NO_COLOR` set for the colors), the
 raw markdown source is printed instead, with the reasoning wrapped in a
 collapsible `<details>` block; the `chats`/`models` tables are rendered as
 aligned columns on a terminal and as markdown tables when piped. The

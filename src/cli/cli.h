@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cli/terminalmarkdown.h"
 #include "core/imagemessage.h"
 #include "core/message.h"
 #include "core/modeldefaults.h"
@@ -148,14 +149,17 @@ private:
                              double tokensPerSecond);
     void printTurnOutput(const QUuid &messageId, const QString &content);
     // True when markdown should be rendered as ANSI terminal output (markdown
-    // format + stdout is a terminal); then the turn is buffered, not streamed.
+    // format + stdout is a terminal); the turn then streams through the
+    // markdown renderer line by line instead of raw.
     [[nodiscard]] bool terminalMarkdown() const;
     // Prints a markdown document (chats/models/session output), rendered for
     // the terminal when terminalMarkdown() is true, raw otherwise.
     void printDocument(const QByteArray &document);
-    // Prints the finished assistant message (reasoning + content) as rendered
-    // markdown; used instead of streaming when terminalMarkdown() is true.
-    void printTerminalMessage(const QUuid &messageId);
+    // Streaming markdown renderer output (terminalMarkdown() mode).
+    void feedMarkdownDelta(const QString &delta);
+    void feedReasoningMarkdown(const QString &delta, const QString &accumulated);
+    void finishMarkdownStream();
+    void writeNewRendered();
     [[nodiscard]] QString messageContent(const QUuid &messageId) const;
     void closeReasoningBlock();
     void quitLoop(int exitCode);
@@ -183,6 +187,12 @@ private:
     QDateTime m_firstToken;
     QEventLoop *m_loop = nullptr;
     int m_exitCode = -1;
+    // Terminal-markdown streaming state (only used when terminalMarkdown()).
+    std::unique_ptr<TerminalMarkdownStream> m_mdStream;
+    QString m_mdRendered;
+    qsizetype m_mdEmitted = 0;
+    bool m_reasoningStreamed = false;
+    bool m_reasoningAtLineStart = false;
 };
 
 // Entry point of the CLI mode; main() calls this when arguments are given.

@@ -310,46 +310,13 @@ bool isTableSeparator(const QString &line) {
     return any;
 }
 
-void renderFence(const QStringList &lines, qsizetype &i, InlineRenderer &renderer) {
-    ++i; // opening fence
-    Style style;
-    style.color = 90;
-    while (i < lines.size() && !lines.at(i).trimmed().startsWith(QStringLiteral("```"))) {
-        renderer.setStyle(style);
-        *renderer.out += lines.at(i);
-        renderer.setStyle(Style{});
-        *renderer.out += QLatin1Char('\n');
-        ++i;
-    }
-    if (i < lines.size())
-        ++i; // closing fence
-}
-
-void renderQuote(const QStringList &lines, qsizetype &i, InlineRenderer &renderer) {
-    Style bar;
-    bar.color = 34;
-    while (i < lines.size() && lines.at(i).trimmed().startsWith(QLatin1Char('>'))) {
-        QString content = lines.at(i).trimmed().mid(1);
-        if (content.startsWith(QLatin1Char(' ')))
-            content.remove(0, 1);
-        renderer.setStyle(bar);
-        *renderer.out += QStringLiteral("\u2502 ");
-        renderer.setStyle(Style{});
-        renderer.render(content, Style{});
-        renderer.setStyle(Style{});
-        *renderer.out += QLatin1Char('\n');
-        ++i;
-    }
-}
-
-void renderTable(const QStringList &lines, qsizetype &i, InlineRenderer &renderer) {
-    const QStringList header = splitTableRow(lines.at(i));
-    i += 2; // header row + separator row
+// Renders collected table lines (header, separator, rows) as padded columns.
+void renderTableLines(const QStringList &tableLines, InlineRenderer &renderer) {
+    QString *out = renderer.out;
+    const QStringList header = splitTableRow(tableLines.at(0));
     QVector<QStringList> rows;
-    while (i < lines.size() && lines.at(i).trimmed().startsWith(QLatin1Char('|'))) {
-        rows.push_back(splitTableRow(lines.at(i)));
-        ++i;
-    }
+    for (qsizetype i = 2; i < tableLines.size(); ++i)
+        rows.push_back(splitTableRow(tableLines.at(i)));
     const qsizetype columns = header.size();
     std::vector<qsizetype> widths(static_cast<size_t>(columns), 0);
     const auto grow = [&widths, columns](const QStringList &row) {
@@ -370,7 +337,8 @@ void renderTable(const QStringList &lines, qsizetype &i, InlineRenderer &rendere
             renderer.render(cell, style);
             renderer.setStyle(Style{});
             if (c + 1 < columns)
-                *renderer.out += QString(widths.at(c) - cell.size() + 2, QLatin1Char(' '));
+                *renderer.out +=
+                    QString(widths.at(static_cast<size_t>(c)) - cell.size() + 2, QLatin1Char(' '));
         }
         *renderer.out += QLatin1Char('\n');
     };
@@ -379,35 +347,92 @@ void renderTable(const QStringList &lines, qsizetype &i, InlineRenderer &rendere
     dim.dim = true;
     renderer.setStyle(dim);
     for (qsizetype c = 0; c < columns; ++c) {
-        *renderer.out += QString(widths.at(c), QChar(0x2500));
+        *out += QString(widths.at(static_cast<size_t>(c)), QChar(0x2500));
         if (c + 1 < columns)
-            *renderer.out += QStringLiteral("  ");
+            *out += QStringLiteral("  ");
     }
     renderer.setStyle(Style{});
-    *renderer.out += QLatin1Char('\n');
+    *out += QLatin1Char('\n');
     for (const auto &row : rows)
         renderRow(row, Style{});
 }
 
 } // namespace
 
-QByteArray renderMarkdownTerminal(const QString &markdown, const TerminalMarkdownOptions &options) {
-    QString out;
+struct TerminalMarkdownStream::Impl {
+    bool color;
+    // Unprocessed text; may end with an incomplete line.
+    QString buffer;
+    bool inFence = false;
+    bool inTable = false;
+    // Collected table lines while inTable (header, separator, rows).
+    QStringList tableLines;
     InlineRenderer renderer;
-    renderer.out = &out;
-    renderer.color = options.color;
-    const QStringList lines = markdown.split(QLatin1Char('\n'));
-    qsizetype i = 0;
-    while (i < lines.size()) {
-        const QString trimmed = lines.at(i).trimmed();
-        if (trimmed.isEmpty()) {
-            out += QLatin1Char('\n');
-            ++i;
-            continue;
+
+    explicit Impl(bool streamColor) : color(streamColor) { renderer.color = streamColor; }
+
+    void feed(const QString &delta, QString &out) {
+        buffer += delta;
+        process(false, out);
+    }
+
+    void finish(QString &out) {
+        if (!buffer.isEmpty() && !buffer.endsWith(QLatin1Char('\n')))
+            buffer += QLatin1Char('\n');
+        process(true, out);
+        if (inTable)
+            flushTable(out);
+    }
+
+    // Renders all complete lines that are safe to render: in streaming mode
+    // the last complete line stays buffered (one line of lookahead for
+    // tables), plus the possibly-incomplete trailing line; at the end
+    // everything goes.
+    void process(bool final, QString &out) {
+        renderer.out = &out;
+        const QStringList lines = buffer.split(QLatin1Char('\n'));
+        const qsizetype complete = lines.size() - 1; // last element is partial
+        const qsizetype keepBack = final ? 0 : 1;
+        const qsizetype limit = qMax<qsizetype>(0, complete - keepBack);
+        qsizetype i = 0;
+        while (i < limit)
+            i += processLine(lines, i, out);
+        buffer = lines.mid(i).join(QLatin1Char('\n'));
+    }
+
+    // Renders one line; returns how many lines were consumed (a table consumes
+    // its separator line as well).
+    qsizetype processLine(const QStringList &lines, qsizetype i, QString &out) {
+        renderer.out = &out;
+        const QString &line = lines.at(i);
+        const QString trimmed = line.trimmed();
+        if (inTable) {
+            if (trimmed.startsWith(QLatin1Char('|'))) {
+                tableLines << line;
+                return 1;
+            }
+            flushTable(out);
+        }
+        if (inFence) {
+            if (trimmed.startsWith(QStringLiteral("```"))) {
+                inFence = false;
+            } else {
+                Style style;
+                style.color = 90;
+                renderer.setStyle(style);
+                out += line;
+                renderer.setStyle(Style{});
+                out += QLatin1Char('\n');
+            }
+            return 1;
         }
         if (trimmed.startsWith(QStringLiteral("```"))) {
-            renderFence(lines, i, renderer);
-            continue;
+            inFence = true;
+            return 1;
+        }
+        if (trimmed.isEmpty()) {
+            out += QLatin1Char('\n');
+            return 1;
         }
         const qsizetype level = headingLevel(trimmed);
         if (level > 0) {
@@ -420,8 +445,7 @@ QByteArray renderMarkdownTerminal(const QString &markdown, const TerminalMarkdow
             renderer.render(trimmed.mid(level).trimmed(), style);
             renderer.setStyle(Style{});
             out += QLatin1Char('\n');
-            ++i;
-            continue;
+            return 1;
         }
         if (isHorizontalRule(trimmed)) {
             Style style;
@@ -430,20 +454,30 @@ QByteArray renderMarkdownTerminal(const QString &markdown, const TerminalMarkdow
             out += QString(40, QChar(0x2500));
             renderer.setStyle(Style{});
             out += QLatin1Char('\n');
-            ++i;
-            continue;
+            return 1;
         }
         if (trimmed.startsWith(QLatin1Char('>'))) {
-            renderQuote(lines, i, renderer);
-            continue;
+            QString content = trimmed.mid(1);
+            if (content.startsWith(QLatin1Char(' ')))
+                content.remove(0, 1);
+            Style bar;
+            bar.color = 34;
+            renderer.setStyle(bar);
+            out += QStringLiteral("\u2502 ");
+            renderer.setStyle(Style{});
+            renderer.render(content, Style{});
+            renderer.setStyle(Style{});
+            out += QLatin1Char('\n');
+            return 1;
         }
         if (trimmed.startsWith(QLatin1Char('|')) && i + 1 < lines.size() &&
             isTableSeparator(lines.at(i + 1))) {
-            renderTable(lines, i, renderer);
-            continue;
+            inTable = true;
+            tableLines = {line, lines.at(i + 1)};
+            return 2;
         }
         ListItem item;
-        if (parseListItem(lines.at(i), item)) {
+        if (parseListItem(line, item)) {
             out += item.indent;
             Style style;
             style.bold = true;
@@ -454,14 +488,40 @@ QByteArray renderMarkdownTerminal(const QString &markdown, const TerminalMarkdow
             renderer.render(item.content, Style{});
             renderer.setStyle(Style{});
             out += QLatin1Char('\n');
-            ++i;
-            continue;
+            return 1;
         }
-        renderer.render(lines.at(i), Style{});
+        renderer.render(line, Style{});
         renderer.setStyle(Style{});
         out += QLatin1Char('\n');
-        ++i;
+        return 1;
     }
+
+    void flushTable(QString &out) {
+        renderer.out = &out;
+        renderTableLines(tableLines, renderer);
+        tableLines.clear();
+        inTable = false;
+    }
+};
+
+TerminalMarkdownStream::TerminalMarkdownStream(bool color)
+    : m_impl(std::make_unique<Impl>(color)) {}
+
+TerminalMarkdownStream::~TerminalMarkdownStream() = default;
+
+void TerminalMarkdownStream::feed(const QString &delta, QString &out) {
+    m_impl->feed(delta, out);
+}
+
+void TerminalMarkdownStream::finish(QString &out) {
+    m_impl->finish(out);
+}
+
+QByteArray renderMarkdownTerminal(const QString &markdown, const TerminalMarkdownOptions &options) {
+    QString out;
+    TerminalMarkdownStream stream(options.color);
+    stream.feed(markdown, out);
+    stream.finish(out);
     return out.toUtf8();
 }
 
