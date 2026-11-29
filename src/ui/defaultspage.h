@@ -40,8 +40,8 @@ private:
     void loadIntoForm();
     void saveFromForm();
     void refillModelSuggestions(const Row &row);
-    [[nodiscard]] ModelDefault rowValue(const Row &row) const;
-    void setRowValue(const Row &row, const ModelDefault &value);
+    [[nodiscard]] static ModelDefault rowValue(const Row &row);
+    static void setRowValue(const Row &row, const ModelDefault &value);
 
     std::unique_ptr<Ui::DefaultsPage> m_ui;
     BackendRegistry *m_registry;

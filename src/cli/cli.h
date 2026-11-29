@@ -2,10 +2,12 @@
 
 #include "core/imagemessage.h"
 #include "core/message.h"
+#include "core/modeldefaults.h"
 #include "storage/chatdatabase.h"
 
 #include <QEventLoop>
 #include <QObject>
+#include <QSettings>
 #include <QString>
 #include <QStringList>
 #include <QTextStream>
@@ -16,6 +18,7 @@
 
 namespace okapi {
 
+class BackendRegistry;
 class IBackend;
 struct BackendConfig;
 
@@ -104,15 +107,44 @@ private:
     int runActivateSession(const QString &sessionIdArg);
     int runMessage(const QString &text);
 
+    // Steps of runMessage(), split out to keep each function simple.
+    bool openDatabase(ChatDatabase &database);
+    void resolveSession(ChatDatabase &database, const QSettings &settings);
+    void loadHistory(ChatDatabase &database, const StoredSession &stored);
+    bool resolveBackendAndModel(BackendRegistry &registry);
+    bool collectAttachments();
+    void startMessageTurn(const QString &text);
+    void injectSystemPrompt(QSettings &settings);
+    int streamTurn();
+
+    // Backend stream handlers (connected in streamTurn()).
+    void onTokenReceived(const QUuid &messageId, const QString &accumulated);
+    void onReasoningReceived(const QUuid &messageId, const QString &accumulated);
+    void onFinished(const QUuid &messageId);
+    void onFailed(const QUuid &messageId, const QString &error, int httpStatus);
+    void onToolCallsRequested(const QUuid &messageId, const QVector<ToolCall> &toolCalls);
+    // Shared tail of onFinished()/onFailed(): persist + print + quit.
+    void persistStreamResult(const QUuid &messageId, const QString &content,
+                             double tokensPerSecond);
+    void printTurnOutput(const QUuid &messageId, const QString &content);
+    [[nodiscard]] QString messageContent(const QUuid &messageId) const;
+    void closeReasoningBlock();
+    void quitLoop(int exitCode);
+
     CliOptions m_options;
     QString m_databasePath;
     QTextStream *m_out;
     QTextStream *m_err;
     CliFormat m_format = CliFormat::Text;
     ChatDatabase *m_db = nullptr;
+    // Owns the session; m_session is a non-owning view of it.
+    std::unique_ptr<ChatSession> m_sessionOwner;
     ChatSession *m_session = nullptr;
     bool m_sessionPersisted = false;
+    bool m_isNewSession = false;
     BackendConfig m_backendConfig;
+    ModelDefault m_cliDefault;
+    CliAttachments m_attachments;
     QString m_model;
     QUuid m_streamedMessageId;
     qsizetype m_streamedLength = 0;
@@ -125,6 +157,6 @@ private:
 };
 
 // Entry point of the CLI mode; main() calls this when arguments are given.
-int runCli(int argc, char *argv[]);
+int runCli();
 
 } // namespace okapi

@@ -110,7 +110,7 @@ int main(int argc, char *argv[]) {
         QCoreApplication::setApplicationName(QStringLiteral("okapi"));
         QCoreApplication::setOrganizationName(QStringLiteral("sschmidhuber"));
         QCoreApplication::setApplicationVersion(QStringLiteral(OKAPI_VERSION));
-        return okapi::runCli(argc, argv);
+        return okapi::runCli();
     }
 
     QApplication app(argc, argv);

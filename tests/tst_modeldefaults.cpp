@@ -35,9 +35,12 @@ void TestModelDefaults::roundTrip() {
     {
         QSettings settings(path, QSettings::IniFormat);
         ModelDefaults defaults;
-        defaults.setDefaultModel({QStringLiteral("{backend-a}"), QStringLiteral("model-a")});
-        defaults.setCliDefault({QStringLiteral("{backend-b}"), QStringLiteral("cli-model")});
-        defaults.setCheapDefault({QStringLiteral("{backend-c}"), QStringLiteral("cheap-model")});
+        defaults.setDefaultModel(
+            {.backendId = QStringLiteral("{backend-a}"), .model = QStringLiteral("model-a")});
+        defaults.setCliDefault(
+            {.backendId = QStringLiteral("{backend-b}"), .model = QStringLiteral("cli-model")});
+        defaults.setCheapDefault(
+            {.backendId = QStringLiteral("{backend-c}"), .model = QStringLiteral("cheap-model")});
         defaults.save(settings);
         settings.sync();
     }
@@ -60,7 +63,8 @@ void TestModelDefaults::roundTripPreservesUnsetEntries() {
     {
         QSettings settings(path, QSettings::IniFormat);
         ModelDefaults defaults;
-        defaults.setCliDefault({QStringLiteral("{backend-b}"), QStringLiteral("cli-model")});
+        defaults.setCliDefault(
+            {.backendId = QStringLiteral("{backend-b}"), .model = QStringLiteral("cli-model")});
         defaults.save(settings);
         settings.sync();
     }

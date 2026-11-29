@@ -114,8 +114,8 @@ RunResult runRunner(const CliOptions &options, const QString &databasePath,
         return std::unique_ptr<IBackend>(new FakeBackend(config, &result.state));
     };
     result.exitCode = runner.run();
-    result.out = outString;
-    result.err = errString;
+    result.out = std::move(outString);
+    result.err = std::move(errString);
     return result;
 }
 
@@ -379,7 +379,7 @@ void TestCli::formatSessionListText() {
     QVERIFY(columns.value(3).startsWith(QStringLiteral("2024-05-06")));
 
     entry.session.deletedAt = QDateTime(QDate(2024, 5, 7), QTime(1, 2, 3));
-    entries[0] = entry;
+    entries.first() = entry;
     QVERIFY(QString::fromUtf8(formatSessionList(entries, CliFormat::Text))
                 .contains(QStringLiteral("(deleted)")));
 }
@@ -646,8 +646,10 @@ void TestCli::runnerSessionCommandUnknownId() {
     QVERIFY(!makeDatabaseWithBackend(dbPath).isEmpty());
 
     CliOptions options;
-    options.positional = {QStringLiteral("session"),
-                          QUuid::createUuid().toString(QUuid::WithoutBraces)};
+    options.positional = {
+        QStringLiteral("session"),
+        QUuid::createUuid().toString(QUuid::WithoutBraces),
+    };
     const RunResult result = runRunner(options, dbPath);
     QCOMPARE(result.exitCode, 1);
     QVERIFY(result.err.contains(QStringLiteral("no chat with session ID")));

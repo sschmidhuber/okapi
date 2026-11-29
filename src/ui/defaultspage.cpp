@@ -16,10 +16,9 @@ constexpr int kBackendIdRole = Qt::UserRole;
 
 QStringList modelSuggestionsFor(BackendRegistry *registry, const QString &backendId) {
     QStringList models;
-    if (const BackendConfig *config = registry->find(backendId)) {
-        if (!config->defaultModel.trimmed().isEmpty())
-            models << config->defaultModel.trimmed();
-    }
+    if (const BackendConfig *config = registry->find(backendId);
+        config && !config->defaultModel.trimmed().isEmpty())
+        models << config->defaultModel.trimmed();
     // The last model the user picked for this backend in the GUI.
     QSettings settings(defaultConfigPath(), QSettings::IniFormat);
     const QString last =
@@ -35,9 +34,10 @@ DefaultsPage::DefaultsPage(BackendRegistry *registry, ModelDefaults *defaults, Q
     : QWidget(parent), m_ui(std::make_unique<Ui::DefaultsPage>()), m_registry(registry),
       m_defaults(defaults) {
     m_ui->setupUi(this);
-    m_defaultRow = {m_ui->defaultBackendCombo, m_ui->defaultModelCombo};
-    m_cliRow = {m_ui->cliBackendCombo, m_ui->cliModelCombo};
-    m_cheapRow = {m_ui->cheapBackendCombo, m_ui->cheapModelCombo};
+    m_defaultRow = {.backendCombo = m_ui->defaultBackendCombo,
+                    .modelCombo = m_ui->defaultModelCombo};
+    m_cliRow = {.backendCombo = m_ui->cliBackendCombo, .modelCombo = m_ui->cliModelCombo};
+    m_cheapRow = {.backendCombo = m_ui->cheapBackendCombo, .modelCombo = m_ui->cheapModelCombo};
     m_ui->cheapHintLabel->setBuddy(m_ui->cheapModelCombo);
 
     populateBackendCombos();
@@ -89,7 +89,7 @@ void DefaultsPage::refillModelSuggestions(const Row &row) {
     row.modelCombo->setCurrentText(currentText);
 }
 
-ModelDefault DefaultsPage::rowValue(const Row &row) const {
+ModelDefault DefaultsPage::rowValue(const Row &row) {
     ModelDefault value;
     value.backendId = row.backendCombo->currentData(kBackendIdRole).toString();
     value.model = row.modelCombo->currentText().trimmed();
