@@ -1,12 +1,14 @@
 #include "core/backendregistry.h"
 #include "core/mcpmanager.h"
 #include "core/mcpregistry.h"
+#include "core/modeldefaults.h"
 #include "core/prompttemplateregistry.h"
 #include "core/shortcutregistry.h"
 #include "core/sttregistry.h"
 #include "core/systemprompt.h"
 #include "core/ttsregistry.h"
 #include "core/uisettings.h"
+#include "ui/defaultspage.h"
 #include "ui/mcppage.h"
 #include "ui/settingsdialog.h"
 #include "ui/systempromptpage.h"
@@ -93,6 +95,7 @@ private slots:
     void mcpHttpAuthModeShowsOnlyRelevantField();
     void mcpTransportSwitchHidesOtherGroupIncludingLabels();
     void themeComboAppliesImmediately();
+    void defaultsPagePersistsChanges();
     void themedIconFollowsPaletteInDarkMode();
     void sidebarKeepsMaxWidthWhenDialogGrows();
     void systemPromptPagePreviewsMarkdownLive();
@@ -114,12 +117,13 @@ private:
     ShortcutRegistry m_shortcutRegistry;
     UiSettings m_uiSettings;
     PromptTemplateRegistry m_promptTemplates;
+    ModelDefaults m_modelDefaults;
 };
 
 SettingsDialog *TestSettingsDialog::makeDialog() {
     return new SettingsDialog(&m_backends, &m_mcpRegistry, &m_mcpManager, &m_sttRegistry,
                               &m_ttsRegistry, &m_systemPrompt, &m_shortcutRegistry, &m_uiSettings,
-                              &m_promptTemplates);
+                              &m_promptTemplates, &m_modelDefaults);
 }
 
 void TestSettingsDialog::categoriesAreTopLevelItems() {
@@ -154,10 +158,11 @@ void TestSettingsDialog::pagesAreTabsOfTheirCategory() {
     QCOMPARE(generalTabs->tabText(1), QStringLiteral("Prompt Templates"));
     QCOMPARE(generalTabs->tabText(2), QStringLiteral("User Interface"));
 
-    QCOMPARE(modelsTabs->count(), 3);
+    QCOMPARE(modelsTabs->count(), 4);
     QCOMPARE(modelsTabs->tabText(0), QStringLiteral("LLM"));
-    QCOMPARE(modelsTabs->tabText(1), QStringLiteral("STT"));
-    QCOMPARE(modelsTabs->tabText(2), QStringLiteral("TTS"));
+    QCOMPARE(modelsTabs->tabText(1), QStringLiteral("Defaults"));
+    QCOMPARE(modelsTabs->tabText(2), QStringLiteral("STT"));
+    QCOMPARE(modelsTabs->tabText(3), QStringLiteral("TTS"));
 
     QCOMPARE(toolsTabs->count(), 1);
     QCOMPARE(toolsTabs->tabText(0), QStringLiteral("MCP"));
@@ -219,9 +224,13 @@ void TestSettingsDialog::selectPageSelectsCategoryAndTab() {
     QCOMPARE(list->currentRow(), 1);
     QCOMPARE(modelsTabs->currentIndex(), 0);
 
+    dialog->selectPage(QStringLiteral("models/defaults"));
+    QCOMPARE(list->currentRow(), 1);
+    QCOMPARE(modelsTabs->currentIndex(), 1);
+
     dialog->selectPage(QStringLiteral("models/tts"));
     QCOMPARE(list->currentRow(), 1);
-    QCOMPARE(modelsTabs->currentIndex(), 2);
+    QCOMPARE(modelsTabs->currentIndex(), 3);
 }
 
 // The settings dialog is a QWidget, so the test needs a QApplication; force
@@ -343,6 +352,51 @@ void TestSettingsDialog::themeComboAppliesImmediately() {
     QVERIFY(qApp->palette().color(QPalette::Window).lightness() >= 128);
 
     qApp->setPalette(original);
+}
+
+// The Defaults page (Settings > Models > Defaults) lists one backend + model
+// row per default; changing a row updates the ModelDefaults object and
+// persists it to the okapi.conf the object was loaded from.
+void TestSettingsDialog::defaultsPagePersistsChanges() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString confPath = dir.filePath(QStringLiteral("okapi.conf"));
+    BackendRegistry registry;
+    auto &backend = registry.add(QStringLiteral("Local"), BackendKind::Ollama);
+    const QString backendId = backend.id.toString();
+
+    ModelDefaults defaults;
+    {
+        QSettings settings(confPath, QSettings::IniFormat);
+        defaults.load(settings);
+    }
+    QVERIFY(!defaults.cliDefault().isSet());
+
+    DefaultsPage page(&registry, &defaults);
+    page.show();
+    auto *cliBackend = page.findChild<QComboBox *>(QStringLiteral("cliBackendCombo"));
+    auto *cliModel = page.findChild<QComboBox *>(QStringLiteral("cliModelCombo"));
+    QVERIFY(cliBackend);
+    QVERIFY(cliModel);
+    // "(none)" plus the one configured backend.
+    QCOMPARE(cliBackend->count(), 2);
+    QCOMPARE(cliModel->currentText(), QString());
+
+    const int index = cliBackend->findData(backendId, Qt::UserRole);
+    QVERIFY(index >= 0);
+    cliBackend->setCurrentIndex(index);
+    cliModel->setCurrentText(QStringLiteral("llama3"));
+
+    QCOMPARE(defaults.cliDefault().backendId, backendId);
+    QCOMPARE(defaults.cliDefault().model, QStringLiteral("llama3"));
+    QVERIFY(!defaults.defaultModel().isSet());
+    QVERIFY(!defaults.cheapDefault().isSet());
+
+    QSettings check(confPath, QSettings::IniFormat);
+    QCOMPARE(check.value(QStringLiteral("defaults/cli/backend")).toString(), backendId);
+    QCOMPARE(check.value(QStringLiteral("defaults/cli/model")).toString(),
+             QStringLiteral("llama3"));
+    QVERIFY(check.value(QStringLiteral("defaults/cheap/model")).toString().isEmpty());
 }
 
 // Themed icons replace the fixed dark stroke color with the palette text

@@ -6,6 +6,7 @@
 #include "core/backendregistry.h"
 #include "core/chatsession.h"
 #include "core/filepreview.h"
+#include "core/modeldefaults.h"
 #include "core/systemprompt.h"
 #include "core/textextractor.h"
 
@@ -32,16 +33,16 @@ constexpr int kDocumentThumbRenderSize = 256;
 void setupCliParser(QCommandLineParser &parser) {
     parser.setApplicationDescription(
         QStringLiteral("Command line interface to the okapi chat client.\n"
-                       "Without arguments the graphical interface starts."));
+                       "Without arguments the graphical interface starts.\n"
+                       "A user message continues the last active chat unless -n is given."));
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addOption({{QStringLiteral("m"), QStringLiteral("model")},
-                      QObject::tr("Model to use (default: the chat's model, else the last "
-                                  "used model of the backend)."),
+                      QObject::tr("Model to use (default: the CLI default model from "
+                                  "Settings - Models - Defaults)."),
                       QStringLiteral("model")});
-    parser.addOption({{QStringLiteral("s"), QStringLiteral("session")},
-                      QObject::tr("Continue the chat with this session ID (see \"okapi ls\")."),
-                      QStringLiteral("id")});
+    parser.addOption({{QStringLiteral("n"), QStringLiteral("new")},
+                      QObject::tr("Start a new chat instead of continuing the last active one.")});
     parser.addOption({{QStringLiteral("f"), QStringLiteral("format")},
                       QObject::tr("Output format: text, markdown, json (default: text)."),
                       QStringLiteral("format")});
@@ -51,8 +52,8 @@ void setupCliParser(QCommandLineParser &parser) {
                       QStringLiteral("path")});
     parser.addPositionalArgument(
         QStringLiteral("message"),
-        QObject::tr("User message, or the command \"ls\" to list all chats with their "
-                    "session IDs."),
+        QObject::tr("User message, or a command: \"ls\" lists all chats with their session "
+                    "IDs, \"session <id>\" activates a chat so the next message continues it."),
         QStringLiteral("[message|command]"));
 }
 
@@ -62,23 +63,38 @@ QString cliHelpText() {
     return parser.helpText();
 }
 
-QString lastModelForBackend(const QString &backendId) {
-    QSettings settings(defaultConfigPath(), QSettings::IniFormat);
-    // The GUI stores the key with the braced UUID form; accept both forms.
-    const QString braced = QUuid(backendId).toString();
-    const QString plain = QUuid(backendId).toString(QUuid::WithoutBraces);
-    QString model =
-        settings.value(QStringLiteral("models/last/%1").arg(braced)).toString().trimmed();
-    if (model.isEmpty())
-        model = settings.value(QStringLiteral("models/last/%1").arg(plain)).toString().trimmed();
-    return model;
-}
-
 void saveLastModelForBackend(const QString &backendId, const QString &model) {
     if (backendId.isEmpty() || model.isEmpty())
         return;
     QSettings settings(defaultConfigPath(), QSettings::IniFormat);
     settings.setValue(QStringLiteral("models/last/%1").arg(backendId), model);
+}
+
+// okapi.conf key remembering which chat the CLI activated last
+// ("okapi session <id>"); wins ties when picking the last active session,
+// because activation also bumps the session's last-activity timestamp.
+constexpr auto kActiveSessionKey = "cli/lastActiveSession";
+
+QString activeSessionId(const QSettings &settings) {
+    return settings.value(QString::fromLatin1(kActiveSessionKey)).toString();
+}
+
+void setActiveSessionId(const QString &sessionId) {
+    QSettings settings(defaultConfigPath(), QSettings::IniFormat);
+    settings.setValue(QString::fromLatin1(kActiveSessionKey), sessionId);
+}
+
+// Rebuilds a live session object from its stored row (metadata only).
+std::unique_ptr<ChatSession> sessionFromStored(const StoredSession &stored) {
+    auto session = std::make_unique<ChatSession>(QUuid(stored.id), stored.title, stored.backendId);
+    session->setModel(stored.model);
+    session->setCreatedAt(stored.createdAt);
+    session->setLastActivityAt(stored.lastActivityAt);
+    session->setDraft(stored.draft);
+    session->setPinned(stored.pinned);
+    session->setDeletedAt(stored.deletedAt);
+    session->setTopicId(stored.topicId);
+    return session;
 }
 
 QString markdownEscape(QString text) {
@@ -105,6 +121,10 @@ bool isListSessionsCommand(const QStringList &positional) {
     return positional.size() == 1 && positional.first() == QLatin1String("ls");
 }
 
+bool isSessionCommand(const QStringList &positional) {
+    return positional.size() == 2 && positional.first() == QLatin1String("session");
+}
+
 bool parseCliArguments(const QStringList &arguments, CliOptions &options, QString &error) {
     QCommandLineParser parser;
     setupCliParser(parser);
@@ -120,7 +140,7 @@ bool parseCliArguments(const QStringList &arguments, CliOptions &options, QStrin
     options.helpRequested = parser.isSet(QStringLiteral("help"));
     options.versionRequested = parser.isSet(QStringLiteral("version"));
     options.model = parser.value(QStringLiteral("model"));
-    options.sessionId = parser.value(QStringLiteral("session"));
+    options.newSession = parser.isSet(QStringLiteral("new"));
     options.format = parser.value(QStringLiteral("format"));
     if (options.format.isEmpty())
         options.format = QStringLiteral("text");
@@ -135,6 +155,12 @@ bool parseCliArguments(const QStringList &arguments, CliOptions &options, QStrin
     if (!options.positional.isEmpty() && options.positional.first() == QLatin1String("ls") &&
         options.positional.size() > 1) {
         error = QObject::tr("the \"ls\" command takes no arguments");
+        return false;
+    }
+    if (!options.positional.isEmpty() && options.positional.first() == QLatin1String("session") &&
+        options.positional.size() != 2) {
+        error = QObject::tr("the \"session\" command takes exactly one session ID "
+                            "(run \"okapi ls\" to list all chats)");
         return false;
     }
     return true;
@@ -290,6 +316,8 @@ CliRunner::CliRunner(CliOptions options, QString databasePath, QTextStream *out,
 int CliRunner::run() {
     if (isListSessionsCommand(m_options.positional))
         return runListSessions();
+    if (isSessionCommand(m_options.positional))
+        return runActivateSession(m_options.positional.at(1));
     return runMessage(m_options.positional.join(QLatin1Char(' ')));
 }
 
@@ -320,6 +348,66 @@ int CliRunner::runListSessions() {
     return 0;
 }
 
+int CliRunner::runActivateSession(const QString &sessionIdArg) {
+    ChatDatabase database;
+    if (!database.open(m_databasePath)) {
+        *m_err << QStringLiteral("okapi: cannot open chat database %1: %2\n")
+                      .arg(m_databasePath, database.lastError());
+        return 1;
+    }
+    const QUuid id(sessionIdArg);
+    if (id.isNull()) {
+        *m_err << QObject::tr("okapi: invalid session ID \"%1\"").arg(sessionIdArg) << '\n';
+        return 1;
+    }
+    const QString idString = id.toString(QUuid::WithoutBraces);
+    StoredSession stored;
+    bool found = false;
+    for (const auto &candidate : database.loadSessions()) {
+        if (candidate.id == idString) {
+            stored = candidate;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        *m_err << QObject::tr("okapi: no chat with session ID %1 (run \"okapi ls\" to list "
+                              "all chats)")
+                      .arg(idString)
+               << '\n';
+        return 1;
+    }
+    if (stored.deletedAt.isValid()) {
+        *m_err << QObject::tr("okapi: chat %1 is deleted and cannot be activated").arg(idString)
+               << '\n';
+        return 1;
+    }
+    // Activating a chat makes it the last active one: bump its last-activity
+    // timestamp (so it also moves to the top of the GUI sidebar) and remember
+    // it as the CLI's active chat so the next message (without -n) continues
+    // it even when another chat was active within the same second.
+    auto session = sessionFromStored(stored);
+    session->setLastActivityAt(QDateTime::currentDateTime());
+    database.updateSession(*session);
+    setActiveSessionId(idString);
+
+    BackendRegistry registry;
+    registry.load(database);
+    QHash<QString, QString> backendNames;
+    for (const auto &config : registry.backends()) {
+        backendNames.insert(config.id.toString(), config.name);
+        backendNames.insert(config.id.toString(QUuid::WithoutBraces), config.name);
+    }
+    CliSessionEntry entry;
+    entry.session = stored;
+    entry.session.lastActivityAt = session->lastActivityAt();
+    entry.backendName = backendNames.value(stored.backendId);
+    entry.messageCount = database.messageCount(stored.id);
+    *m_out << formatSessionList({entry}, m_format);
+    m_out->flush();
+    return 0;
+}
+
 int CliRunner::runMessage(const QString &text) {
     ChatDatabase database;
     if (!database.open(m_databasePath)) {
@@ -331,59 +419,82 @@ int CliRunner::runMessage(const QString &text) {
     BackendRegistry registry;
     registry.load(database);
 
-    const bool isNewSession = m_options.sessionId.isEmpty();
-    auto session = std::make_unique<ChatSession>();
+    QSettings settings(defaultConfigPath(), QSettings::IniFormat);
+    ModelDefaults modelDefaults;
+    modelDefaults.load(settings);
+    const ModelDefault cliDefault = modelDefaults.cliDefault();
+
+    // A user message continues the last active (non-deleted) session, unless
+    // -n/--new was given; with no existing chat a new one is started. The
+    // last active session is the one with the newest last-activity timestamp;
+    // the session activated via "okapi session <id>" wins ties (activation
+    // bumps its timestamp to now).
+    auto session = std::unique_ptr<ChatSession>();
+    bool isNewSession = m_options.newSession;
     if (!isNewSession) {
-        const QUuid id(m_options.sessionId);
-        if (id.isNull()) {
-            *m_err << QObject::tr("okapi: invalid session ID \"%1\"").arg(m_options.sessionId)
-                   << '\n';
-            return 1;
-        }
-        const QString idString = id.toString(QUuid::WithoutBraces);
-        bool found = false;
-        for (const auto &stored : database.loadSessions()) {
-            if (stored.id != idString)
+        const QVector<StoredSession> storedSessions = database.loadSessions();
+        const QString activeId = activeSessionId(settings);
+        QDateTime maxActivity;
+        for (const auto &stored : storedSessions) {
+            if (stored.deletedAt.isValid())
                 continue;
-            found = true;
-            session = std::make_unique<ChatSession>(id, stored.title, stored.backendId);
-            session->setModel(stored.model);
-            session->setCreatedAt(stored.createdAt);
-            session->setLastActivityAt(stored.lastActivityAt);
-            session->setDraft(stored.draft);
-            session->setPinned(stored.pinned);
-            session->setDeletedAt(stored.deletedAt);
-            session->setTopicId(stored.topicId);
+            if (!maxActivity.isValid() || stored.lastActivityAt > maxActivity)
+                maxActivity = stored.lastActivityAt;
+        }
+        const StoredSession *chosen = nullptr;
+        for (const auto &stored : storedSessions) {
+            if (stored.deletedAt.isValid())
+                continue;
+            if (!chosen || stored.lastActivityAt > chosen->lastActivityAt)
+                chosen = &stored;
+        }
+        if (!activeId.isEmpty() && maxActivity.isValid()) {
+            for (const auto &stored : storedSessions) {
+                if (stored.deletedAt.isValid() || stored.id != activeId)
+                    continue;
+                // The activated chat wins when it is among the most recently
+                // active ones; a chat used later (e.g. in the GUI) takes over.
+                if (stored.lastActivityAt >= maxActivity)
+                    chosen = &stored;
+                break;
+            }
+        }
+        if (chosen) {
+            session = sessionFromStored(*chosen);
             // messagesForSession() returns the history in chronological order.
-            for (const auto &stored : database.messagesForSession(idString)) {
-                const Message message = messageFromStored(stored);
+            for (const auto &storedMessage : database.messagesForSession(chosen->id)) {
+                const Message message = messageFromStored(storedMessage);
                 if (!message.id.isNull())
                     session->appendMessage(message);
             }
-            break;
         }
-        if (!found) {
-            *m_err << QObject::tr("okapi: no chat with session ID %1 (run \"okapi ls\" to list "
-                                  "all chats)")
-                          .arg(idString)
-                   << '\n';
-            return 1;
-        }
-    } else {
+    }
+    if (!session) {
         session = std::make_unique<ChatSession>(QObject::tr("New chat"), QString());
+        isNewSession = true;
     }
     m_session = session.get();
+    setActiveSessionId(m_session->id().toString(QUuid::WithoutBraces));
 
-    QString backendId = m_session->backendId();
-    if (backendId.isEmpty()) {
+    BackendConfig *config = registry.find(m_session->backendId());
+    QString model = m_options.model.trimmed();
+    if (model.isEmpty() && cliDefault.isSet()) {
+        // No -m/--model: use the CLI default (backend + model) from
+        // Settings > Models > Defaults.
+        model = cliDefault.model;
+        if (BackendConfig *cliBackend = registry.find(cliDefault.backendId))
+            config = cliBackend;
+    }
+    if (!config && !cliDefault.backendId.isEmpty())
+        config = registry.find(cliDefault.backendId);
+    if (!config) {
         const auto enabled = registry.enabled();
         if (!enabled.isEmpty())
-            backendId = enabled.first().id.toString();
+            config = registry.find(enabled.first().id);
     }
-    BackendConfig *config = registry.find(backendId);
     if (!config) {
         *m_err << QObject::tr("okapi: no backend configured; add one in the GUI under "
-                              "\"Settings - Model backends\" first")
+                              "\"Settings - Models - LLM\" first")
                << '\n';
         return 1;
     }
@@ -391,21 +502,16 @@ int CliRunner::runMessage(const QString &text) {
         *m_err << QObject::tr("okapi: the backend \"%1\" is disabled").arg(config->name) << '\n';
         return 1;
     }
-    m_backendConfig = *config;
-    m_session->setBackendId(config->id.toString());
-
-    QString model = m_options.model.trimmed();
-    if (model.isEmpty())
-        model = m_session->model().trimmed();
-    if (model.isEmpty())
-        model = lastModelForBackend(config->id.toString());
-    if (model.isEmpty())
-        model = config->defaultModel.trimmed();
     if (model.isEmpty()) {
-        *m_err << QObject::tr("okapi: no model selected; pass one with -m/--model") << '\n';
+        *m_err << QObject::tr("okapi: no model given and no CLI default model configured; pass "
+                              "-m/--model or set the CLI default in \"Settings - Models - "
+                              "Defaults\"")
+               << '\n';
         return 1;
     }
+    m_backendConfig = *config;
     m_model = model;
+    m_session->setBackendId(config->id.toString());
     m_session->setModel(model);
 
     CliAttachments attachments;
@@ -416,7 +522,8 @@ int CliRunner::runMessage(const QString &text) {
         return 1;
     }
 
-    // Auto-generate the title from the first user message, like the GUI does.
+    // Auto-generate the title from the first user message of a new chat, like
+    // the GUI does.
     if (isNewSession) {
         QString title = text;
         title.replace(QLatin1Char('\n'), QLatin1Char(' '));
@@ -454,7 +561,6 @@ int CliRunner::runMessage(const QString &text) {
 
     // Inject the system prompt as the first message, exactly like the GUI; it
     // is not persisted and not printed.
-    QSettings settings(defaultConfigPath(), QSettings::IniFormat);
     SystemPrompt systemPrompt;
     systemPrompt.load(settings);
     const QString substituted = systemPrompt.substituted();

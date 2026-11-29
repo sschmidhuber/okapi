@@ -40,6 +40,7 @@ set(OKAPI_TESTS
     tst_ttsplayer
     tst_debuglog
     tst_cli
+    tst_modeldefaults
     tst_uifiles)
 
 
@@ -94,6 +95,8 @@ add_executable(tst_settingsdialog tst_settingsdialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/settingsdialog.ui
     ${CMAKE_SOURCE_DIR}/src/ui/backendpage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/backendpage.ui
+    ${CMAKE_SOURCE_DIR}/src/ui/defaultspage.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/defaultspage.ui
     ${CMAKE_SOURCE_DIR}/src/ui/mcppage.ui
     ${CMAKE_SOURCE_DIR}/src/ui/mcppage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/shortcutpage.cpp
@@ -137,6 +140,9 @@ add_executable(tst_mainwindow tst_mainwindow.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/composer.ui
     ${CMAKE_SOURCE_DIR}/src/ui/sidebar.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/backendpage.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/backendpage.ui
+    ${CMAKE_SOURCE_DIR}/src/ui/defaultspage.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/defaultspage.ui
     ${CMAKE_SOURCE_DIR}/src/ui/mcppage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/shortcutpage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/sttpage.cpp

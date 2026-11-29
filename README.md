@@ -27,6 +27,12 @@ Any OpenAI-compatible server (LM Studio, LocalAI, text-generation-webui with
 the OpenAI extension, …) can be added as an "OpenAI" backend by setting its
 base URL — including remote machines, e.g. `http://192.168.1.10:8000/v1`.
 
+Default models are configured under **Settings → Models → Defaults**: the
+*Default* model for new chats in the GUI, the *CLI default* used by the
+[command line interface](#command-line-interface) when no `-m` is given, and
+a *Cheap default* — a model which can be used by okapi for simple tasks
+without direct user interaction (only used if set).
+
 ## Speech-to-text (dictation)
 
 ocapi can transcribe speech to text so chat messages can be dictated instead
@@ -192,33 +198,45 @@ versa.
 ```bash
 okapi [options] <user message>   # send a message, print the answer
 okapi [options] ls               # list all chats with their session IDs
+okapi session <session-id>       # activate a chat (see "okapi ls")
 ```
+
+A user message always continues the **last active chat** (the one with the
+newest activity — in the GUI or on the CLI), unless `-n` starts a new one.
+`okapi session <id>` activates a chat so the next message continues it.
 
 Options:
 
 | Option | Meaning |
 | --- | --- |
-| `-m`, `--model <model>` | Model to use (default: the chat's model, else the last used model of the backend) |
-| `-s`, `--session <id>` | Continue the chat with this session ID (from `okapi ls`) |
+| `-m`, `--model <model>` | Model to use (default: the CLI default model, see below) |
+| `-n`, `--new` | Start a new chat instead of continuing the last active one |
 | `-f`, `--format <format>` | Output format: `text`, `markdown`, `json` (default: `text`) |
 | `-a`, `--attachment <path>` | Attach a file (image, PDF, office document, text, ...); may be given multiple times |
 
 Examples:
 
 ```bash
-okapi "Explain quantum computing in one sentence"
+okapi "Explain quantum computing in one sentence"   # continues the last active chat
+okapi -n "What is 2+2?"                              # starts a new chat
 okapi -m llama3.2 -f json "What is 2+2?"
 okapi -a report.pdf -a notes.txt "Summarize these documents"
 okapi ls                          # list chats: session ID, title, model, last activity
-okapi -s 3f2c... "And what about entanglement?"   # continue that chat
+okapi session 3f2c...             # activate that chat
+okapi "And what about entanglement?"   # continues it
 ```
+
+If no model is given with `-m`, the **CLI default model** from
+**Settings → Models → Defaults** is used; when none is configured, `okapi`
+exits with an error asking for `-m/--model` or a configured CLI default.
 
 With the default `text` format the answer streams to stdout (reasoning of
 thinking models goes to stderr, so stdout stays pipeable); `markdown` wraps
 the reasoning in a collapsible `<details>` block; `json` prints one JSON
 object with `sessionId`, `messageId`, `content`, `reasoning` and more. The
 session ID of a new chat is printed to stderr, and `okapi ls` lists all chats
-with their IDs. The exit code is 0 on success and 1 on backend errors.
+with their IDs. The exit code is 0 on success, 1 on backend errors and 2 on
+usage errors.
 
 ### Debugging streaming issues
 

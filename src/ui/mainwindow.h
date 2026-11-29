@@ -5,6 +5,7 @@
 #include "core/mcpmanager.h"
 #include "core/mcpregistry.h"
 #include "core/message.h"
+#include "core/modeldefaults.h"
 #include "core/prompttemplateregistry.h"
 #include "core/shortcutregistry.h"
 #include "core/sttregistry.h"
@@ -319,6 +320,7 @@ private:
     void loadBackendsFromDatabase();
     void loadSttSettingsFromDatabase();
     void loadSystemPrompt();
+    void loadModelDefaults();
     void loadLastModels();
     void loadShortcuts();
     void loadUiSettings();
@@ -456,6 +458,9 @@ private:
     QList<QShortcut *> m_windowShortcuts;
     // General UI settings (Settings > General > User Interface).
     UiSettings m_uiSettings;
+    // Default models (Settings > Models > Defaults): GUI default for new
+    // chats, CLI default, cheap default.
+    ModelDefaults m_modelDefaults;
     // Effective dark mode after applyTheme() (drives the web chat view).
     bool m_darkMode = false;
     // Prompt templates (Settings > General > Prompt Templates).

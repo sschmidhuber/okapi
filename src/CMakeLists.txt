@@ -93,6 +93,8 @@ set(OKAPI_CORE_SOURCES
     core/prompttemplateregistry.cpp
     core/mcpmanager.h
     core/mcpmanager.cpp
+    core/modeldefaults.h
+    core/modeldefaults.cpp
     storage/chatdatabase.h
     storage/chatdatabase.cpp
 
@@ -175,6 +177,9 @@ set(OKAPI_UI_SOURCES
     ui/backendpage.h
     ui/backendpage.cpp
     ui/backendpage.ui
+    ui/defaultspage.h
+    ui/defaultspage.cpp
+    ui/defaultspage.ui
     ui/mcppage.ui
     ui/mcppage.h
     ui/mcppage.cpp

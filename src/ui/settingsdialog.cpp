@@ -5,6 +5,7 @@
 #include "core/backendregistry.h"
 #include "core/mcpmanager.h"
 #include "core/mcpregistry.h"
+#include "core/modeldefaults.h"
 #include "core/prompttemplateregistry.h"
 #include "core/shortcutregistry.h"
 #include "core/sttregistry.h"
@@ -12,6 +13,7 @@
 #include "core/ttsregistry.h"
 #include "core/uisettings.h"
 #include "ui/backendpage.h"
+#include "ui/defaultspage.h"
 #include "ui/mcppage.h"
 #include "ui/prompttemplatespage.h"
 #include "ui/shortcutpage.h"
@@ -34,7 +36,8 @@ SettingsDialog::SettingsDialog(BackendRegistry *backendRegistry, McpRegistry *mc
                                McpManager *mcpManager, SttRegistry *sttRegistry,
                                TtsRegistry *ttsRegistry, SystemPrompt *systemPrompt,
                                ShortcutRegistry *shortcutRegistry, UiSettings *uiSettings,
-                               PromptTemplateRegistry *promptTemplates, QWidget *parent)
+                               PromptTemplateRegistry *promptTemplates,
+                               ModelDefaults *modelDefaults, QWidget *parent)
     : QDialog(parent) {
     // The dialog shell comes from ui/settingsdialog.ui; categories and tabs
     // are registered dynamically below.
@@ -60,6 +63,10 @@ SettingsDialog::SettingsDialog(BackendRegistry *backendRegistry, McpRegistry *mc
                 QStringLiteral(":/resources/icons/ai_chip.svg"));
     addTab(tr("LLM"), QStringLiteral("llm"),
            [backendRegistry, stack = m_stack] { return new BackendPage(backendRegistry, stack); });
+    addTab(tr("Defaults"), QStringLiteral("defaults"),
+           [backendRegistry, modelDefaults, stack = m_stack] {
+               return new DefaultsPage(backendRegistry, modelDefaults, stack);
+           });
     addTab(tr("STT"), QStringLiteral("stt"), [sttRegistry, backendRegistry, stack = m_stack] {
         return new SttPage(sttRegistry, backendRegistry, stack);
     });

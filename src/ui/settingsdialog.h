@@ -19,6 +19,7 @@ namespace okapi {
 class BackendRegistry;
 class McpManager;
 class McpRegistry;
+class ModelDefaults;
 class PromptTemplateRegistry;
 class ShortcutRegistry;
 class SttRegistry;
@@ -38,7 +39,7 @@ public:
                    McpManager *mcpManager, SttRegistry *sttRegistry, TtsRegistry *ttsRegistry,
                    SystemPrompt *systemPrompt, ShortcutRegistry *shortcutRegistry,
                    UiSettings *uiSettings, PromptTemplateRegistry *promptTemplates,
-                   QWidget *parent = nullptr);
+                   ModelDefaults *modelDefaults, QWidget *parent = nullptr);
     ~SettingsDialog() override;
 
     // Selects the category ("models", "tools") and, if the category has

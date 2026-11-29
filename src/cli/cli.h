@@ -27,7 +27,8 @@ enum class CliFormat {
 
 struct CliOptions {
     QString model;
-    QString sessionId;
+    // -n/--new: start a new session instead of continuing the last active one.
+    bool newSession = false;
     QString format = QStringLiteral("text");
     QStringList attachments;
     QStringList positional;
@@ -44,6 +45,9 @@ struct CliOptions {
 
 // True when the positional arguments select the "ls" command.
 [[nodiscard]] bool isListSessionsCommand(const QStringList &positional);
+
+// True when the positional arguments select the "session <id>" command.
+[[nodiscard]] bool isSessionCommand(const QStringList &positional);
 
 // One chat row of the "ls" command output.
 struct CliSessionEntry {
@@ -78,8 +82,10 @@ struct CliAttachments {
 [[nodiscard]] bool buildCliAttachments(const QStringList &paths, CliAttachments &result,
                                        QStringList &errors);
 
-// Runs one CLI invocation against the chat database: either the "ls" command
-// or a single user message whose answer is streamed to the output stream.
+// Runs one CLI invocation against the chat database: the "ls" command, the
+// "session <id>" command, or a single user message whose answer is streamed
+// to the output stream. A user message continues the last active session
+// unless CliOptions::newSession is set.
 class CliRunner : public QObject {
     Q_OBJECT
 
@@ -95,6 +101,7 @@ public:
 
 private:
     int runListSessions();
+    int runActivateSession(const QString &sessionIdArg);
     int runMessage(const QString &text);
 
     CliOptions m_options;

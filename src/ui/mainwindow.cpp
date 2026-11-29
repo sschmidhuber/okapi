@@ -248,6 +248,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_mcpManager(&m_m
     loadMcpServersFromDatabase();
     loadSttSettingsFromDatabase();
     loadSystemPrompt();
+    loadModelDefaults();
     loadLastModels();
     loadShortcuts();
     loadUiSettings();
@@ -675,11 +676,20 @@ void MainWindow::createSession(const QString &backendId, const QString &model) {
         if (!enabled.isEmpty())
             effectiveBackendId = enabled.first().id.toString();
     }
-
-    auto *session = new ChatSession(tr("New chat"), effectiveBackendId, this);
     QString effectiveModel = model;
     if (effectiveModel.isEmpty())
         effectiveModel = lastModelForBackend(effectiveBackendId);
+    if (effectiveModel.isEmpty()) {
+        // No model remembered for the backend: use the configured default
+        // model (Settings > Models > Defaults), if one is set.
+        const ModelDefault defaultModel = m_modelDefaults.defaultModel();
+        if (defaultModel.isSet() && m_registry.find(defaultModel.backendId)) {
+            effectiveBackendId = defaultModel.backendId;
+            effectiveModel = defaultModel.model;
+        }
+    }
+
+    auto *session = new ChatSession(tr("New chat"), effectiveBackendId, this);
     if (!effectiveModel.isEmpty())
         session->setModel(effectiveModel);
     // The session starts empty and every message is persisted live, so the
@@ -1216,7 +1226,7 @@ void MainWindow::reapplyShortcuts() {
 void MainWindow::openSettings(const QString &pageId) {
     SettingsDialog dialog(&m_registry, &m_mcpRegistry, &m_mcpManager, &m_sttRegistry,
                           &m_ttsRegistry, &m_systemPrompt, &m_shortcuts, &m_uiSettings,
-                          &m_promptTemplates, this);
+                          &m_promptTemplates, &m_modelDefaults, this);
     if (!pageId.isEmpty())
         dialog.selectPage(pageId);
     dialog.exec();
@@ -1225,6 +1235,11 @@ void MainWindow::openSettings(const QString &pageId) {
 void MainWindow::loadMcpServersFromDatabase() {
     if (m_database.isOpen())
         m_mcpRegistry.load(m_database);
+}
+
+void MainWindow::loadModelDefaults() {
+    QSettings settings(defaultConfigPath(), QSettings::IniFormat);
+    m_modelDefaults.load(settings);
 }
 
 void MainWindow::loadSystemPrompt() {
