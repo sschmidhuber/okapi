@@ -10,6 +10,7 @@
 #include "core/uisettings.h"
 #include "ui/defaultspage.h"
 #include "ui/mcppage.h"
+#include "ui/modelpickerbutton.h"
 #include "ui/settingsdialog.h"
 #include "ui/systempromptpage.h"
 #include "ui/theme.h"
@@ -24,6 +25,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -118,12 +120,13 @@ private:
     UiSettings m_uiSettings;
     PromptTemplateRegistry m_promptTemplates;
     ModelDefaults m_modelDefaults;
+    QHash<QString, QStringList> m_detectedModels;
 };
 
 SettingsDialog *TestSettingsDialog::makeDialog() {
     return new SettingsDialog(&m_backends, &m_mcpRegistry, &m_mcpManager, &m_sttRegistry,
                               &m_ttsRegistry, &m_systemPrompt, &m_shortcutRegistry, &m_uiSettings,
-                              &m_promptTemplates, &m_modelDefaults);
+                              &m_promptTemplates, &m_modelDefaults, &m_detectedModels);
 }
 
 void TestSettingsDialog::categoriesAreTopLevelItems() {
@@ -364,6 +367,8 @@ void TestSettingsDialog::defaultsPagePersistsChanges() {
     BackendRegistry registry;
     auto &backend = registry.add(QStringLiteral("Local"), BackendKind::Ollama);
     const QString backendId = backend.id.toString();
+    QHash<QString, QStringList> detected;
+    detected.insert(backendId, {QStringLiteral("llama3"), QStringLiteral("mistral")});
 
     ModelDefaults defaults;
     {
@@ -372,31 +377,52 @@ void TestSettingsDialog::defaultsPagePersistsChanges() {
     }
     QVERIFY(!defaults.cliDefault().isSet());
 
-    DefaultsPage page(&registry, &defaults);
+    DefaultsPage page(&registry, &defaults, &detected);
     page.show();
-    auto *cliBackend = page.findChild<QComboBox *>(QStringLiteral("cliBackendCombo"));
-    auto *cliModel = page.findChild<QComboBox *>(QStringLiteral("cliModelCombo"));
-    QVERIFY(cliBackend);
-    QVERIFY(cliModel);
-    // "(none)" plus the one configured backend.
-    QCOMPARE(cliBackend->count(), 2);
-    QCOMPARE(cliModel->currentText(), QString());
+    auto *cliPicker = page.findChild<ModelPickerButton *>(QStringLiteral("cliPicker"));
+    auto *cliClear = page.findChild<QPushButton *>(QStringLiteral("cliClearButton"));
+    QVERIFY(cliPicker);
+    QVERIFY(cliClear);
+    QCOMPARE(cliPicker->backends().size(), 1);
+    QVERIFY(!cliClear->isEnabled());
 
-    const int index = cliBackend->findData(backendId, Qt::UserRole);
-    QVERIFY(index >= 0);
-    cliBackend->setCurrentIndex(index);
-    cliModel->setCurrentText(QStringLiteral("llama3"));
+    // Select backend + model through the picker's menu, like a user would.
+    auto *menu = cliPicker->menu();
+    QVERIFY(menu);
+    bool triggered = false;
+    for (QAction *backendAction : menu->actions()) {
+        auto *section = backendAction->menu();
+        if (!section)
+            continue;
+        for (QAction *modelAction : section->actions()) {
+            if (modelAction->text() == QStringLiteral("llama3")) {
+                modelAction->trigger();
+                triggered = true;
+            }
+        }
+    }
+    QVERIFY(triggered);
+    QCOMPARE(cliPicker->currentBackendId(), backendId);
+    QCOMPARE(cliPicker->currentModel(), QStringLiteral("llama3"));
 
     QCOMPARE(defaults.cliDefault().backendId, backendId);
     QCOMPARE(defaults.cliDefault().model, QStringLiteral("llama3"));
     QVERIFY(!defaults.defaultModel().isSet());
     QVERIFY(!defaults.cheapDefault().isSet());
+    QVERIFY(cliClear->isEnabled());
 
     QSettings check(confPath, QSettings::IniFormat);
     QCOMPARE(check.value(QStringLiteral("defaults/cli/backend")).toString(), backendId);
     QCOMPARE(check.value(QStringLiteral("defaults/cli/model")).toString(),
              QStringLiteral("llama3"));
     QVERIFY(check.value(QStringLiteral("defaults/cheap/model")).toString().isEmpty());
+
+    // Clear unsets the entry again.
+    cliClear->click();
+    QVERIFY(!defaults.cliDefault().isSet());
+    QVERIFY(!cliClear->isEnabled());
+    QSettings check2(confPath, QSettings::IniFormat);
+    QVERIFY(check2.value(QStringLiteral("defaults/cli/model")).toString().isEmpty());
 }
 
 // Themed icons replace the fixed dark stroke color with the palette text

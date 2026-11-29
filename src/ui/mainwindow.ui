@@ -350,7 +350,7 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
   <customwidget>
    <class>ModelPickerButton</class>
    <extends></extends>
-   <header>ui/mainwindow.h</header>
+   <header>ui/modelpickerbutton.h</header>
   </customwidget>
  </customwidgets>
  <resources/>

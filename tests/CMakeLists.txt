@@ -97,6 +97,7 @@ add_executable(tst_settingsdialog tst_settingsdialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/backendpage.ui
     ${CMAKE_SOURCE_DIR}/src/ui/defaultspage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/defaultspage.ui
+    ${CMAKE_SOURCE_DIR}/src/ui/modelpickerbutton.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/mcppage.ui
     ${CMAKE_SOURCE_DIR}/src/ui/mcppage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/shortcutpage.cpp
@@ -143,6 +144,7 @@ add_executable(tst_mainwindow tst_mainwindow.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/backendpage.ui
     ${CMAKE_SOURCE_DIR}/src/ui/defaultspage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/defaultspage.ui
+    ${CMAKE_SOURCE_DIR}/src/ui/modelpickerbutton.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/mcppage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/shortcutpage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/sttpage.cpp

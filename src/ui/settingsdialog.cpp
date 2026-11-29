@@ -37,7 +37,8 @@ SettingsDialog::SettingsDialog(BackendRegistry *backendRegistry, McpRegistry *mc
                                TtsRegistry *ttsRegistry, SystemPrompt *systemPrompt,
                                ShortcutRegistry *shortcutRegistry, UiSettings *uiSettings,
                                PromptTemplateRegistry *promptTemplates,
-                               ModelDefaults *modelDefaults, QWidget *parent)
+                               ModelDefaults *modelDefaults,
+                               const QHash<QString, QStringList> *detectedModels, QWidget *parent)
     : QDialog(parent) {
     // The dialog shell comes from ui/settingsdialog.ui; categories and tabs
     // are registered dynamically below.
@@ -64,8 +65,8 @@ SettingsDialog::SettingsDialog(BackendRegistry *backendRegistry, McpRegistry *mc
     addTab(tr("LLM"), QStringLiteral("llm"),
            [backendRegistry, stack = m_stack] { return new BackendPage(backendRegistry, stack); });
     addTab(tr("Defaults"), QStringLiteral("defaults"),
-           [backendRegistry, modelDefaults, stack = m_stack] {
-               return new DefaultsPage(backendRegistry, modelDefaults, stack);
+           [backendRegistry, modelDefaults, detectedModels, stack = m_stack] {
+               return new DefaultsPage(backendRegistry, modelDefaults, detectedModels, stack);
            });
     addTab(tr("STT"), QStringLiteral("stt"), [sttRegistry, backendRegistry, stack = m_stack] {
         return new SttPage(sttRegistry, backendRegistry, stack);

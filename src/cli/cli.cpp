@@ -20,7 +20,11 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
+#include <QTimer>
 #include <QUuid>
+
+#include <algorithm>
+#include <vector>
 
 namespace okapi {
 
@@ -29,6 +33,8 @@ namespace {
 constexpr int kMaxAttachments = 50;
 // Document thumbnails are rendered at 2x the 128px chip size, like the GUI.
 constexpr int kDocumentThumbRenderSize = 256;
+// Upper bound for the "models" command to wait for all backends' listModels().
+constexpr int kModelsCommandTimeoutMs = 20000;
 
 void setupCliParser(QCommandLineParser &parser) {
     parser.setApplicationDescription(
@@ -52,8 +58,9 @@ void setupCliParser(QCommandLineParser &parser) {
                       QStringLiteral("path")});
     parser.addPositionalArgument(
         QStringLiteral("message"),
-        QObject::tr("User message, or a command: \"ls\" lists all chats with their session "
-                    "IDs, \"session <id>\" activates a chat so the next message continues it."),
+        QObject::tr("User message, or a command: \"chats\" lists all chats with their session "
+                    "IDs, \"models\" lists all available models, \"session <id>\" activates a "
+                    "chat so the next message continues it."),
         QStringLiteral("[message|command]"));
 }
 
@@ -145,8 +152,12 @@ bool parseCliFormat(const QString &name, CliFormat &format) {
     return true;
 }
 
-bool isListSessionsCommand(const QStringList &positional) {
-    return positional.size() == 1 && positional.first() == QLatin1String("ls");
+bool isChatsCommand(const QStringList &positional) {
+    return positional.size() == 1 && positional.first() == QLatin1String("chats");
+}
+
+bool isModelsCommand(const QStringList &positional) {
+    return positional.size() == 1 && positional.first() == QLatin1String("models");
 }
 
 bool isSessionCommand(const QStringList &positional) {
@@ -180,15 +191,20 @@ bool parseCliArguments(const QStringList &arguments, CliOptions &options, QStrin
     }
     options.attachments = parser.values(QStringLiteral("attachment"));
     options.positional = parser.positionalArguments();
-    if (!options.positional.isEmpty() && options.positional.first() == QLatin1String("ls") &&
+    if (!options.positional.isEmpty() && options.positional.first() == QLatin1String("chats") &&
         options.positional.size() > 1) {
-        error = QObject::tr("the \"ls\" command takes no arguments");
+        error = QObject::tr("the \"chats\" command takes no arguments");
+        return false;
+    }
+    if (!options.positional.isEmpty() && options.positional.first() == QLatin1String("models") &&
+        options.positional.size() > 1) {
+        error = QObject::tr("the \"models\" command takes no arguments");
         return false;
     }
     if (!options.positional.isEmpty() && options.positional.first() == QLatin1String("session") &&
         options.positional.size() != 2) {
         error = QObject::tr("the \"session\" command takes exactly one session ID "
-                            "(run \"okapi ls\" to list all chats)");
+                            "(run \"okapi chats\" to list all chats)");
         return false;
     }
     return true;
@@ -239,6 +255,48 @@ QByteArray formatSessionList(const QVector<CliSessionEntry> &entries, CliFormat 
             object.insert(QStringLiteral("pinned"), s.pinned);
             object.insert(QStringLiteral("deleted"), s.deletedAt.isValid());
             object.insert(QStringLiteral("messageCount"), entry.messageCount);
+            array.append(object);
+        }
+        return QJsonDocument(array).toJson(QJsonDocument::Indented);
+    }
+    }
+    return {};
+}
+
+QByteArray formatModelList(const QVector<CliModelEntry> &entries, CliFormat format) {
+    switch (format) {
+    case CliFormat::Text: {
+        QString out;
+        for (const auto &entry : entries) {
+            for (const QString &model : entry.models)
+                out += entry.backendId + QLatin1Char('\t') + entry.backendName + QLatin1Char('\t') +
+                       model + QLatin1Char('\n');
+        }
+        return out.toUtf8();
+    }
+    case CliFormat::Markdown: {
+        QString out = QStringLiteral("| Backend ID | Backend | Model |\n| --- | --- | --- |\n");
+        for (const auto &entry : entries) {
+            for (const QString &model : entry.models)
+                out += QStringLiteral("| %1 | %2 | %3 |\n")
+                           .arg(entry.backendId, markdownEscape(entry.backendName),
+                                markdownEscape(model));
+        }
+        return out.toUtf8();
+    }
+    case CliFormat::Json: {
+        QJsonArray array;
+        for (const auto &entry : entries) {
+            QJsonObject object;
+            const QUuid backendUuid(entry.backendId);
+            object.insert(QStringLiteral("backendId"),
+                          backendUuid.isNull() ? entry.backendId
+                                               : backendUuid.toString(QUuid::WithoutBraces));
+            object.insert(QStringLiteral("backend"), entry.backendName);
+            QJsonArray models;
+            for (const QString &model : entry.models)
+                models.append(model);
+            object.insert(QStringLiteral("models"), models);
             array.append(object);
         }
         return QJsonDocument(array).toJson(QJsonDocument::Indented);
@@ -342,8 +400,10 @@ CliRunner::CliRunner(CliOptions options, QString databasePath, QTextStream *out,
 }
 
 int CliRunner::run() {
-    if (isListSessionsCommand(m_options.positional))
-        return runListSessions();
+    if (isChatsCommand(m_options.positional))
+        return runChats();
+    if (isModelsCommand(m_options.positional))
+        return runModels();
     if (isSessionCommand(m_options.positional))
         return runActivateSession(m_options.positional.at(1));
     return runMessage(m_options.positional.join(QLatin1Char(' ')));
@@ -357,7 +417,7 @@ bool CliRunner::openDatabase(ChatDatabase &database) {
     return false;
 }
 
-int CliRunner::runListSessions() {
+int CliRunner::runChats() {
     ChatDatabase database;
     if (!openDatabase(database))
         return 1;
@@ -377,6 +437,63 @@ int CliRunner::runListSessions() {
         entries.push_back(std::move(entry));
     }
     *m_out << formatSessionList(entries, m_format);
+    m_out->flush();
+    return 0;
+}
+
+int CliRunner::runModels() {
+    ChatDatabase database;
+    if (!openDatabase(database))
+        return 1;
+    BackendRegistry registry;
+    registry.load(database);
+    const QVector<BackendConfig> enabled = registry.enabled();
+    if (enabled.isEmpty()) {
+        *m_err << QObject::tr("okapi: no backend configured; add one in the GUI under "
+                              "\"Settings - Models - LLM\" first")
+               << '\n';
+        return 1;
+    }
+    // Query every enabled backend's model list (listModels is async); print
+    // what answered once all are done or the timeout hits.
+    QVector<CliModelEntry> entries;
+    std::vector<std::unique_ptr<IBackend>> backends;
+    int pending = 0;
+    QEventLoop loop;
+    for (const auto &config : enabled) {
+        auto backend = backendFactory ? backendFactory(config) : createBackend(config);
+        if (!backend) {
+            *m_err << QObject::tr("okapi: cannot create backend \"%1\"").arg(config.name) << '\n';
+            continue;
+        }
+        const int index = static_cast<int>(entries.size());
+        entries.append({.backendId = config.id.toString(QUuid::WithoutBraces),
+                        .backendName = config.name,
+                        .models = {}});
+        ++pending;
+        connect(backend.get(), &IBackend::modelsReady, this,
+                [this, &entries, index, &pending, &loop](const QStringList &models) {
+                    entries[index].models = models;
+                    --pending;
+                    if (pending == 0)
+                        loop.quit();
+                });
+        connect(backend.get(), &IBackend::modelsFailed, this,
+                [this, &entries, &pending, &loop, name = config.name](const QString &error) {
+                    *m_err << QObject::tr("okapi: backend \"%1\": %2").arg(name, error) << '\n';
+                    --pending;
+                    if (pending == 0)
+                        loop.quit();
+                });
+        backend->listModels();
+        backends.push_back(std::move(backend));
+    }
+    QTimer::singleShot(kModelsCommandTimeoutMs, &loop, &QEventLoop::quit);
+    if (pending > 0)
+        loop.exec();
+    for (auto &entry : entries)
+        std::ranges::sort(entry.models);
+    *m_out << formatModelList(entries, m_format);
     m_out->flush();
     return 0;
 }
@@ -401,7 +518,7 @@ int CliRunner::runActivateSession(const QString &sessionIdArg) {
         }
     }
     if (!found) {
-        *m_err << QObject::tr("okapi: no chat with session ID %1 (run \"okapi ls\" to list "
+        *m_err << QObject::tr("okapi: no chat with session ID %1 (run \"okapi chats\" to list "
                               "all chats)")
                       .arg(idString)
                << '\n';

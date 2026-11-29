@@ -15,6 +15,7 @@
 #include "core/uisettings.h"
 #include "core/voiceinput.h"
 #include "storage/chatdatabase.h"
+#include "ui/modelpickerbutton.h"
 #include <QDateTime>
 #include <QPair>
 
@@ -52,45 +53,6 @@ class Sidebar;
 // instance and the streaming/tool-round bookkeeping live per session
 // instead of as singletons in the main window.
 struct StreamContext;
-
-// Compact single-widget model picker: one button showing "Backend | model"
-// with a menu that lists each backend's models as submenus.
-class ModelPickerButton : public QToolButton {
-    Q_OBJECT
-
-public:
-    explicit ModelPickerButton(QWidget *parent = nullptr);
-
-    void setBackendAndModel(const QString &backendName, const QString &backendId,
-                            const QString &model);
-    [[nodiscard]] QString currentBackendId() const { return m_backendId; }
-    [[nodiscard]] QString currentModel() const { return m_model; }
-
-    // Replaces the menu with one section per backend; each section lists the
-    // models known for that backend.
-    void setBackends(const QVector<QPair<QString, QString>> &backends,
-                     const QHash<QString, QStringList> &models);
-
-    // Adds models for one backend (e.g. detected via listModels) and rebuilds
-    // the menu, keeping the current selection.
-    void addModels(const QString &backendId, const QStringList &models);
-
-    [[nodiscard]] const QVector<QPair<QString, QString>> &backends() const { return m_backends; }
-    [[nodiscard]] const QHash<QString, QStringList> &backendModels() const { return m_models; }
-    [[nodiscard]] QString backendName() const { return m_backendName; }
-
-signals:
-    void backendSelected(const QString &backendId);
-    void modelSelected(const QString &backendId, const QString &model);
-
-private:
-    void rebuildMenu();
-    QString m_backendName;
-    QString m_backendId;
-    QString m_model;
-    QVector<QPair<QString, QString>> m_backends;
-    QHash<QString, QStringList> m_models;
-};
 
 class MainWindow : public QMainWindow {
     Q_OBJECT

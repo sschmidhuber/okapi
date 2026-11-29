@@ -46,8 +46,11 @@ struct CliOptions {
 
 [[nodiscard]] bool parseCliFormat(const QString &name, CliFormat &format);
 
-// True when the positional arguments select the "ls" command.
-[[nodiscard]] bool isListSessionsCommand(const QStringList &positional);
+// True when the positional arguments select the "chats" command.
+[[nodiscard]] bool isChatsCommand(const QStringList &positional);
+
+// True when the positional arguments select the "models" command.
+[[nodiscard]] bool isModelsCommand(const QStringList &positional);
 
 // True when the positional arguments select the "session <id>" command.
 [[nodiscard]] bool isSessionCommand(const QStringList &positional);
@@ -66,9 +69,19 @@ struct CliTurnInfo {
     QString model;
 };
 
-// Renders the "ls" output in the requested format.
+// Renders the "chats" output in the requested format.
 [[nodiscard]] QByteArray formatSessionList(const QVector<CliSessionEntry> &entries,
                                            CliFormat format);
+
+// One backend row of the "models" command output.
+struct CliModelEntry {
+    QString backendId;
+    QString backendName;
+    QStringList models;
+};
+
+// Renders the "models" output in the requested format.
+[[nodiscard]] QByteArray formatModelList(const QVector<CliModelEntry> &entries, CliFormat format);
 
 // Renders one finished assistant message in the requested format.
 [[nodiscard]] QByteArray formatAssistantMessage(const Message &message, CliFormat format,
@@ -103,7 +116,8 @@ public:
     int run();
 
 private:
-    int runListSessions();
+    int runChats();
+    int runModels();
     int runActivateSession(const QString &sessionIdArg);
     int runMessage(const QString &text);
 

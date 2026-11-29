@@ -6,7 +6,7 @@
    <item>
     <widget class="QLabel" name="hintLabel">
      <property name="text">
-      <string>Default models used when no model is selected explicitly. Each entry is a backend and a model; leave the model empty to unset it.</string>
+      <string>Default models used when no model is selected explicitly. Pick a backend and model for each entry; clear an entry to unset it.</string>
      </property>
      <property name="wordWrap">
       <bool>true</bool>
@@ -41,12 +41,16 @@
          <number>0</number>
         </property>
         <item>
-         <widget class="QComboBox" name="defaultBackendCombo"/>
+         <widget class="ModelPickerButton" name="defaultPicker">
+          <property name="toolTip">
+           <string>Default model for new chats in the GUI</string>
+          </property>
+         </widget>
         </item>
         <item>
-         <widget class="QComboBox" name="defaultModelCombo">
-          <property name="editable">
-           <bool>true</bool>
+         <widget class="QPushButton" name="defaultClearButton">
+          <property name="text">
+           <string>Clear</string>
           </property>
          </widget>
         </item>
@@ -76,12 +80,16 @@
          <number>0</number>
         </property>
         <item>
-         <widget class="QComboBox" name="cliBackendCombo"/>
+         <widget class="ModelPickerButton" name="cliPicker">
+          <property name="toolTip">
+           <string>Model used by the command line interface when no -m/--model is given</string>
+          </property>
+         </widget>
         </item>
         <item>
-         <widget class="QComboBox" name="cliModelCombo">
-          <property name="editable">
-           <bool>true</bool>
+         <widget class="QPushButton" name="cliClearButton">
+          <property name="text">
+           <string>Clear</string>
           </property>
          </widget>
         </item>
@@ -111,12 +119,16 @@
          <number>0</number>
         </property>
         <item>
-         <widget class="QComboBox" name="cheapBackendCombo"/>
+         <widget class="ModelPickerButton" name="cheapPicker">
+          <property name="toolTip">
+           <string>A model which can be used by okapi for simple tasks without direct user interaction. Will only be used if set.</string>
+          </property>
+         </widget>
         </item>
         <item>
-         <widget class="QComboBox" name="cheapModelCombo">
-          <property name="editable">
-           <bool>true</bool>
+         <widget class="QPushButton" name="cheapClearButton">
+          <property name="text">
+           <string>Clear</string>
           </property>
          </widget>
         </item>
@@ -150,6 +162,13 @@
    </item>
   </layout>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>ModelPickerButton</class>
+   <extends>QToolButton</extends>
+   <header>ui/modelpickerbutton.h</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

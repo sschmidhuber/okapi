@@ -198,7 +198,7 @@ versa.
 ```bash
 okapi [options] <user message>   # send a message, print the answer
 okapi [options] ls               # list all chats with their session IDs
-okapi session <session-id>       # activate a chat (see "okapi ls")
+okapi session <session-id>       # activate a chat (see "okapi chats")
 ```
 
 A user message always continues the **last active chat** (the one with the
@@ -221,7 +221,8 @@ okapi "Explain quantum computing in one sentence"   # continues the last active 
 okapi -n "What is 2+2?"                              # starts a new chat
 okapi -m llama3.2 -f json "What is 2+2?"
 okapi -a report.pdf -a notes.txt "Summarize these documents"
-okapi ls                          # list chats: session ID, title, model, last activity
+okapi chats                       # list chats: session ID, title, model, last activity
+okapi models                      # list all models: backend ID, backend, model
 okapi session 3f2c...             # activate that chat
 okapi "And what about entanglement?"   # continues it
 ```
@@ -234,9 +235,10 @@ With the default `text` format the answer streams to stdout (reasoning of
 thinking models goes to stderr, so stdout stays pipeable); `markdown` wraps
 the reasoning in a collapsible `<details>` block; `json` prints one JSON
 object with `sessionId`, `messageId`, `content`, `reasoning` and more. The
-session ID of a new chat is printed to stderr, and `okapi ls` lists all chats
-with their IDs. The exit code is 0 on success, 1 on backend errors and 2 on
-usage errors.
+session ID of a new chat is printed to stderr, and `okapi chats` lists all chats
+with their IDs. `okapi models` queries every enabled backend's model list
+(`listModels`) and prints it in the same formats. The exit code is 0 on
+success, 1 on backend errors and 2 on usage errors.
 
 ### Debugging streaming issues
 

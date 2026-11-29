@@ -180,6 +180,8 @@ set(OKAPI_UI_SOURCES
     ui/defaultspage.h
     ui/defaultspage.cpp
     ui/defaultspage.ui
+    ui/modelpickerbutton.h
+    ui/modelpickerbutton.cpp
     ui/mcppage.ui
     ui/mcppage.h
     ui/mcppage.cpp
