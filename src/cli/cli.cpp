@@ -1,0 +1,695 @@
+#include "cli/cli.h"
+
+#include "backends/backendfactory.h"
+#include "backends/ibackend.h"
+#include "core/apppaths.h"
+#include "core/backendregistry.h"
+#include "core/chatsession.h"
+#include "core/filepreview.h"
+#include "core/systemprompt.h"
+#include "core/textextractor.h"
+
+#include <QCommandLineParser>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSettings>
+#include <QUuid>
+
+namespace okapi {
+
+namespace {
+
+constexpr int kMaxAttachments = 50;
+// Document thumbnails are rendered at 2x the 128px chip size, like the GUI.
+constexpr int kDocumentThumbRenderSize = 256;
+
+void setupCliParser(QCommandLineParser &parser) {
+    parser.setApplicationDescription(
+        QStringLiteral("Command line interface to the okapi chat client.\n"
+                       "Without arguments the graphical interface starts."));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    parser.addOption({{QStringLiteral("m"), QStringLiteral("model")},
+                      QObject::tr("Model to use (default: the chat's model, else the last "
+                                  "used model of the backend)."),
+                      QStringLiteral("model")});
+    parser.addOption({{QStringLiteral("s"), QStringLiteral("session")},
+                      QObject::tr("Continue the chat with this session ID (see \"okapi ls\")."),
+                      QStringLiteral("id")});
+    parser.addOption({{QStringLiteral("f"), QStringLiteral("format")},
+                      QObject::tr("Output format: text, markdown, json (default: text)."),
+                      QStringLiteral("format")});
+    parser.addOption({{QStringLiteral("a"), QStringLiteral("attachment")},
+                      QObject::tr("Attach a file (image, PDF, office document, text, ...); "
+                                  "may be given multiple times."),
+                      QStringLiteral("path")});
+    parser.addPositionalArgument(
+        QStringLiteral("message"),
+        QObject::tr("User message, or the command \"ls\" to list all chats with their "
+                    "session IDs."),
+        QStringLiteral("[message|command]"));
+}
+
+QString cliHelpText() {
+    QCommandLineParser parser;
+    setupCliParser(parser);
+    return parser.helpText();
+}
+
+QString lastModelForBackend(const QString &backendId) {
+    QSettings settings(defaultConfigPath(), QSettings::IniFormat);
+    // The GUI stores the key with the braced UUID form; accept both forms.
+    const QString braced = QUuid(backendId).toString();
+    const QString plain = QUuid(backendId).toString(QUuid::WithoutBraces);
+    QString model =
+        settings.value(QStringLiteral("models/last/%1").arg(braced)).toString().trimmed();
+    if (model.isEmpty())
+        model = settings.value(QStringLiteral("models/last/%1").arg(plain)).toString().trimmed();
+    return model;
+}
+
+void saveLastModelForBackend(const QString &backendId, const QString &model) {
+    if (backendId.isEmpty() || model.isEmpty())
+        return;
+    QSettings settings(defaultConfigPath(), QSettings::IniFormat);
+    settings.setValue(QStringLiteral("models/last/%1").arg(backendId), model);
+}
+
+QString markdownEscape(QString text) {
+    return text.replace(QLatin1Char('|'), QStringLiteral("\\|"))
+        .replace(QLatin1Char('\n'), QStringLiteral(" "));
+}
+
+} // namespace
+
+bool parseCliFormat(const QString &name, CliFormat &format) {
+    const QString lower = name.trimmed().toLower();
+    if (lower == QLatin1String("text"))
+        format = CliFormat::Text;
+    else if (lower == QLatin1String("markdown"))
+        format = CliFormat::Markdown;
+    else if (lower == QLatin1String("json"))
+        format = CliFormat::Json;
+    else
+        return false;
+    return true;
+}
+
+bool isListSessionsCommand(const QStringList &positional) {
+    return positional.size() == 1 && positional.first() == QLatin1String("ls");
+}
+
+bool parseCliArguments(const QStringList &arguments, CliOptions &options, QString &error) {
+    QCommandLineParser parser;
+    setupCliParser(parser);
+    // parse() expects the application name as the first element (like
+    // QCoreApplication::arguments()) and skips it; prepend a placeholder.
+    QStringList args;
+    args.reserve(arguments.size() + 1);
+    args << QStringLiteral("okapi") << arguments;
+    if (!parser.parse(args)) {
+        error = parser.errorText();
+        return false;
+    }
+    options.helpRequested = parser.isSet(QStringLiteral("help"));
+    options.versionRequested = parser.isSet(QStringLiteral("version"));
+    options.model = parser.value(QStringLiteral("model"));
+    options.sessionId = parser.value(QStringLiteral("session"));
+    options.format = parser.value(QStringLiteral("format"));
+    if (options.format.isEmpty())
+        options.format = QStringLiteral("text");
+    CliFormat format = CliFormat::Text;
+    if (!parseCliFormat(options.format, format)) {
+        error = QObject::tr("invalid format \"%1\" (expected text, markdown or json)")
+                    .arg(options.format);
+        return false;
+    }
+    options.attachments = parser.values(QStringLiteral("attachment"));
+    options.positional = parser.positionalArguments();
+    if (!options.positional.isEmpty() && options.positional.first() == QLatin1String("ls") &&
+        options.positional.size() > 1) {
+        error = QObject::tr("the \"ls\" command takes no arguments");
+        return false;
+    }
+    return true;
+}
+
+QByteArray formatSessionList(const QVector<CliSessionEntry> &entries, CliFormat format) {
+    switch (format) {
+    case CliFormat::Text: {
+        QString out;
+        for (const auto &entry : entries) {
+            const StoredSession &s = entry.session;
+            out += s.id + QLatin1Char('\t') + s.title + QLatin1Char('\t') + s.model +
+                   QLatin1Char('\t') + s.lastActivityAt.toString(Qt::ISODate);
+            if (s.deletedAt.isValid())
+                out += QStringLiteral("\t(deleted)");
+            out += QLatin1Char('\n');
+        }
+        return out.toUtf8();
+    }
+    case CliFormat::Markdown: {
+        QString out = QStringLiteral("| Session ID | Title | Backend | Model | Last activity |\n"
+                                     "| --- | --- | --- | --- | --- |\n");
+        for (const auto &entry : entries) {
+            const StoredSession &s = entry.session;
+            out += QStringLiteral("| %1 | %2 | %3 | %4 | %5 |\n")
+                       .arg(s.id, markdownEscape(s.title),
+                            entry.backendName.isEmpty() ? QStringLiteral("-")
+                                                        : markdownEscape(entry.backendName),
+                            markdownEscape(s.model), s.lastActivityAt.toString(Qt::ISODate));
+        }
+        return out.toUtf8();
+    }
+    case CliFormat::Json: {
+        QJsonArray array;
+        for (const auto &entry : entries) {
+            const StoredSession &s = entry.session;
+            const QUuid backendUuid(s.backendId);
+            QJsonObject object;
+            object.insert(QStringLiteral("id"), s.id);
+            object.insert(QStringLiteral("title"), s.title);
+            object.insert(QStringLiteral("backendId"),
+                          backendUuid.isNull() ? s.backendId
+                                               : backendUuid.toString(QUuid::WithoutBraces));
+            object.insert(QStringLiteral("backend"), entry.backendName);
+            object.insert(QStringLiteral("model"), s.model);
+            object.insert(QStringLiteral("createdAt"), s.createdAt.toString(Qt::ISODate));
+            object.insert(QStringLiteral("lastActivityAt"), s.lastActivityAt.toString(Qt::ISODate));
+            object.insert(QStringLiteral("pinned"), s.pinned);
+            object.insert(QStringLiteral("deleted"), s.deletedAt.isValid());
+            object.insert(QStringLiteral("messageCount"), entry.messageCount);
+            array.append(object);
+        }
+        return QJsonDocument(array).toJson(QJsonDocument::Indented);
+    }
+    }
+    return {};
+}
+
+QByteArray formatAssistantMessage(const Message &message, CliFormat format,
+                                  const CliTurnInfo &info) {
+    switch (format) {
+    case CliFormat::Text: {
+        QString out = message.content;
+        if (!out.endsWith(QLatin1Char('\n')))
+            out += QLatin1Char('\n');
+        return out.toUtf8();
+    }
+    case CliFormat::Markdown: {
+        QString out;
+        if (message.hasReasoning()) {
+            out +=
+                QStringLiteral("<details><summary>%1</summary>\n\n").arg(QObject::tr("Thinking"));
+            out += message.reasoningText();
+            out += QStringLiteral("\n\n</details>\n\n");
+        }
+        out += message.content;
+        if (!out.endsWith(QLatin1Char('\n')))
+            out += QLatin1Char('\n');
+        return out.toUtf8();
+    }
+    case CliFormat::Json: {
+        QJsonObject object;
+        object.insert(QStringLiteral("sessionId"), info.sessionId);
+        object.insert(QStringLiteral("messageId"), message.id.toString(QUuid::WithoutBraces));
+        object.insert(QStringLiteral("role"), message.roleName());
+        object.insert(QStringLiteral("backend"), info.backendName);
+        object.insert(QStringLiteral("model"), info.model);
+        object.insert(QStringLiteral("content"), message.content);
+        object.insert(QStringLiteral("reasoning"), message.reasoningText());
+        object.insert(QStringLiteral("tokensPerSecond"), message.tokensPerSecond);
+        if (!message.error.isEmpty())
+            object.insert(QStringLiteral("error"), message.error);
+        QByteArray out = QJsonDocument(object).toJson(QJsonDocument::Indented);
+        out += '\n';
+        return out;
+    }
+    }
+    return {};
+}
+
+bool buildCliAttachments(const QStringList &paths, CliAttachments &result, QStringList &errors) {
+    for (const QString &path : paths) {
+        const QFileInfo info(path);
+        if (!info.exists() || !info.isFile()) {
+            errors << QObject::tr("file not found: %1").arg(path);
+            continue;
+        }
+        if (result.images.size() + result.files.size() >= kMaxAttachments) {
+            errors << QObject::tr("at most %1 attachments per message").arg(kMaxAttachments);
+            break;
+        }
+        if (ImagePreprocessor::supportedSuffixes().contains(info.suffix().toLower())) {
+            QString imageError;
+            const auto image = ImagePreprocessor::processFile(path, &imageError);
+            if (image)
+                result.images.push_back(*image);
+            else
+                errors << (imageError.isEmpty() ? QObject::tr("cannot read image: %1").arg(path)
+                                                : imageError);
+            continue;
+        }
+        QString extractError;
+        const QString text = TextExtractor::extractFromFile(path, &extractError);
+        if (text.trimmed().isEmpty()) {
+            errors << (extractError.isEmpty()
+                           ? QObject::tr("no text could be extracted from %1").arg(path)
+                           : extractError);
+            continue;
+        }
+        FileAttachment file;
+        file.fileName = info.fileName();
+        file.mimeType = QStringLiteral("application/octet-stream");
+        file.sourcePath = path;
+        // Thumbnails of text/PDF pages are rendered with fonts, which needs a
+        // QGuiApplication; the CLI runs on a plain QCoreApplication, so skip
+        // the thumbnail there (the GUI shows a generic tile for it).
+        if (qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
+            file.thumbnail = FilePreview::thumbnailForFile(path, kDocumentThumbRenderSize);
+        file.extractedText = text.trimmed();
+        result.files.push_back(file);
+    }
+    return errors.isEmpty();
+}
+
+CliRunner::CliRunner(CliOptions options, QString databasePath, QTextStream *out, QTextStream *err,
+                     QObject *parent)
+    : QObject(parent), m_options(std::move(options)), m_databasePath(std::move(databasePath)),
+      m_out(out), m_err(err) {
+    if (!parseCliFormat(m_options.format, m_format))
+        m_format = CliFormat::Text;
+}
+
+int CliRunner::run() {
+    if (isListSessionsCommand(m_options.positional))
+        return runListSessions();
+    return runMessage(m_options.positional.join(QLatin1Char(' ')));
+}
+
+int CliRunner::runListSessions() {
+    ChatDatabase database;
+    if (!database.open(m_databasePath)) {
+        *m_err << QStringLiteral("okapi: cannot open chat database %1: %2\n")
+                      .arg(m_databasePath, database.lastError());
+        return 1;
+    }
+    BackendRegistry registry;
+    registry.load(database);
+    QHash<QString, QString> backendNames;
+    for (const auto &config : registry.backends()) {
+        backendNames.insert(config.id.toString(), config.name);
+        backendNames.insert(config.id.toString(QUuid::WithoutBraces), config.name);
+    }
+    QVector<CliSessionEntry> entries;
+    for (const auto &stored : database.loadSessions()) {
+        CliSessionEntry entry;
+        entry.session = stored;
+        entry.backendName = backendNames.value(stored.backendId);
+        entry.messageCount = database.messageCount(stored.id);
+        entries.push_back(std::move(entry));
+    }
+    *m_out << formatSessionList(entries, m_format);
+    m_out->flush();
+    return 0;
+}
+
+int CliRunner::runMessage(const QString &text) {
+    ChatDatabase database;
+    if (!database.open(m_databasePath)) {
+        *m_err << QStringLiteral("okapi: cannot open chat database %1: %2\n")
+                      .arg(m_databasePath, database.lastError());
+        return 1;
+    }
+    m_db = &database;
+    BackendRegistry registry;
+    registry.load(database);
+
+    const bool isNewSession = m_options.sessionId.isEmpty();
+    auto session = std::make_unique<ChatSession>();
+    if (!isNewSession) {
+        const QUuid id(m_options.sessionId);
+        if (id.isNull()) {
+            *m_err << QObject::tr("okapi: invalid session ID \"%1\"").arg(m_options.sessionId)
+                   << '\n';
+            return 1;
+        }
+        const QString idString = id.toString(QUuid::WithoutBraces);
+        bool found = false;
+        for (const auto &stored : database.loadSessions()) {
+            if (stored.id != idString)
+                continue;
+            found = true;
+            session = std::make_unique<ChatSession>(id, stored.title, stored.backendId);
+            session->setModel(stored.model);
+            session->setCreatedAt(stored.createdAt);
+            session->setLastActivityAt(stored.lastActivityAt);
+            session->setDraft(stored.draft);
+            session->setPinned(stored.pinned);
+            session->setDeletedAt(stored.deletedAt);
+            session->setTopicId(stored.topicId);
+            // messagesForSession() returns the history in chronological order.
+            for (const auto &stored : database.messagesForSession(idString)) {
+                const Message message = messageFromStored(stored);
+                if (!message.id.isNull())
+                    session->appendMessage(message);
+            }
+            break;
+        }
+        if (!found) {
+            *m_err << QObject::tr("okapi: no chat with session ID %1 (run \"okapi ls\" to list "
+                                  "all chats)")
+                          .arg(idString)
+                   << '\n';
+            return 1;
+        }
+    } else {
+        session = std::make_unique<ChatSession>(QObject::tr("New chat"), QString());
+    }
+    m_session = session.get();
+
+    QString backendId = m_session->backendId();
+    if (backendId.isEmpty()) {
+        const auto enabled = registry.enabled();
+        if (!enabled.isEmpty())
+            backendId = enabled.first().id.toString();
+    }
+    BackendConfig *config = registry.find(backendId);
+    if (!config) {
+        *m_err << QObject::tr("okapi: no backend configured; add one in the GUI under "
+                              "\"Settings - Model backends\" first")
+               << '\n';
+        return 1;
+    }
+    if (!config->enabled) {
+        *m_err << QObject::tr("okapi: the backend \"%1\" is disabled").arg(config->name) << '\n';
+        return 1;
+    }
+    m_backendConfig = *config;
+    m_session->setBackendId(config->id.toString());
+
+    QString model = m_options.model.trimmed();
+    if (model.isEmpty())
+        model = m_session->model().trimmed();
+    if (model.isEmpty())
+        model = lastModelForBackend(config->id.toString());
+    if (model.isEmpty())
+        model = config->defaultModel.trimmed();
+    if (model.isEmpty()) {
+        *m_err << QObject::tr("okapi: no model selected; pass one with -m/--model") << '\n';
+        return 1;
+    }
+    m_model = model;
+    m_session->setModel(model);
+
+    CliAttachments attachments;
+    QStringList attachmentErrors;
+    if (!buildCliAttachments(m_options.attachments, attachments, attachmentErrors)) {
+        for (const QString &attachmentError : attachmentErrors)
+            *m_err << QStringLiteral("okapi: %1\n").arg(attachmentError);
+        return 1;
+    }
+
+    // Auto-generate the title from the first user message, like the GUI does.
+    if (isNewSession) {
+        QString title = text;
+        title.replace(QLatin1Char('\n'), QLatin1Char(' '));
+        if (title.size() > 40)
+            title = title.left(40) + QStringLiteral("\u2026");
+        m_session->setTitle(title.isEmpty() ? QObject::tr("New chat") : title);
+    }
+
+    // Persist every message as it is added (the backend appends the assistant
+    // message inside sendMessage()), like the GUI's persistMessageForSession.
+    connect(m_session, &ChatSession::messageAdded, this, [this](const Message &message) {
+        if (!m_sessionPersisted) {
+            m_db->insertSession(*m_session);
+            m_sessionPersisted = true;
+        }
+        m_db->insertMessage(m_session->id().toString(QUuid::WithoutBraces),
+                            message.id.toString(QUuid::WithoutBraces), message.roleName(),
+                            message.content, message.timestamp, message.images, message.files,
+                            message.toolCalls, message.reasoningSegments, message.elementOrder);
+        m_session->setLastActivityAt(message.timestamp.isValid() ? message.timestamp
+                                                                 : QDateTime::currentDateTime());
+        m_db->updateSession(*m_session);
+    });
+
+    Message userMessage;
+    userMessage.role = Role::User;
+    userMessage.content = text;
+    userMessage.images = attachments.images;
+    userMessage.files = attachments.files;
+    m_session->appendMessage(userMessage);
+
+    const QString sessionId = m_session->id().toString(QUuid::WithoutBraces);
+    if (isNewSession)
+        *m_err << QObject::tr("okapi: new chat %1").arg(sessionId) << '\n';
+
+    // Inject the system prompt as the first message, exactly like the GUI; it
+    // is not persisted and not printed.
+    QSettings settings(defaultConfigPath(), QSettings::IniFormat);
+    SystemPrompt systemPrompt;
+    systemPrompt.load(settings);
+    const QString substituted = systemPrompt.substituted();
+    if (!substituted.isEmpty()) {
+        Message systemMessage;
+        systemMessage.role = Role::System;
+        systemMessage.content = substituted;
+        m_session->prependMessages({systemMessage});
+    }
+
+    auto backend =
+        backendFactory ? backendFactory(m_backendConfig) : createBackend(m_backendConfig);
+    if (!backend) {
+        *m_err << QObject::tr("okapi: cannot create backend \"%1\"").arg(m_backendConfig.name)
+               << '\n';
+        return 1;
+    }
+    QEventLoop loop;
+    m_loop = &loop;
+    m_exitCode = -1;
+    connect(backend.get(), &IBackend::tokenReceived, this,
+            [this](const QUuid &messageId, const QString &accumulated) {
+                m_session->updateMessage(messageId, accumulated, true);
+                // The first visible answer token ends the reasoning phase.
+                m_session->setReasoningStreaming(messageId, false);
+                if (messageId == m_streamedMessageId) {
+                    ++m_streamedTokens;
+                    if (!m_firstToken.isValid())
+                        m_firstToken = QDateTime::currentDateTime();
+                }
+                if (m_format == CliFormat::Json)
+                    return;
+                if (accumulated.size() < m_streamedLength)
+                    m_streamedLength = 0;
+                const QString delta = accumulated.mid(m_streamedLength);
+                m_streamedLength = accumulated.size();
+                if (m_format == CliFormat::Markdown && m_reasoningOpen) {
+                    *m_out << QStringLiteral("\n\n</details>\n\n");
+                    m_reasoningOpen = false;
+                }
+                *m_out << delta;
+                m_out->flush();
+            });
+    connect(backend.get(), &IBackend::reasoningReceived, this,
+            [this](const QUuid &messageId, const QString &accumulated) {
+                m_session->updateReasoning(messageId, accumulated, true);
+                if (m_format == CliFormat::Json)
+                    return;
+                if (accumulated.size() < m_reasoningLength)
+                    m_reasoningLength = 0;
+                const QString delta = accumulated.mid(m_reasoningLength);
+                m_reasoningLength = accumulated.size();
+                if (m_format == CliFormat::Text) {
+                    // Keep stdout clean for piping: thinking goes to stderr.
+                    *m_err << delta;
+                    m_err->flush();
+                    return;
+                }
+                if (!m_reasoningOpen && !delta.isEmpty()) {
+                    *m_out << QStringLiteral("<details><summary>%1</summary>\n\n")
+                                  .arg(QObject::tr("Thinking"));
+                    m_reasoningOpen = true;
+                }
+                if (m_reasoningOpen) {
+                    *m_out << delta;
+                    m_out->flush();
+                }
+            });
+    connect(backend.get(), &IBackend::finished, this, [this](const QUuid &messageId) {
+        // Some backends emit finished() twice; only the first one counts.
+        if (m_exitCode >= 0) {
+            m_loop->quit();
+            return;
+        }
+        // A backend may emit failed() and then finished() for the same turn;
+        // the failure already finalized the turn.
+        for (const auto &message : m_session->messages()) {
+            if (message.id == messageId && !message.error.isEmpty()) {
+                m_loop->quit();
+                return;
+            }
+        }
+        QString content;
+        for (const auto &message : m_session->messages()) {
+            if (message.id == messageId) {
+                content = message.content;
+                break;
+            }
+        }
+        m_session->updateMessage(messageId, content, false);
+        m_session->setReasoningStreaming(messageId, false);
+        if (m_format == CliFormat::Markdown && m_reasoningOpen) {
+            *m_out << QStringLiteral("\n\n</details>\n\n");
+            m_reasoningOpen = false;
+        }
+        double tokensPerSecond = -1.0;
+        if (m_streamedTokens > 0 && m_firstToken.isValid()) {
+            const qint64 elapsedMs = m_firstToken.msecsTo(QDateTime::currentDateTime());
+            if (elapsedMs > 0)
+                tokensPerSecond = m_streamedTokens * 1000.0 / static_cast<double>(elapsedMs);
+        }
+        if (tokensPerSecond > 0.0)
+            m_session->setThroughput(messageId, tokensPerSecond);
+        const QString messageIdString = messageId.toString(QUuid::WithoutBraces);
+        m_db->updateMessage(messageIdString, content, false);
+        for (const auto &message : m_session->messages()) {
+            if (message.id == messageId) {
+                if (!message.reasoningSegments.isEmpty())
+                    m_db->setReasoning(messageIdString, message.reasoningSegments);
+                if (!message.elementOrder.isEmpty())
+                    m_db->setElementOrder(messageIdString, message.elementOrder);
+                break;
+            }
+        }
+        if (tokensPerSecond > 0.0)
+            m_db->setThroughput(messageIdString, tokensPerSecond);
+        m_session->setLastActivityAt(QDateTime::currentDateTime());
+        m_db->updateSession(*m_session);
+        saveLastModelForBackend(m_backendConfig.id.toString(), m_model);
+        if (m_format == CliFormat::Json) {
+            for (const auto &message : m_session->messages()) {
+                if (message.id == messageId) {
+                    CliTurnInfo info;
+                    info.sessionId = m_session->id().toString(QUuid::WithoutBraces);
+                    info.backendName = m_backendConfig.name;
+                    info.model = m_model;
+                    *m_out << formatAssistantMessage(message, CliFormat::Json, info);
+                    break;
+                }
+            }
+        } else if (m_streamedLength == 0) {
+            // The backend finished without emitting tokens: print the content.
+            *m_out << content;
+            if (!content.endsWith(QLatin1Char('\n')))
+                *m_out << QLatin1Char('\n');
+        } else if (!content.endsWith(QLatin1Char('\n'))) {
+            *m_out << QLatin1Char('\n');
+        }
+        m_out->flush();
+        m_exitCode = 0;
+        m_loop->quit();
+    });
+    connect(backend.get(), &IBackend::failed, this,
+            [this](const QUuid &messageId, const QString &error, int httpStatus) {
+                Q_UNUSED(httpStatus)
+                if (m_exitCode >= 0) {
+                    m_loop->quit();
+                    return;
+                }
+                m_session->failMessage(messageId, error);
+                m_db->failMessage(messageId.toString(QUuid::WithoutBraces), error);
+                if (m_format == CliFormat::Markdown && m_reasoningOpen) {
+                    *m_out << QStringLiteral("\n\n</details>\n\n");
+                    m_reasoningOpen = false;
+                }
+                if (m_format == CliFormat::Json) {
+                    for (const auto &message : m_session->messages()) {
+                        if (message.id == messageId) {
+                            CliTurnInfo info;
+                            info.sessionId = m_session->id().toString(QUuid::WithoutBraces);
+                            info.backendName = m_backendConfig.name;
+                            info.model = m_model;
+                            *m_out << formatAssistantMessage(message, CliFormat::Json, info);
+                            break;
+                        }
+                    }
+                }
+                *m_err << QStringLiteral("okapi: %1\n").arg(error);
+                m_err->flush();
+                m_exitCode = 1;
+                m_loop->quit();
+            });
+    connect(backend.get(), &IBackend::toolCallsRequested, this,
+            [this](const QUuid &messageId, const QVector<ToolCall> &toolCalls) {
+                Q_UNUSED(toolCalls)
+                if (m_exitCode >= 0) {
+                    m_loop->quit();
+                    return;
+                }
+                const QString error =
+                    QObject::tr("the model requested tool calls, but CLI mode offers no MCP tools");
+                m_session->failMessage(messageId, error);
+                m_db->failMessage(messageId.toString(QUuid::WithoutBraces), error);
+                *m_err << QStringLiteral("okapi: %1\n").arg(error);
+                m_err->flush();
+                m_exitCode = 1;
+                m_loop->quit();
+            });
+
+    const qsizetype countBefore = m_session->messages().size();
+    backend->sendMessage(m_session, m_model);
+    // The backend appends the assistant message inside sendMessage().
+    if (m_session->messages().size() > countBefore) {
+        const Message &assistant = m_session->messages().constLast();
+        if (assistant.role == Role::Assistant)
+            m_streamedMessageId = assistant.id;
+    }
+
+    if (m_exitCode < 0)
+        loop.exec();
+    backend->cancel();
+    m_loop = nullptr;
+    if (m_exitCode < 0) {
+        *m_err << QObject::tr("okapi: the backend did not finish the turn") << '\n';
+        return 1;
+    }
+    return m_exitCode;
+}
+
+int runCli(int argc, char *argv[]) {
+    Q_UNUSED(argc)
+    Q_UNUSED(argv)
+    const QStringList arguments = QCoreApplication::arguments().mid(1);
+    QTextStream out(stdout);
+    QTextStream err(stderr);
+    CliOptions options;
+    QString error;
+    if (!parseCliArguments(arguments, options, error)) {
+        err << QStringLiteral("okapi: %1\n\n").arg(error) << cliHelpText();
+        return 2;
+    }
+    if (options.helpRequested) {
+        out << cliHelpText();
+        return 0;
+    }
+    if (options.versionRequested) {
+        out << QStringLiteral("okapi %1\n").arg(QCoreApplication::applicationVersion());
+        return 0;
+    }
+    if (options.positional.isEmpty()) {
+        err << QObject::tr("okapi: no message or command given\n\n") << cliHelpText();
+        return 2;
+    }
+    CliRunner runner(options, defaultDatabasePath(), &out, &err);
+    return runner.run();
+}
+
+} // namespace okapi

@@ -2,6 +2,7 @@
 
 #include "backends/backendfactory.h"
 #include "backends/ibackend.h"
+#include "core/apppaths.h"
 #include "core/attachmentopener.h"
 #include "core/audiorecorder.h"
 #include "core/chatsession.h"
@@ -214,42 +215,8 @@ void ModelPickerButton::rebuildMenu() {
 
 namespace {
 
-QString defaultDatabasePath() {
-    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    if (!QDir().mkpath(dataDir))
-        return QStringLiteral("okapi.sqlite");
-    return dataDir + QStringLiteral("/okapi.sqlite");
-}
-
-Role roleFromName(const QString &name) {
-    if (name == QLatin1String("system"))
-        return Role::System;
-    if (name == QLatin1String("assistant"))
-        return Role::Assistant;
-    if (name == QLatin1String("tool"))
-        return Role::Tool;
-    return Role::User;
-}
-
-Message storedToMessage(const StoredMessage &stored) {
-    Message message;
-    message.id = QUuid(stored.id);
-    message.role = roleFromName(stored.role);
-    message.content = stored.content;
-    message.reasoningSegments = stored.reasoningSegments;
-    message.elementOrder = stored.elementOrder;
-    message.timestamp = stored.timestamp;
-    message.streaming = false;
-    message.error = stored.error;
-    message.tokensPerSecond = stored.tokensPerSecond;
-    message.images = stored.images;
-    message.files = stored.files;
-    message.toolCalls = stored.toolCalls;
-    return message;
-}
-
 void appendStoredMessage(ChatSession *session, const StoredMessage &stored) {
-    const Message message = storedToMessage(stored);
+    const Message message = messageFromStored(stored);
     if (!message.id.isNull())
         session->appendMessage(message);
 }
@@ -1558,7 +1525,7 @@ void MainWindow::loadOlderMessages(ChatSession *session) {
     const int pageSize = qMin(kMessagesPerPage, total - loaded);
     QVector<Message> older;
     for (const auto &stored : m_database.messagesForSession(sessionId, pageSize, loaded)) {
-        Message message = storedToMessage(stored);
+        Message message = messageFromStored(stored);
         // Skip messages the session already holds (e.g. after a live stream
         // that raced a page load); prepending them would duplicate rows.
         if (!message.id.isNull() &&

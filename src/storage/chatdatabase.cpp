@@ -200,6 +200,37 @@ void ChatDatabase::close() {
     QSqlDatabase::removeDatabase(name);
 }
 
+namespace {
+
+Role roleFromName(const QString &name) {
+    if (name == QLatin1String("system"))
+        return Role::System;
+    if (name == QLatin1String("assistant"))
+        return Role::Assistant;
+    if (name == QLatin1String("tool"))
+        return Role::Tool;
+    return Role::User;
+}
+
+} // namespace
+
+Message messageFromStored(const StoredMessage &stored) {
+    Message message;
+    message.id = QUuid(stored.id);
+    message.role = roleFromName(stored.role);
+    message.content = stored.content;
+    message.reasoningSegments = stored.reasoningSegments;
+    message.elementOrder = stored.elementOrder;
+    message.timestamp = stored.timestamp;
+    message.streaming = false;
+    message.error = stored.error;
+    message.tokensPerSecond = stored.tokensPerSecond;
+    message.images = stored.images;
+    message.files = stored.files;
+    message.toolCalls = stored.toolCalls;
+    return message;
+}
+
 void ChatDatabase::persistStreamResultAsync(const QString &filePath, const StreamResult &result) {
     QThreadPool::globalInstance()->start([filePath, result]() {
         ChatDatabase db;

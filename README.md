@@ -182,6 +182,44 @@ To build without tests: `cmake -B build -DOCAPI_BUILD_TESTS=OFF`.
 Backend settings, API keys and chat history are stored in an SQLite database
 (`$XDG_DATA_HOME/sschmidhuber/ocapi/ocapi.sqlite`).
 
+### Command line interface
+
+With arguments, `okapi` runs as a command line interface instead of opening
+the window. It uses the same backends, system prompt and chat database as the
+GUI, so chats started on the command line show up in the sidebar and vice
+versa.
+
+```bash
+okapi [options] <user message>   # send a message, print the answer
+okapi [options] ls               # list all chats with their session IDs
+```
+
+Options:
+
+| Option | Meaning |
+| --- | --- |
+| `-m`, `--model <model>` | Model to use (default: the chat's model, else the last used model of the backend) |
+| `-s`, `--session <id>` | Continue the chat with this session ID (from `okapi ls`) |
+| `-f`, `--format <format>` | Output format: `text`, `markdown`, `json` (default: `text`) |
+| `-a`, `--attachment <path>` | Attach a file (image, PDF, office document, text, ...); may be given multiple times |
+
+Examples:
+
+```bash
+okapi "Explain quantum computing in one sentence"
+okapi -m llama3.2 -f json "What is 2+2?"
+okapi -a report.pdf -a notes.txt "Summarize these documents"
+okapi ls                          # list chats: session ID, title, model, last activity
+okapi -s 3f2c... "And what about entanglement?"   # continue that chat
+```
+
+With the default `text` format the answer streams to stdout (reasoning of
+thinking models goes to stderr, so stdout stays pipeable); `markdown` wraps
+the reasoning in a collapsible `<details>` block; `json` prints one JSON
+object with `sessionId`, `messageId`, `content`, `reasoning` and more. The
+session ID of a new chat is printed to stderr, and `okapi ls` lists all chats
+with their IDs. The exit code is 0 on success and 1 on backend errors.
+
 ### Debugging streaming issues
 
 When a model's reply looks truncated or garbled, run with stream debugging

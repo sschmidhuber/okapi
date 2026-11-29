@@ -39,6 +39,7 @@ set(OKAPI_TESTS
     tst_ttsclient
     tst_ttsplayer
     tst_debuglog
+    tst_cli
     tst_uifiles)
 
 

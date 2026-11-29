@@ -1,0 +1,625 @@
+#include "cli/cli.h"
+
+#include "backends/ibackend.h"
+#include "core/backendconfig.h"
+#include "core/backendregistry.h"
+#include "core/chatsession.h"
+#include "storage/chatdatabase.h"
+
+#include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QtTest>
+
+using namespace okapi;
+
+namespace {
+
+// Records what the runner passed to the backend, outliving the backend
+// instance itself (which is destroyed when run() returns).
+struct FakeState {
+    int lastHistorySize = 0;
+    QString lastModel;
+    QString failWith;
+    QString reasoning;
+};
+
+class FakeBackend : public IBackend {
+public:
+    FakeBackend(BackendConfig config, FakeState *state)
+        : IBackend(std::move(config)), m_state(state) {}
+
+    void listModels() override {}
+
+    void sendMessage(ChatSession *session, const QString &model,
+                     const QUuid &continueMessageId = {}) override {
+        m_state->lastHistorySize = static_cast<int>(session->messages().size());
+        m_state->lastModel = model;
+        QString accumulated;
+        QString accumulatedReasoning;
+        const QUuid id =
+            beginAssistantMessage(session, continueMessageId, accumulated, accumulatedReasoning);
+        QTimer::singleShot(0, this, [this, id] {
+            if (!m_state->failWith.isEmpty()) {
+                emit failed(id, m_state->failWith, 0);
+                return;
+            }
+            if (!m_state->reasoning.isEmpty())
+                emit reasoningReceived(id, m_state->reasoning);
+            emit tokenReceived(id, QStringLiteral("Hello"));
+            emit tokenReceived(id, QStringLiteral("Hello, world"));
+            emit finished(id);
+        });
+    }
+
+    void cancel() override {}
+
+private:
+    FakeState *m_state;
+};
+
+QString makeDatabaseWithBackend(const QString &path) {
+    ChatDatabase database;
+    if (!database.open(path))
+        return {};
+    BackendRegistry registry;
+    registry.load(database);
+    auto &config = registry.add(QStringLiteral("Fake backend"), BackendKind::Ollama);
+    config.baseUrl = QStringLiteral("http://127.0.0.1:1");
+    config.enabled = true;
+    registry.save();
+    database.close();
+    return config.id.toString(QUuid::WithoutBraces);
+}
+
+struct RunResult {
+    int exitCode = -1;
+    QString out;
+    QString err;
+    FakeState state;
+};
+
+RunResult runRunner(const CliOptions &options, const QString &databasePath) {
+    QString outString;
+    QString errString;
+    QTextStream out(&outString);
+    QTextStream err(&errString);
+    RunResult result;
+    CliRunner runner(options, databasePath, &out, &err);
+    runner.backendFactory = [&result](const BackendConfig &config) {
+        return std::unique_ptr<IBackend>(new FakeBackend(config, &result.state));
+    };
+    result.exitCode = runner.run();
+    result.out = outString;
+    result.err = errString;
+    return result;
+}
+
+CliOptions messageOptions(const QString &message) {
+    CliOptions options;
+    options.positional = {message};
+    options.model = QStringLiteral("fake-model");
+    return options;
+}
+
+} // namespace
+
+class TestCli : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void parseDefaults();
+    void parseAllOptions();
+    void parseLongOptions();
+    void parseInvalidFormat();
+    void parseUnknownOption();
+    void parseLsCommand();
+    void parseLsWithArgumentsFails();
+    void parseHelpAndVersion();
+    void formatTextOutput();
+    void formatMarkdownOutput();
+    void formatJsonOutput();
+    void formatSessionListText();
+    void formatSessionListJson();
+    void attachmentsFromTextFile();
+    void attachmentsFromImage();
+    void attachmentsMissingFile();
+    void runnerSendsMessageAndPersists();
+    void runnerJsonFormat();
+    void runnerStreamsReasoningToStderr();
+    void runnerContinuesSession();
+    void runnerUnknownSessionFails();
+    void runnerBackendFailure();
+    void runnerListSessions();
+    void runnerListSessionsJson();
+    void runnerAttachesFileToMessage();
+
+private:
+    QTemporaryDir m_home;
+};
+
+void TestCli::initTestCase() {
+    QVERIFY(m_home.isValid());
+    // Redirect config and data into a per-process temp dir, like the other
+    // tests, so the CLI reads an isolated okapi.conf (system prompt, last
+    // models) and never touches the real user config.
+    qputenv("XDG_CONFIG_HOME", (m_home.path() + QStringLiteral("/.config")).toUtf8());
+    qputenv("XDG_DATA_HOME", (m_home.path() + QStringLiteral("/.local/share")).toUtf8());
+}
+
+void TestCli::parseDefaults() {
+    CliOptions options;
+    QString error;
+    QVERIFY(parseCliArguments({QStringLiteral("hello world")}, options, error));
+    QVERIFY(error.isEmpty());
+    QCOMPARE(options.positional, QStringList{QStringLiteral("hello world")});
+    QCOMPARE(options.format, QStringLiteral("text"));
+    QVERIFY(options.model.isEmpty());
+    QVERIFY(options.sessionId.isEmpty());
+    QVERIFY(options.attachments.isEmpty());
+    QVERIFY(!options.helpRequested);
+    QVERIFY(!options.versionRequested);
+}
+
+void TestCli::parseAllOptions() {
+    CliOptions options;
+    QString error;
+    QVERIFY(parseCliArguments(
+        {QStringLiteral("-m"), QStringLiteral("llama3"), QStringLiteral("-s"),
+         QStringLiteral("abc-123"), QStringLiteral("-f"), QStringLiteral("json"),
+         QStringLiteral("-a"), QStringLiteral("/tmp/a.pdf"), QStringLiteral("-a"),
+         QStringLiteral("/tmp/b.png"), QStringLiteral("hi"), QStringLiteral("there")},
+        options, error));
+    QCOMPARE(options.model, QStringLiteral("llama3"));
+    QCOMPARE(options.sessionId, QStringLiteral("abc-123"));
+    QCOMPARE(options.format, QStringLiteral("json"));
+    QCOMPARE(options.attachments,
+             QStringList({QStringLiteral("/tmp/a.pdf"), QStringLiteral("/tmp/b.png")}));
+    QCOMPARE(options.positional, QStringList({QStringLiteral("hi"), QStringLiteral("there")}));
+}
+
+void TestCli::parseLongOptions() {
+    CliOptions options;
+    QString error;
+    QVERIFY(parseCliArguments(
+        {QStringLiteral("--model"), QStringLiteral("m1"), QStringLiteral("--session"),
+         QStringLiteral("s1"), QStringLiteral("--format"), QStringLiteral("markdown"),
+         QStringLiteral("--attachment"), QStringLiteral("/tmp/x.txt"), QStringLiteral("msg")},
+        options, error));
+    QCOMPARE(options.model, QStringLiteral("m1"));
+    QCOMPARE(options.sessionId, QStringLiteral("s1"));
+    QCOMPARE(options.format, QStringLiteral("markdown"));
+    QCOMPARE(options.attachments, QStringList{QStringLiteral("/tmp/x.txt")});
+    QCOMPARE(options.positional, QStringList{QStringLiteral("msg")});
+}
+
+void TestCli::parseInvalidFormat() {
+    CliOptions options;
+    QString error;
+    QVERIFY(!parseCliArguments({QStringLiteral("-f"), QStringLiteral("xml"), QStringLiteral("hi")},
+                               options, error));
+    QVERIFY(error.contains(QStringLiteral("xml")));
+}
+
+void TestCli::parseUnknownOption() {
+    CliOptions options;
+    QString error;
+    QVERIFY(!parseCliArguments({QStringLiteral("--nope")}, options, error));
+    QVERIFY(!error.isEmpty());
+}
+
+void TestCli::parseLsCommand() {
+    CliOptions options;
+    QString error;
+    QVERIFY(parseCliArguments({QStringLiteral("ls")}, options, error));
+    QVERIFY(isListSessionsCommand(options.positional));
+    QVERIFY(!isListSessionsCommand({QStringLiteral("ls"), QStringLiteral("x")}));
+    QVERIFY(!isListSessionsCommand({QStringLiteral("hello")}));
+}
+
+void TestCli::parseLsWithArgumentsFails() {
+    CliOptions options;
+    QString error;
+    QVERIFY(!parseCliArguments({QStringLiteral("ls"), QStringLiteral("extra")}, options, error));
+    QVERIFY(!error.isEmpty());
+}
+
+void TestCli::parseHelpAndVersion() {
+    CliOptions options;
+    QString error;
+    QVERIFY(parseCliArguments({QStringLiteral("--help")}, options, error));
+    QVERIFY(options.helpRequested);
+    QVERIFY(!options.versionRequested);
+    QVERIFY(parseCliArguments({QStringLiteral("--version")}, options, error));
+    QVERIFY(options.versionRequested);
+    QVERIFY(!options.helpRequested);
+}
+
+void TestCli::formatTextOutput() {
+    Message message;
+    message.role = Role::Assistant;
+    message.content = QStringLiteral("Answer **bold**");
+    message.reasoningSegments = {QStringLiteral("thinking")};
+    CliTurnInfo info;
+    info.sessionId = QStringLiteral("sid");
+    const QByteArray out = formatAssistantMessage(message, CliFormat::Text, info);
+    QCOMPARE(out, QByteArray("Answer **bold**\n"));
+}
+
+void TestCli::formatMarkdownOutput() {
+    Message message;
+    message.role = Role::Assistant;
+    message.content = QStringLiteral("Answer");
+    message.reasoningSegments = {QStringLiteral("think hard")};
+    CliTurnInfo info;
+    const QByteArray out = formatAssistantMessage(message, CliFormat::Markdown, info);
+    const QString text = QString::fromUtf8(out);
+    QVERIFY(text.contains(QStringLiteral("<details>")));
+    QVERIFY(text.contains(QStringLiteral("think hard")));
+    QVERIFY(text.contains(QStringLiteral("</details>")));
+    QVERIFY(text.endsWith(QStringLiteral("Answer\n")));
+}
+
+void TestCli::formatJsonOutput() {
+    Message message;
+    message.role = Role::Assistant;
+    message.content = QStringLiteral("Answer");
+    message.reasoningSegments = {QStringLiteral("think")};
+    CliTurnInfo info;
+    info.sessionId = QStringLiteral("sid");
+    info.backendName = QStringLiteral("backend");
+    info.model = QStringLiteral("m");
+    const QByteArray out = formatAssistantMessage(message, CliFormat::Json, info);
+    const QJsonObject object = QJsonDocument::fromJson(out).object();
+    QCOMPARE(object.value(QStringLiteral("content")).toString(), QStringLiteral("Answer"));
+    QCOMPARE(object.value(QStringLiteral("reasoning")).toString(), QStringLiteral("think"));
+    QCOMPARE(object.value(QStringLiteral("sessionId")).toString(), QStringLiteral("sid"));
+    QCOMPARE(object.value(QStringLiteral("backend")).toString(), QStringLiteral("backend"));
+    QCOMPARE(object.value(QStringLiteral("model")).toString(), QStringLiteral("m"));
+    QCOMPARE(object.value(QStringLiteral("role")).toString(), QStringLiteral("assistant"));
+}
+
+void TestCli::formatSessionListText() {
+    QVector<CliSessionEntry> entries;
+    CliSessionEntry entry;
+    entry.session.id = QStringLiteral("id-1");
+    entry.session.title = QStringLiteral("My chat");
+    entry.session.model = QStringLiteral("llama3");
+    entry.backendName = QStringLiteral("Ollama");
+    entry.messageCount = 3;
+    entry.session.lastActivityAt = QDateTime(QDate(2024, 5, 6), QTime(7, 8, 9));
+    entries.push_back(entry);
+    const QString out = QString::fromUtf8(formatSessionList(entries, CliFormat::Text));
+    const QStringList columns = out.split(QLatin1Char('\t'));
+    QCOMPARE(columns.value(0), QStringLiteral("id-1"));
+    QCOMPARE(columns.value(1), QStringLiteral("My chat"));
+    QCOMPARE(columns.value(2), QStringLiteral("llama3"));
+    QVERIFY(columns.value(3).startsWith(QStringLiteral("2024-05-06")));
+
+    entry.session.deletedAt = QDateTime(QDate(2024, 5, 7), QTime(1, 2, 3));
+    entries[0] = entry;
+    QVERIFY(QString::fromUtf8(formatSessionList(entries, CliFormat::Text))
+                .contains(QStringLiteral("(deleted)")));
+}
+
+void TestCli::formatSessionListJson() {
+    QVector<CliSessionEntry> entries;
+    CliSessionEntry entry;
+    entry.session.id = QStringLiteral("id-1");
+    entry.session.title = QStringLiteral("My chat");
+    entry.session.backendId = QStringLiteral("bid");
+    entry.session.model = QStringLiteral("llama3");
+    entry.backendName = QStringLiteral("Ollama");
+    entry.messageCount = 3;
+    entries.push_back(entry);
+    const QJsonArray array =
+        QJsonDocument::fromJson(formatSessionList(entries, CliFormat::Json)).array();
+    QCOMPARE(array.size(), 1);
+    const QJsonObject object = array.first().toObject();
+    QCOMPARE(object.value(QStringLiteral("id")).toString(), QStringLiteral("id-1"));
+    QCOMPARE(object.value(QStringLiteral("title")).toString(), QStringLiteral("My chat"));
+    QCOMPARE(object.value(QStringLiteral("backend")).toString(), QStringLiteral("Ollama"));
+    QCOMPARE(object.value(QStringLiteral("messageCount")).toInt(), 3);
+    QCOMPARE(object.value(QStringLiteral("deleted")).toBool(), false);
+}
+
+void TestCli::attachmentsFromTextFile() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("notes.txt"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("attachment body text");
+    file.close();
+
+    CliAttachments attachments;
+    QStringList errors;
+    QVERIFY(buildCliAttachments({path}, attachments, errors));
+    QVERIFY(errors.isEmpty());
+    QCOMPARE(attachments.images.size(), 0);
+    QCOMPARE(attachments.files.size(), 1);
+    QCOMPARE(attachments.files.first().fileName, QStringLiteral("notes.txt"));
+    QVERIFY(attachments.files.first().extractedText.contains(QStringLiteral("attachment body")));
+}
+
+void TestCli::attachmentsFromImage() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("img.png"));
+    QImage image(8, 8, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    QVERIFY(image.save(path));
+
+    CliAttachments attachments;
+    QStringList errors;
+    QVERIFY(buildCliAttachments({path}, attachments, errors));
+    QCOMPARE(attachments.images.size(), 1);
+    QCOMPARE(attachments.files.size(), 0);
+    QVERIFY(attachments.images.first().width > 0);
+    QVERIFY(!attachments.images.first().data.isEmpty());
+}
+
+void TestCli::attachmentsMissingFile() {
+    CliAttachments attachments;
+    QStringList errors;
+    QVERIFY(!buildCliAttachments({QStringLiteral("/does/not/exist.pdf")}, attachments, errors));
+    QCOMPARE(errors.size(), 1);
+    QVERIFY(errors.first().contains(QStringLiteral("/does/not/exist.pdf")));
+}
+
+void TestCli::runnerSendsMessageAndPersists() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    QVERIFY(!makeDatabaseWithBackend(dbPath).isEmpty());
+
+    const RunResult result = runRunner(messageOptions(QStringLiteral("Hi there")), dbPath);
+    QCOMPARE(result.exitCode, 0);
+    QCOMPARE(result.out, QStringLiteral("Hello, world\n"));
+    QVERIFY(result.err.contains(QStringLiteral("new chat")));
+    QCOMPARE(result.state.lastModel, QStringLiteral("fake-model"));
+
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    const QVector<StoredSession> sessions = db.loadSessions();
+    QCOMPARE(sessions.size(), 1);
+    QCOMPARE(sessions.first().title, QStringLiteral("Hi there"));
+    QCOMPARE(sessions.first().model, QStringLiteral("fake-model"));
+    // Chronological order: user message, then the assistant answer.
+    const QVector<StoredMessage> messages = db.messagesForSession(sessions.first().id);
+    QCOMPARE(messages.size(), 2);
+    QCOMPARE(messages.at(0).role, QStringLiteral("user"));
+    QCOMPARE(messages.at(0).content, QStringLiteral("Hi there"));
+    QCOMPARE(messages.at(1).role, QStringLiteral("assistant"));
+    QCOMPARE(messages.at(1).content, QStringLiteral("Hello, world"));
+}
+
+void TestCli::runnerJsonFormat() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    QVERIFY(!makeDatabaseWithBackend(dbPath).isEmpty());
+
+    CliOptions options = messageOptions(QStringLiteral("Hi"));
+    options.format = QStringLiteral("json");
+    const RunResult result = runRunner(options, dbPath);
+    QCOMPARE(result.exitCode, 0);
+
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    const QString sessionId = db.loadSessions().first().id;
+    db.close();
+
+    const QJsonObject object = QJsonDocument::fromJson(result.out.toUtf8()).object();
+    QCOMPARE(object.value(QStringLiteral("content")).toString(), QStringLiteral("Hello, world"));
+    QCOMPARE(object.value(QStringLiteral("sessionId")).toString(), sessionId);
+    QCOMPARE(object.value(QStringLiteral("model")).toString(), QStringLiteral("fake-model"));
+    QCOMPARE(object.value(QStringLiteral("role")).toString(), QStringLiteral("assistant"));
+}
+
+void TestCli::runnerStreamsReasoningToStderr() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    QVERIFY(!makeDatabaseWithBackend(dbPath).isEmpty());
+
+    CliOptions options = messageOptions(QStringLiteral("Hi"));
+    const RunResult result = runRunner(options, dbPath);
+    QCOMPARE(result.exitCode, 0);
+    // Default format text: the answer on stdout, nothing else.
+    QCOMPARE(result.out, QStringLiteral("Hello, world\n"));
+
+    // With reasoning configured on the fake backend, text format keeps stdout
+    // clean and streams the reasoning to stderr.
+    CliOptions options2 = messageOptions(QStringLiteral("Hi again"));
+    RunResult result2;
+    {
+        QString outString;
+        QString errString;
+        QTextStream out(&outString);
+        QTextStream err(&errString);
+        CliRunner runner(options2, dbPath, &out, &err);
+        runner.backendFactory = [&result2](const BackendConfig &config) {
+            result2.state.reasoning = QStringLiteral("let me think");
+            return std::unique_ptr<IBackend>(new FakeBackend(config, &result2.state));
+        };
+        result2.exitCode = runner.run();
+        result2.out = outString;
+        result2.err = errString;
+    }
+    QCOMPARE(result2.exitCode, 0);
+    QCOMPARE(result2.out, QStringLiteral("Hello, world\n"));
+    QVERIFY(result2.err.contains(QStringLiteral("let me think")));
+}
+
+void TestCli::runnerContinuesSession() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    QVERIFY(!makeDatabaseWithBackend(dbPath).isEmpty());
+
+    const RunResult first = runRunner(messageOptions(QStringLiteral("first question")), dbPath);
+    QCOMPARE(first.exitCode, 0);
+
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    const QString sessionId = db.loadSessions().first().id;
+    db.close();
+
+    CliOptions options = messageOptions(QStringLiteral("second question"));
+    options.sessionId = sessionId;
+    const RunResult second = runRunner(options, dbPath);
+    QCOMPARE(second.exitCode, 0);
+    QCOMPARE(second.out, QStringLiteral("Hello, world\n"));
+    // The continued chat sends system prompt + user + assistant + new user.
+    QCOMPARE(second.state.lastHistorySize, 4);
+
+    QVERIFY(db.open(dbPath));
+    const QVector<StoredMessage> messages = db.messagesForSession(sessionId);
+    QCOMPARE(messages.size(), 4);
+    QCOMPARE(messages.at(0).content, QStringLiteral("first question"));
+    QCOMPARE(messages.at(1).content, QStringLiteral("Hello, world"));
+    QCOMPARE(messages.at(2).content, QStringLiteral("second question"));
+    QCOMPARE(messages.at(3).content, QStringLiteral("Hello, world"));
+}
+
+void TestCli::runnerUnknownSessionFails() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    QVERIFY(!makeDatabaseWithBackend(dbPath).isEmpty());
+
+    CliOptions options = messageOptions(QStringLiteral("hi"));
+    options.sessionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const RunResult result = runRunner(options, dbPath);
+    QCOMPARE(result.exitCode, 1);
+    QVERIFY(result.err.contains(QStringLiteral("no chat with session ID")));
+}
+
+void TestCli::runnerBackendFailure() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    QVERIFY(!makeDatabaseWithBackend(dbPath).isEmpty());
+
+    CliOptions options = messageOptions(QStringLiteral("hi"));
+    QString outString;
+    QString errString;
+    QTextStream out(&outString);
+    QTextStream err(&errString);
+    FakeState state;
+    state.failWith = QStringLiteral("boom");
+    CliRunner runner(options, dbPath, &out, &err);
+    runner.backendFactory = [&state](const BackendConfig &config) {
+        return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+    };
+    QCOMPARE(runner.run(), 1);
+    QVERIFY(errString.contains(QStringLiteral("boom")));
+
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    const QVector<StoredMessage> messages = db.messagesForSession(db.loadSessions().first().id);
+    QCOMPARE(messages.size(), 2);
+    QCOMPARE(messages.at(1).role, QStringLiteral("assistant"));
+    QCOMPARE(messages.at(1).error, QStringLiteral("boom"));
+}
+
+void TestCli::runnerListSessions() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+
+    {
+        ChatDatabase db;
+        QVERIFY(db.open(dbPath));
+        ChatSession first(QStringLiteral("First chat"), backendId);
+        db.insertSession(first);
+        db.insertMessage(first.id().toString(QUuid::WithoutBraces),
+                         QUuid::createUuid().toString(QUuid::WithoutBraces), QStringLiteral("user"),
+                         QStringLiteral("q1"), QDateTime::currentDateTime());
+        ChatSession second(QStringLiteral("Second chat"), backendId);
+        second.setModel(QStringLiteral("llama3"));
+        db.insertSession(second);
+        db.close();
+    }
+
+    CliOptions options;
+    options.positional = {QStringLiteral("ls")};
+    const RunResult result = runRunner(options, dbPath);
+    QCOMPARE(result.exitCode, 0);
+    const QStringList lines = result.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    QCOMPARE(lines.size(), 2);
+    QVERIFY(result.out.contains(QStringLiteral("First chat")));
+    QVERIFY(result.out.contains(QStringLiteral("Second chat")));
+    QVERIFY(result.out.contains(QStringLiteral("llama3")));
+    // Every line starts with the session ID.
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    for (const auto &stored : db.loadSessions())
+        QVERIFY(result.out.contains(stored.id));
+}
+
+void TestCli::runnerListSessionsJson() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+
+    {
+        ChatDatabase db;
+        QVERIFY(db.open(dbPath));
+        ChatSession session(QStringLiteral("Json chat"), backendId);
+        db.insertSession(session);
+        db.insertMessage(session.id().toString(QUuid::WithoutBraces),
+                         QUuid::createUuid().toString(QUuid::WithoutBraces), QStringLiteral("user"),
+                         QStringLiteral("q"), QDateTime::currentDateTime());
+        db.close();
+    }
+
+    CliOptions options;
+    options.positional = {QStringLiteral("ls")};
+    options.format = QStringLiteral("json");
+    const RunResult result = runRunner(options, dbPath);
+    QCOMPARE(result.exitCode, 0);
+    const QJsonArray array = QJsonDocument::fromJson(result.out.toUtf8()).array();
+    QCOMPARE(array.size(), 1);
+    QCOMPARE(array.first().toObject().value(QStringLiteral("title")).toString(),
+             QStringLiteral("Json chat"));
+    QCOMPARE(array.first().toObject().value(QStringLiteral("messageCount")).toInt(), 1);
+}
+
+void TestCli::runnerAttachesFileToMessage() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    QVERIFY(!makeDatabaseWithBackend(dbPath).isEmpty());
+    const QString filePath = dir.filePath(QStringLiteral("doc.txt"));
+    QFile file(filePath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write("the attached document text");
+    file.close();
+
+    CliOptions options = messageOptions(QStringLiteral("summarize"));
+    options.attachments = {filePath};
+    const RunResult result = runRunner(options, dbPath);
+    QCOMPARE(result.exitCode, 0);
+
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    const QVector<StoredMessage> messages = db.messagesForSession(db.loadSessions().first().id);
+    QCOMPARE(messages.size(), 2);
+    const StoredMessage &user = messages.at(0);
+    QCOMPARE(user.role, QStringLiteral("user"));
+    QCOMPARE(user.files.size(), 1);
+    QCOMPARE(user.files.first().fileName, QStringLiteral("doc.txt"));
+    QVERIFY(user.files.first().extractedText.contains(QStringLiteral("attached document")));
+}
+
+QTEST_GUILESS_MAIN(TestCli)
+#include "tst_cli.moc"

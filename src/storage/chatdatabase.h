@@ -71,6 +71,10 @@ struct StreamResult {
     double tokensPerSecond = -1.0; // negative when unknown
 };
 
+// Converts a stored message row back into a live Message (chat history load
+// in the GUI and the CLI).
+[[nodiscard]] Message messageFromStored(const StoredMessage &stored);
+
 class ChatDatabase {
 public:
     ChatDatabase();

@@ -60,11 +60,7 @@ constexpr int kAttachmentStripBaseHeight = kAttachmentChipHeight + 4;
 constexpr int kScrollBarAllowance = 18; // fallback when the style reports 0
 
 const QStringList &imageSuffixes() {
-    static const QStringList allowed = {
-        QStringLiteral("jpg"),  QStringLiteral("jpeg"), QStringLiteral("png"),
-        QStringLiteral("webp"), QStringLiteral("jxl"),  QStringLiteral("avif"),
-        QStringLiteral("tif"),  QStringLiteral("tiff"), QStringLiteral("gif"),
-    };
+    static const QStringList allowed = ImagePreprocessor::supportedSuffixes();
     return allowed;
 }
 

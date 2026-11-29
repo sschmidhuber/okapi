@@ -35,6 +35,7 @@ else()
 endif()
 
 set(OKAPI_CORE_SOURCES
+    core/apppaths.h
     core/message.h
     core/imagemessage.h
     core/imagemessage.cpp
@@ -118,6 +119,9 @@ set(OKAPI_CORE_SOURCES
     backends/sttstreamclient.cpp
     backends/ttsclient.h
     backends/ttsclient.cpp
+
+    cli/cli.h
+    cli/cli.cpp
 )
 
 add_library(okapi-core STATIC ${OKAPI_CORE_SOURCES})
@@ -209,6 +213,7 @@ qt_add_executable(okapi
     main.cpp
 )
 
+target_compile_definitions(okapi PRIVATE OKAPI_VERSION="${PROJECT_VERSION}")
 target_link_libraries(okapi PRIVATE okapi-ui)
 
 qt_add_resources(okapi "okapi_resources"

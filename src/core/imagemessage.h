@@ -29,6 +29,8 @@ class ImagePreprocessor {
 public:
     // JPEG, PNG, WebP, JPEG XL, AVIF, TIFF and GIF are accepted as input.
     [[nodiscard]] static QStringList supportedMimeTypes();
+    // Lower-cased file suffixes of the accepted image formats (without dot).
+    [[nodiscard]] static QStringList supportedSuffixes();
     [[nodiscard]] static QString supportedNameFilter();
 
     // Loads, validates and preprocesses an image file. Returns nullopt and
