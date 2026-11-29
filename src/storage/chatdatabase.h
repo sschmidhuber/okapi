@@ -2,6 +2,7 @@
 
 #include <QDateTime>
 #include <QHash>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QString>
 #include <QStringList>
@@ -157,6 +158,13 @@ public:
     [[nodiscard]] QVector<StoredMessage> messagesForSession(const QString &sessionId,
                                                             int limit = -1, int offset = 0) const;
     [[nodiscard]] int messageCount(const QString &sessionId) const;
+
+    // Full-text search for the sidebar's chat search: the query is split
+    // into whitespace-separated terms and a session matches when every term
+    // occurs (case-insensitively) in its title or in any of its message
+    // contents. LIKE wildcards in the terms are matched literally. Returns
+    // the matching session ids; an empty query matches nothing.
+    [[nodiscard]] QSet<QString> searchSessions(const QString &query) const;
 
     // Persists a finished stream from a thread-pool thread using its own
     // connection to the same file, so the caller's (UI) thread is never

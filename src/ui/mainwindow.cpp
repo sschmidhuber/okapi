@@ -401,6 +401,14 @@ void MainWindow::toggleSidebar() {
     setSidebarVisible(!m_sidebar->isVisible());
 }
 
+void MainWindow::focusSidebarSearch() {
+    // Searching lives in the sidebar: reveal it when it is hidden, then
+    // move the focus into the search field.
+    if (!m_sidebar->isVisible())
+        setSidebarVisible(true);
+    m_sidebar->focusSearchBox();
+}
+
 void MainWindow::setSidebarVisible(bool visible) {
     if (!m_sidebar)
         return;
@@ -561,6 +569,7 @@ void MainWindow::setupConnections() {
     connect(m_sidebar, &Sidebar::topicCreateRequested, this, &MainWindow::onTopicCreateRequested);
     connect(m_sidebar, &Sidebar::topicRenameRequested, this, &MainWindow::onTopicRenameRequested);
     connect(m_sidebar, &Sidebar::topicDeleteRequested, this, &MainWindow::onTopicDeleteRequested);
+    connect(m_sidebar, &Sidebar::searchTextChanged, this, &MainWindow::onSidebarSearchChanged);
     connect(m_composer, &Composer::sendRequested, this,
             [this](const QString &text, const QVector<ImageAttachment> &images,
                    const QVector<FileAttachment> &files) { onSend(text, images, files); });
@@ -788,18 +797,30 @@ ChatSession *MainWindow::sessionForTest(const QUuid &id) const {
 
 void MainWindow::cycleChat(int direction) {
     // Deleted chats (sidebar "Deleted" section) are not part of the cycle.
+    // While a sidebar search is active, the cycle only covers the chats
+    // still visible in the sidebar (the search hits), in their visual
+    // top-to-bottom order.
     QVector<ChatSession *> cyclable;
-    for (auto *session : m_sessions) {
-        if (!session->deletedAt().isValid())
-            cyclable.push_back(session);
+    if (!m_sidebar->searchQuery().trimmed().isEmpty()) {
+        for (const QUuid &id : m_sidebar->visibleSessionIds()) {
+            const auto it = std::ranges::find_if(
+                m_sessions, [&id](const ChatSession *s) { return s->id() == id; });
+            if (it != m_sessions.end() && !(*it)->deletedAt().isValid())
+                cyclable.push_back(*it);
+        }
+    } else {
+        for (auto *session : m_sessions) {
+            if (!session->deletedAt().isValid())
+                cyclable.push_back(session);
+        }
+        // The sidebar lists chats sorted by last activity (newest first);
+        // cycling walks that visual order and wraps around at both ends.
+        std::ranges::sort(cyclable, [](const ChatSession *a, const ChatSession *b) {
+            return a->lastActivityAt() > b->lastActivityAt();
+        });
     }
     if (cyclable.isEmpty())
         return;
-    // The sidebar lists chats sorted by last activity (newest first);
-    // cycling walks that visual order and wraps around at both ends.
-    std::ranges::sort(cyclable, [](const ChatSession *a, const ChatSession *b) {
-        return a->lastActivityAt() > b->lastActivityAt();
-    });
     const int count = static_cast<int>(cyclable.size());
     int index = 0;
     for (int i = 0; i < count; ++i) {
@@ -1176,6 +1197,10 @@ void MainWindow::createWindowShortcuts() {
     previousChatShortcut->setContext(Qt::WindowShortcut);
     connect(previousChatShortcut, &QShortcut::activated, this, [this]() { cycleChat(-1); });
     m_windowShortcuts.append(previousChatShortcut);
+    auto *searchShortcut = new QShortcut(m_shortcuts.sequence(QStringLiteral("focusSearch")), this);
+    searchShortcut->setContext(Qt::WindowShortcut);
+    connect(searchShortcut, &QShortcut::activated, this, &MainWindow::focusSidebarSearch);
+    m_windowShortcuts.append(searchShortcut);
 }
 
 void MainWindow::simulateStreamStartForTest() {
@@ -1749,6 +1774,22 @@ void MainWindow::refreshSidebar() {
     m_sidebar->setTopics(m_topics);
     if (m_currentSession)
         m_sidebar->selectSession(m_currentSession->id());
+    // While a search is active, re-run it so newly arrived messages/chats
+    // are reflected in the filtered tree.
+    if (!m_searchQuery.trimmed().isEmpty())
+        onSidebarSearchChanged(m_searchQuery);
+}
+
+void MainWindow::onSidebarSearchChanged(const QString &query) {
+    m_searchQuery = query;
+    QSet<QUuid> matches;
+    if (!query.trimmed().isEmpty()) {
+        for (const QString &id : m_database.searchSessions(query))
+            matches.insert(QUuid(id));
+    }
+    m_sidebar->setSearchResults(matches);
+    // The selected chat's content highlights the matches as well.
+    m_chatView->setSearchQuery(query);
 }
 
 void MainWindow::refreshBackendSelector() {

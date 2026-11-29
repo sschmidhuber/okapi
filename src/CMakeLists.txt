@@ -218,6 +218,7 @@ qt_add_resources(okapi "okapi_resources"
         ../resources/icons/microphone.svg
         ../resources/icons/folder-new-symbolic.svg
         ../resources/icons/edit-copy-symbolic.svg
+        ../resources/icons/edit-find-symbolic.svg
         ../resources/icons/document-new-symbolic.svg
         ../resources/icons/configure-symbolic.svg
         ../resources/icons/kmouth-phrase-new-symbolic.svg

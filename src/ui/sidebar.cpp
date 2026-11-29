@@ -12,11 +12,16 @@
 #include <QIcon>
 #include <QIconEngine>
 #include <QKeySequence>
+#include <QLineEdit>
 #include <QMap>
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QShortcut>
+#include <QStyle>
+#include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
+#include <QTextDocument>
 #include <QTimer>
 #include <QTreeWidget>
 
@@ -32,6 +37,7 @@ constexpr auto kIsGroupRole = Qt::UserRole + 1;
 constexpr auto kSectionRole = Qt::UserRole + 2; // "pinned" / "date" / "topics" / "deleted" / "time"
 constexpr auto kPinnedRole = Qt::UserRole + 3;
 constexpr auto kTopicIdRole = Qt::UserRole + 4; // topic items and chats carry their topic id
+constexpr auto kTitleRole = Qt::UserRole + 5;   // plain (un-highlighted) chat title
 
 // The section ("pinned"/"date"/"topics"/"deleted") the item belongs to,
 // found by walking up the parents; empty for the "time" sub-groups of
@@ -101,6 +107,97 @@ QStringList orderedGroupKeys(const QVector<ChatSession *> &sessions) {
     return sorted;
 }
 
+// Builds the chat title as HTML with every occurrence of the search terms
+// wrapped in a highlight span (the rest HTML-escaped). Returns an empty
+// string when no term occurs in the title.
+QString highlightedTitle(const QString &title, const QStringList &terms, const QPalette &pal) {
+    QVector<QPair<int, int>> ranges;
+    for (const QString &term : terms) {
+        if (term.isEmpty())
+            continue;
+        int from = 0;
+        while (true) {
+            const qsizetype idx = title.indexOf(term, from, Qt::CaseInsensitive);
+            if (idx < 0)
+                break;
+            ranges.append({static_cast<int>(idx), static_cast<int>(idx + term.size())});
+            from = static_cast<int>(idx + term.size());
+        }
+    }
+    if (ranges.isEmpty())
+        return {};
+    std::ranges::sort(ranges, [](const QPair<int, int> &a, const QPair<int, int> &b) {
+        return a.first < b.first;
+    });
+    // Merge overlapping ranges so nested matches do not nest spans.
+    QVector<QPair<int, int>> merged;
+    for (const auto &range : ranges) {
+        if (!merged.isEmpty() && range.first <= merged.last().second)
+            merged.last().second = qMax(merged.last().second, range.second);
+        else
+            merged.append(range);
+    }
+    const QString bg = pal.color(QPalette::Highlight).name();
+    const QString fg = pal.color(QPalette::HighlightedText).name();
+    QString html;
+    int pos = 0;
+    for (const auto &range : merged) {
+        html += title.mid(pos, range.first - pos).toHtmlEscaped();
+        html += QStringLiteral("<span style=\"background-color:%1;color:%2;\">").arg(bg, fg) +
+                title.mid(range.first, range.second - range.first).toHtmlEscaped() +
+                QStringLiteral("</span>");
+        pos = range.second;
+    }
+    html += title.mid(pos).toHtmlEscaped();
+    return html;
+}
+
+// Item delegate that renders rich-text labels (the search highlight in chat
+// titles) through a QTextDocument: Qt's default delegate draws item text as
+// plain text, which would show the HTML markup literally. For rich-text
+// items everything except the text is painted through the style with the
+// text blanked out (QStyledItemDelegate::paint() cannot be reused here: it
+// re-reads the raw text from the model in its own initStyleOption and would
+// draw the markup literally on top of the rich text drawn below).
+class SidebarItemDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option,
+               const QModelIndex &index) const override {
+        QStyleOptionViewItem opt = option;
+        initStyleOption(&opt, index);
+        if (!Qt::mightBeRichText(opt.text)) {
+            QStyledItemDelegate::paint(painter, option, index);
+            return;
+        }
+        const QString richText = opt.text;
+        opt.text.clear();
+        opt.features &= ~QStyleOptionViewItem::HasDisplay;
+        const QWidget *widget = opt.widget;
+        QStyle *style = widget ? widget->style() : QApplication::style();
+        style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, widget);
+        const QRect textRect = style->subElementRect(QStyle::SE_ItemViewItemText, &opt, widget);
+        if (textRect.isEmpty())
+            return;
+        const QColor textColor = (opt.state & QStyle::State_Selected)
+                                     ? opt.palette.color(QPalette::HighlightedText)
+                                     : opt.palette.color(QPalette::Text);
+        QTextDocument doc;
+        doc.setDefaultFont(opt.font);
+        doc.setDefaultStyleSheet(QStringLiteral("body { color: %1; }").arg(textColor.name()));
+        doc.setHtml(richText);
+        doc.setTextWidth(textRect.width());
+        const int docHeight = static_cast<int>(doc.size().height());
+        painter->save();
+        painter->setClipRect(textRect);
+        painter->translate(textRect.left(),
+                           textRect.top() + qMax(0, (textRect.height() - docHeight) / 2));
+        doc.drawContents(painter);
+        painter->restore();
+    }
+};
+
 } // namespace
 
 Sidebar::~Sidebar() = default;
@@ -125,6 +222,18 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent) {
     m_tree->viewport()->setAcceptDrops(true);
     m_tree->viewport()->installEventFilter(this);
 
+    // The search field above the tree filters the chat list: the text is
+    // reported via searchTextChanged() (the main window runs the content
+    // search in the database and calls setSearchResults() back); the tree
+    // rebuilds filtered on every change, also when the field is cleared.
+    m_ui->searchBox->addAction(
+        themedIcon(QStringLiteral(":/resources/icons/edit-find-symbolic.svg")),
+        QLineEdit::LeadingPosition);
+    connect(m_ui->searchBox, &QLineEdit::textChanged, this, &Sidebar::onSearchTextChanged);
+    // Rich-text labels (search highlights in chat titles) need a delegate
+    // that renders them via QTextDocument.
+    m_tree->setItemDelegate(new SidebarItemDelegate(m_tree));
+
     connect(m_tree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *item) {
         if (!item || item->data(0, kIsGroupRole).toBool())
             return;
@@ -132,7 +241,9 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent) {
         // must not switch the visible chat.
         if (QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier))
             return;
-        emit sessionSelected(QUuid(item->data(0, kSessionIdRole).toString()));
+        const QUuid id(item->data(0, kSessionIdRole).toString());
+        m_selectedId = id;
+        emit sessionSelected(id);
     });
     connect(m_tree, &QTreeWidget::customContextMenuRequested, this, &Sidebar::showContextMenu);
     // The Delete key removes the selected chats while the tree has focus.
@@ -184,6 +295,48 @@ void Sidebar::setSessions(const QVector<ChatSession *> &sessions) {
 void Sidebar::setTopics(const QVector<StoredTopic> &topics) {
     m_topics = topics;
     rebuildTree();
+}
+
+void Sidebar::onSearchTextChanged(const QString &text) {
+    m_searchQuery = text;
+    emit searchTextChanged(text);
+    rebuildTree();
+}
+
+void Sidebar::setSearchResults(const QSet<QUuid> &matchingIds) {
+    m_searchMatchIds = matchingIds;
+    if (searchActive())
+        rebuildTree();
+}
+
+bool Sidebar::searchActive() const {
+    return !m_searchQuery.trimmed().isEmpty();
+}
+
+void Sidebar::focusSearchBox() {
+    m_ui->searchBox->setFocus(Qt::ShortcutFocusReason);
+    m_ui->searchBox->selectAll();
+}
+
+QStringList Sidebar::searchTerms() const {
+    return m_searchQuery.simplified().split(QLatin1Char(' '), Qt::SkipEmptyParts);
+}
+
+QList<QUuid> Sidebar::visibleSessionIds() const {
+    QList<QUuid> ids;
+    const std::function<void(const QTreeWidgetItem *)> walk = [&](const QTreeWidgetItem *item) {
+        if (!item->data(0, kIsGroupRole).toBool()) {
+            const QUuid id(item->data(0, kSessionIdRole).toString());
+            if (!id.isNull())
+                ids.append(id);
+            return;
+        }
+        for (int i = 0; i < item->childCount(); ++i)
+            walk(item->child(i));
+    };
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i)
+        walk(m_tree->topLevelItem(i));
+    return ids;
 }
 
 QStringList Sidebar::collectExpandedKeys() const {
@@ -253,7 +406,7 @@ QTreeWidgetItem *Sidebar::makeSection(const QString &key, const QString &label,
 }
 
 void Sidebar::buildDateSection(QTreeWidgetItem *dateSection, const QVector<ChatSession *> &dated,
-                               bool firstBuild, const QStringList &expandedKeys) {
+                               bool firstBuild, const QStringList &expandedKeys, bool filtering) {
     for (const auto &key : orderedGroupKeys(dated)) {
         auto *group = new QTreeWidgetItem(dateSection);
         group->setText(0, SessionGrouper::groupLabel(key));
@@ -261,8 +414,10 @@ void Sidebar::buildDateSection(QTreeWidgetItem *dateSection, const QVector<ChatS
         group->setData(0, kIsGroupRole, true);
         group->setData(0, kSectionRole, QStringLiteral("time"));
         // On the first build only "Today" is expanded; afterwards the
-        // user's expand state is preserved exactly.
-        group->setExpanded(firstBuild ? key == QLatin1String("today") : expandedKeys.contains(key));
+        // user's expand state is preserved exactly. While a search is
+        // active, groups with hits are always expanded.
+        group->setExpanded(
+            filtering || (firstBuild ? key == QLatin1String("today") : expandedKeys.contains(key)));
         QFont groupFont = group->font(0);
         groupFont.setBold(true);
         group->setFont(0, groupFont);
@@ -276,8 +431,12 @@ void Sidebar::buildDateSection(QTreeWidgetItem *dateSection, const QVector<ChatS
 
 void Sidebar::buildTopicsSection(QTreeWidgetItem *topicsSection,
                                  const QHash<QString, QVector<ChatSession *>> &byTopic,
-                                 bool firstBuild, const QStringList &expandedKeys) {
+                                 bool firstBuild, const QStringList &expandedKeys, bool filtering) {
     for (const auto &topic : m_topics) {
+        // While a search is active, topics without a matching chat are
+        // hidden (they were removed from byTopic by the caller).
+        if (filtering && !byTopic.contains(topic.id))
+            continue;
         auto *topicItem = new QTreeWidgetItem(topicsSection);
         topicItem->setText(0, topic.name);
         topicItem->setData(0, kSessionIdRole, topic.id);
@@ -291,17 +450,23 @@ void Sidebar::buildTopicsSection(QTreeWidgetItem *topicsSection,
         topicFont.setBold(true);
         topicItem->setFont(0, topicFont);
         // On the first build topics are expanded so their chats are
-        // visible; afterwards the user's expand state is preserved.
-        topicItem->setExpanded(firstBuild || expandedKeys.contains(topic.id));
+        // visible; afterwards the user's expand state is preserved. While
+        // a search is active, topics with hits are always expanded.
+        topicItem->setExpanded(filtering || firstBuild || expandedKeys.contains(topic.id));
         for (auto *session : byTopic.value(topic.id))
             makeChatItem(topicItem, session);
     }
 }
 
 void Sidebar::rebuildTree() {
-    const QUuid current = currentSessionId();
+    QUuid current = currentSessionId();
+    // A search may have hidden the selected chat; keep it selected so
+    // resetting the search shows it again.
+    if (current.isNull())
+        current = m_selectedId;
     const bool firstBuild = m_tree->topLevelItemCount() == 0;
     const QStringList expandedKeys = collectExpandedKeys();
+    const bool filtering = searchActive();
 
     QVector<ChatSession *> pinned;
     QVector<ChatSession *> deleted;
@@ -309,38 +474,70 @@ void Sidebar::rebuildTree() {
     QHash<QString, QVector<ChatSession *>> byTopic;
     partitionSessions(pinned, deleted, dated, byTopic);
 
+    // While a search is active, drop the chats without a match up front;
+    // sections and groups left without chats are not created at all.
+    const auto filterList = [this, filtering](QVector<ChatSession *> &chats) {
+        if (!filtering)
+            return;
+        const auto removed = std::ranges::remove_if(chats, [this](const ChatSession *session) {
+            return !m_searchMatchIds.contains(session->id());
+        });
+        chats.erase(removed.begin(), removed.end());
+    };
+    filterList(pinned);
+    filterList(deleted);
+    filterList(dated);
+    for (auto it = byTopic.begin(); it != byTopic.end();) {
+        filterList(it.value());
+        if (it.value().isEmpty())
+            it = byTopic.erase(it);
+        else
+            ++it;
+    }
+
     m_tree->clear();
 
     // On the first build the sections are expanded, except "Deleted" (a
     // deleted chat must never make it expand automatically); afterwards the
-    // user's expand state is preserved exactly.
+    // user's expand state is preserved exactly. While a search is active,
+    // every section with hits is expanded.
     const auto sectionExpanded = [&](const QString &key) {
+        if (filtering)
+            return true;
         return firstBuild ? key != QLatin1String("deleted") : expandedKeys.contains(key);
     };
 
-    auto *pinnedSection = makeSection(QStringLiteral("pinned"), tr("Pinned"),
-                                      QStringLiteral(":/resources/icons/pin-symbolic.svg"),
-                                      sectionExpanded(QStringLiteral("pinned")));
-    for (auto *session : pinned)
-        makeChatItem(pinnedSection, session);
+    if (!filtering || !pinned.isEmpty()) {
+        auto *pinnedSection = makeSection(QStringLiteral("pinned"), tr("Pinned"),
+                                          QStringLiteral(":/resources/icons/pin-symbolic.svg"),
+                                          sectionExpanded(QStringLiteral("pinned")));
+        for (auto *session : pinned)
+            makeChatItem(pinnedSection, session);
+    }
 
-    auto *topicsSection =
-        makeSection(QStringLiteral("topics"), tr("Topic"),
-                    QStringLiteral(":/resources/icons/document-open-folder-symbolic.svg"),
-                    sectionExpanded(QStringLiteral("topics")));
-    buildTopicsSection(topicsSection, byTopic, firstBuild, expandedKeys);
+    if (!filtering || !byTopic.isEmpty()) {
+        auto *topicsSection =
+            makeSection(QStringLiteral("topics"), tr("Topic"),
+                        QStringLiteral(":/resources/icons/document-open-folder-symbolic.svg"),
+                        sectionExpanded(QStringLiteral("topics")));
+        buildTopicsSection(topicsSection, byTopic, firstBuild, expandedKeys, filtering);
+    }
 
-    auto *dateSection = makeSection(QStringLiteral("date"), tr("Date"),
-                                    QStringLiteral(":/resources/icons/date-symbolic.svg"),
-                                    sectionExpanded(QStringLiteral("date")));
-    buildDateSection(dateSection, dated, firstBuild, expandedKeys);
+    if (!filtering || !dated.isEmpty()) {
+        auto *dateSection = makeSection(QStringLiteral("date"), tr("Date"),
+                                        QStringLiteral(":/resources/icons/date-symbolic.svg"),
+                                        sectionExpanded(QStringLiteral("date")));
+        buildDateSection(dateSection, dated, firstBuild, expandedKeys, filtering);
+    }
 
-    auto *deletedSection =
-        makeSection(QStringLiteral("deleted"), tr("Deleted"),
-                    QStringLiteral(":/resources/icons/delete-symbolic-sidebar.svg"),
-                    sectionExpanded(QStringLiteral("deleted")));
-    for (auto *session : deleted)
-        makeChatItem(deletedSection, session);
+    if (!filtering || !deleted.isEmpty()) {
+        auto *deletedSection =
+            makeSection(QStringLiteral("deleted"), tr("Deleted"),
+                        QStringLiteral(":/resources/icons/delete-symbolic-sidebar.svg"),
+                        sectionExpanded(QStringLiteral("deleted")));
+        for (auto *session : deleted)
+            makeChatItem(deletedSection, session);
+    }
 
     if (!current.isNull())
         selectSession(current);
@@ -474,11 +671,17 @@ void Sidebar::populateSectionMenu(QMenu &menu) {
 
 QTreeWidgetItem *Sidebar::makeChatItem(QTreeWidgetItem *parent, const ChatSession *session) {
     auto *item = new QTreeWidgetItem(parent);
-    item->setText(0, session->title());
     item->setData(0, kSessionIdRole, session->id().toString());
     item->setData(0, kIsGroupRole, false);
     item->setData(0, kPinnedRole, session->pinned());
     item->setData(0, kTopicIdRole, session->topicId());
+    item->setData(0, kTitleRole, session->title());
+    // While a search is active, occurrences of the terms in the title are
+    // highlighted (rich text; rendered by SidebarItemDelegate). The plain
+    // title stays in kTitleRole (tooltips must not show markup).
+    const QString highlighted =
+        searchActive() ? highlightedTitle(session->title(), searchTerms(), palette()) : QString();
+    item->setText(0, highlighted.isEmpty() ? session->title() : highlighted);
     item->setToolTip(0, session->title());
     return item;
 }
@@ -517,6 +720,7 @@ void Sidebar::selectSession(const QUuid &id) {
             m_tree->setAutoScroll(false);
             m_tree->setCurrentItem(item);
             m_tree->setAutoScroll(autoScroll);
+            m_selectedId = id;
             return;
         }
     }
@@ -622,8 +826,11 @@ void Sidebar::applyIndicators() {
             state << tr("unsent draft");
         }
         item->setIcon(0, icon);
-        item->setToolTip(0, state.isEmpty() ? item->text(0)
-                                            : item->text(0) + QLatin1String(" \u2014 ") +
+        // The tooltip uses the plain title (kTitleRole): the item text may
+        // be rich text while a search highlights it.
+        const QString plainTitle = item->data(0, kTitleRole).toString();
+        item->setToolTip(0, state.isEmpty() ? plainTitle
+                                            : plainTitle + QLatin1String(" \u2014 ") +
                                                   state.join(QLatin1String(", ")));
     };
     for (int i = 0; i < m_tree->topLevelItemCount(); ++i)

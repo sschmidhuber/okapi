@@ -29,10 +29,14 @@ class ChatSession;
 // topics, each listing its chats), "Date" (all other chats, grouped by
 // their last activity time: Today, Yesterday, weekday, date, month, year)
 // and "Deleted" (soft-deleted chats, newest deletion first; never expanded
-// automatically). The toolbar actions (new chat, settings) live in the
-// main window's toolbar. Chats can be multi-selected (Ctrl+click adds to
-// the selection, Shift+click selects a range, selecting a group header
-// includes all its chats); the selected chats can be deleted via the
+// automatically). Above the tree sits a search field: while it has text,
+// the tree shows only the chats matching the search (setSearchResults(),
+// fed by the main window from the database) with all groups expanded and
+// title matches highlighted; clearing the field restores the full tree and
+// keeps the selected chat. The toolbar actions (new chat, settings) live
+// in the main window's toolbar. Chats can be multi-selected (Ctrl+click
+// adds to the selection, Shift+click selects a range, selecting a group
+// header includes all its chats); the selected chats can be deleted via the
 // context menu's "Delete chat" or the Delete key. Chats that are running
 // or unread are never deleted.
 //
@@ -75,6 +79,19 @@ public:
     void setIndicators(const QSet<QUuid> &running, const QSet<QUuid> &unread,
                        const QSet<QUuid> &drafts);
 
+    // The current search-field text (empty when no search is active).
+    [[nodiscard]] QString searchQuery() const { return m_searchQuery; }
+    // The chat ids currently visible in the tree, in visual (top-to-bottom)
+    // order — while a search is active this is the filtered (matching) set.
+    [[nodiscard]] QList<QUuid> visibleSessionIds() const;
+    // Focuses the search field (and selects its text, so typing replaces
+    // the current query); used by the "focusSearch" shortcut.
+    void focusSearchBox();
+    // Session ids matching the current search (title or message content,
+    // from the database). While searchQuery() is non-empty the tree shows
+    // only these chats; an empty query ignores the results.
+    void setSearchResults(const QSet<QUuid> &matchingIds);
+
     // Handles drops on the tree viewport: translates them into
     // sessionsDropped(ids, section, topicId). Public (it overrides the
     // public QObject::eventFilter) so tests can feed it synthetic drops.
@@ -106,9 +123,19 @@ signals:
     void topicCreateRequested();
     void topicRenameRequested(const QString &topicId);
     void topicDeleteRequested(const QString &topicId);
+    // Emitted whenever the search field changes (including when cleared);
+    // the main window runs the database search and calls setSearchResults().
+    void searchTextChanged(const QString &query);
 
 private:
     void rebuildTree();
+    // Search handling: the field's text changed; updates the query, emits
+    // searchTextChanged() and rebuilds the (filtered) tree.
+    void onSearchTextChanged(const QString &text);
+    // True while the search field has non-whitespace text.
+    [[nodiscard]] bool searchActive() const;
+    // The whitespace-separated search terms.
+    [[nodiscard]] QStringList searchTerms() const;
     // Tree-build helpers (kept out of rebuildTree() to stay readable).
     [[nodiscard]] QStringList collectExpandedKeys() const;
     void partitionSessions(QVector<ChatSession *> &pinned, QVector<ChatSession *> &deleted,
@@ -116,11 +143,11 @@ private:
                            QHash<QString, QVector<ChatSession *>> &byTopic) const;
     [[nodiscard]] QTreeWidgetItem *makeSection(const QString &key, const QString &label,
                                                const QString &iconPath, bool expanded);
-    static void buildDateSection(QTreeWidgetItem *section, const QVector<ChatSession *> &dated,
-                                 bool firstBuild, const QStringList &expandedKeys);
+    void buildDateSection(QTreeWidgetItem *section, const QVector<ChatSession *> &dated,
+                          bool firstBuild, const QStringList &expandedKeys, bool filtering);
     void buildTopicsSection(QTreeWidgetItem *section,
                             const QHash<QString, QVector<ChatSession *>> &byTopic, bool firstBuild,
-                            const QStringList &expandedKeys);
+                            const QStringList &expandedKeys, bool filtering);
     void applyIndicators();
     void advanceSpinner();
     void requestDeleteSelected();
@@ -128,8 +155,10 @@ private:
     [[nodiscard]] QIcon unreadDotIcon() const;
     [[nodiscard]] static QIcon draftIcon();
     // Creates the chat's tree item under parent (owned by the tree, so the
-    // return value may be ignored).
-    static QTreeWidgetItem *makeChatItem(QTreeWidgetItem *parent, const ChatSession *session);
+    // return value may be ignored). While a search is active and the title
+    // contains a term, the item text is rich text with the match
+    // highlighted; the plain title is kept in kTitleRole.
+    QTreeWidgetItem *makeChatItem(QTreeWidgetItem *parent, const ChatSession *session);
     void collectChatIds(const QTreeWidgetItem *item, QSet<QUuid> &ids) const;
     [[nodiscard]] QList<QUuid> selectedDeletedSessionIds(const QTreeWidgetItem *clicked) const;
     // Context menu at the given viewport position; the populate* helpers fill
@@ -152,6 +181,15 @@ private:
     QSet<QUuid> m_running;
     QSet<QUuid> m_unread;
     QSet<QUuid> m_drafts;
+    // Search state: the field's text and the matching session ids supplied
+    // by setSearchResults(). While the query is non-empty the tree is
+    // filtered to the matching chats.
+    QString m_searchQuery;
+    QSet<QUuid> m_searchMatchIds;
+    // The selected chat, remembered across rebuilds so a search that hides
+    // the selected chat does not lose it (resetting the search restores
+    // the selection).
+    QUuid m_selectedId;
 };
 
 } // namespace okapi

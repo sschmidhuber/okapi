@@ -11,6 +11,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QDateTime>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
@@ -182,6 +183,9 @@ private slots:
     void renameChatUpdatesSidebar();
     void dragAndDropMovesChatsBetweenSectionsAndTopics();
     void deletedSectionNotExpandedAfterDelete();
+    void sidebarSearchFiltersChatsByTitleAndContent();
+    void chatCycleRespectsSidebarSearchFilter();
+    void ctrlFShowsSidebarAndFocusesSearch();
 
 private:
     QTemporaryDir m_home;
@@ -1165,6 +1169,134 @@ void TestMainWindow::recentChatsArePrefetchedInBackground() {
     QCOMPARE(recent->messages().constFirst().content, QStringLiteral("hello recent"));
     // Prefetching must not change which chat is shown: still the new chat.
     QCOMPARE(window.currentSession()->title(), QStringLiteral("New chat"));
+}
+
+// The sidebar's search field filters the chat tree by chat title and by
+// message content (full-text search in the database); title matches are
+// highlighted, and clearing the search restores the tree while the selected
+// chat stays active.
+void TestMainWindow::sidebarSearchFiltersChatsByTitleAndContent() {
+    const QDateTime now = QDateTime::currentDateTime();
+    const QUuid titleId = QUuid::createUuid();
+    seedStoredChat(titleId, QStringLiteral("Kubernetes migration"), QStringLiteral("hello"), now);
+    const QUuid contentId = QUuid::createUuid();
+    seedStoredChat(contentId, QStringLiteral("Random notes"), QStringLiteral("the needle is here"),
+                   now.addSecs(-60));
+    const QUuid otherId = QUuid::createUuid();
+    seedStoredChat(otherId, QStringLiteral("Cooking"), QStringLiteral("pasta recipe"),
+                   now.addSecs(-120));
+
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.selectSessionForTest(otherId);
+    QCOMPARE(window.currentSession()->id(), otherId);
+
+    auto *tree = window.findChild<QTreeWidget *>();
+    auto *searchBox = window.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(tree);
+    QVERIFY(searchBox);
+    QVERIFY(sidebarHasSession(window, titleId));
+    QVERIFY(sidebarHasSession(window, contentId));
+    QVERIFY(sidebarHasSession(window, otherId));
+
+    // Content match: only the chat whose message contains the term stays.
+    searchBox->setText(QStringLiteral("needle"));
+    QVERIFY(sidebarHasSession(window, contentId));
+    QVERIFY(!sidebarHasSession(window, titleId));
+    QVERIFY(!sidebarHasSession(window, otherId));
+
+    // Title match: highlighted in the tree item.
+    searchBox->setText(QStringLiteral("kubernetes"));
+    QVERIFY(sidebarHasSession(window, titleId));
+    QVERIFY(!sidebarHasSession(window, contentId));
+    auto *item = findSessionItem(tree, titleId);
+    QVERIFY(item);
+    QVERIFY(item->text(0).contains(QStringLiteral("<span")));
+
+    // Clearing the search restores all chats; the selected chat is still
+    // the one that was active before the search.
+    searchBox->setText(QStringLiteral(""));
+    QVERIFY(sidebarHasSession(window, titleId));
+    QVERIFY(sidebarHasSession(window, contentId));
+    QVERIFY(sidebarHasSession(window, otherId));
+    QCOMPARE(window.currentSession()->id(), otherId);
+}
+
+// While a sidebar search is active, Ctrl+Tab / Ctrl+Shift+Tab cycle only
+// over the chats still visible in the sidebar (the search hits), never over
+// the hidden ones.
+void TestMainWindow::chatCycleRespectsSidebarSearchFilter() {
+    const QDateTime now = QDateTime::currentDateTime();
+    const QUuid a = QUuid::createUuid();
+    seedStoredChat(a, QStringLiteral("ChatA"), QStringLiteral("xan one"), now);
+    const QUuid b = QUuid::createUuid();
+    seedStoredChat(b, QStringLiteral("ChatB"), QStringLiteral("xan two"), now.addSecs(-60));
+    const QUuid c = QUuid::createUuid();
+    seedStoredChat(c, QStringLiteral("ChatC"), QStringLiteral("zzz three"), now.addSecs(-120));
+
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.selectSessionForTest(a);
+    QCOMPARE(window.currentSession()->id(), a);
+
+    auto *searchBox = window.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(searchBox);
+    // "xan" matches only the contents of a and b; c stays hidden.
+    searchBox->setText(QStringLiteral("xan"));
+    QVERIFY(sidebarHasSession(window, a));
+    QVERIFY(sidebarHasSession(window, b));
+    QVERIFY(!sidebarHasSession(window, c));
+
+    // Visual order is newest first: [a, b]. Cycling from a wraps to b, then
+    // back to a; the hidden chat c is never selected.
+    QTest::keyClick(&window, Qt::Key_Tab, Qt::ControlModifier);
+    QCOMPARE(window.currentSession()->id(), b);
+    QTest::keyClick(&window, Qt::Key_Tab, Qt::ControlModifier);
+    QCOMPARE(window.currentSession()->id(), a);
+    QTest::keyClick(&window, Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(window.currentSession()->id(), b);
+
+    // Clearing the search makes all chats cyclable again.
+    searchBox->setText(QStringLiteral(""));
+    QVERIFY(sidebarHasSession(window, c));
+    bool sawC = false;
+    for (int i = 0; i < 8 && !sawC; ++i) {
+        QTest::keyClick(&window, Qt::Key_Tab, Qt::ControlModifier);
+        sawC = window.currentSession()->id() == c;
+    }
+    QVERIFY(sawC);
+}
+
+// Ctrl+F (the "focusSearch" shortcut) focuses the sidebar's search field;
+// when the sidebar is hidden it is shown first. Any existing query text is
+// selected, so typing replaces it.
+void TestMainWindow::ctrlFShowsSidebarAndFocusesSearch() {
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *sidebar = window.findChild<Sidebar *>();
+    auto *searchBox = window.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(sidebar);
+    QVERIFY(searchBox);
+    QVERIFY(sidebar->isVisible());
+
+    // With the sidebar visible, Ctrl+F focuses the search field and selects
+    // its content.
+    searchBox->setText(QStringLiteral("abc"));
+    QTest::keyClick(&window, Qt::Key_F, Qt::ControlModifier);
+    QVERIFY(QApplication::focusWidget() == searchBox);
+    QCOMPARE(searchBox->selectedText(), QStringLiteral("abc"));
+
+    // Hide the sidebar (F9): the search field loses focus with it. Ctrl+F
+    // shows the sidebar again and focuses the search field.
+    QTest::keyClick(&window, Qt::Key_F9);
+    QVERIFY(!sidebar->isVisible());
+    QVERIFY(QApplication::focusWidget() != searchBox);
+    QTest::keyClick(&window, Qt::Key_F, Qt::ControlModifier);
+    QVERIFY(sidebar->isVisible());
+    QVERIFY(QApplication::focusWidget() == searchBox);
 }
 
 int main(int argc, char *argv[]) {

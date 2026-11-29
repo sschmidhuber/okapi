@@ -4,10 +4,14 @@
 
 #include <QApplication>
 #include <QDropEvent>
+#include <QImage>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMimeData>
+#include <QPainter>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QStyleOptionViewItem>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QtTest>
@@ -211,6 +215,13 @@ private slots:
     void deletableSelectionExcludesRunningAndUnread();
     void deleteKeyEmitsDeletableSelection();
     void selectSessionClearsMultiSelection();
+    void searchHighlightRendersWithoutRawMarkup();
+    void searchFiltersTreeExpandsHitsAndHidesRest();
+    void searchHighlightsTitleMatches();
+    void searchContentMatchShowsChatWithoutTitleMatch();
+    void searchWithoutMatchesHidesEverything();
+    void clearingSearchRestoresTreeAndKeepsSelection();
+    void visibleSessionIdsFollowsTreeOrderAndFilter();
 };
 
 void TestSidebar::firstBuildExpandsOnlyToday() {
@@ -1034,6 +1045,252 @@ void TestSidebar::selectSessionClearsMultiSelection() {
     sidebar.selectSession(s1->id());
     QCOMPARE(tree->selectedItems().size(), 1);
     QCOMPARE(sidebar.currentSessionId(), s1->id());
+}
+
+// While a search is active, only the matching chats stay visible, the
+// groups containing hits are expanded and sections without hits disappear.
+void TestSidebar::searchFiltersTreeExpandsHitsAndHidesRest() {
+    const QDateTime now = QDateTime::currentDateTime();
+    auto hit = makeSession(QStringLiteral("kubernetes deploy"), now);
+    auto other = makeSession(QStringLiteral("cooking pasta"), now.addDays(-1));
+    const QVector<ChatSession *> sessions{hit.get(), other.get()};
+
+    Sidebar sidebar;
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    auto *searchBox = sidebar.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(tree);
+    QVERIFY(searchBox);
+    sidebar.setSessions(sessions);
+    QCOMPARE(countChatItems(tree), 2);
+
+    QSignalSpy spy(&sidebar, &Sidebar::searchTextChanged);
+    searchBox->setText(QStringLiteral("kubernetes"));
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.takeFirst().at(0).toString(), QStringLiteral("kubernetes"));
+    QCOMPARE(sidebar.searchQuery(), QStringLiteral("kubernetes"));
+    sidebar.setSearchResults({hit->id()});
+
+    QCOMPARE(countChatItems(tree), 1);
+    QVERIFY(chatItem(tree, hit->id()));
+    QVERIFY(!chatItem(tree, other->id()));
+    // The "Date" section and the time group with the hit are expanded.
+    auto *date = sectionItem(tree, QStringLiteral("date"));
+    QVERIFY(date);
+    QVERIFY(date->isExpanded());
+    auto *today = groupItem(tree, now);
+    QVERIFY(today);
+    QVERIFY(today->isExpanded());
+    // Sections without any hit are hidden entirely.
+    QVERIFY(!sectionItem(tree, QStringLiteral("pinned")));
+    QVERIFY(!sectionItem(tree, QStringLiteral("topics")));
+    QVERIFY(!sectionItem(tree, QStringLiteral("deleted")));
+}
+
+// A match in the chat title is highlighted in the item text (rich text).
+void TestSidebar::searchHighlightRendersWithoutRawMarkup() {
+    const QDateTime now = QDateTime::currentDateTime();
+    // A one-character title keeps the test font-independent: the rendered
+    // highlight is a single glyph, while the raw markup string (the whole
+    // <span style="...">...</span> tag) is dozens of characters — painting
+    // both would be unmistakably more ink than the plain control.
+    auto hit = makeSession(QStringLiteral("w"), now);
+    const QVector<ChatSession *> sessions{hit.get()};
+
+    Sidebar sidebar;
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    auto *searchBox = sidebar.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(tree);
+    QVERIFY(searchBox);
+    sidebar.setSessions(sessions);
+    searchBox->setText(QStringLiteral("w"));
+    sidebar.setSearchResults({hit->id()});
+
+    auto *item = chatItem(tree, hit->id());
+    QVERIFY(item);
+    const QString html = item->text(0);
+    QVERIFY(Qt::mightBeRichText(html)); // the title carries highlight markup
+    QVERIFY(html.contains(QStringLiteral("<span")));
+
+    const QColor hl = QApplication::palette().color(QPalette::Highlight);
+    const auto countPixels = [&](const QImage &img, auto matches) {
+        int count = 0;
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x)
+                if (matches(QColor(img.pixel(x, y))))
+                    ++count;
+        return count;
+    };
+    const auto paintItem = [&](const QString &text) {
+        item->setText(0, text);
+        QImage img(272, 24, QImage::Format_ARGB32);
+        img.fill(Qt::white);
+        QPainter p(&img);
+        QStyleOptionViewItem opt;
+        opt.rect = QRect(0, 0, 272, 24);
+        opt.font = QApplication::font();
+        tree->itemDelegate()->paint(&p, opt, tree->indexFromItem(item));
+        p.end();
+        return img;
+    };
+    const auto isHighlight = [&](const QColor &c) {
+        return qAbs(c.red() - hl.red()) < 30 && qAbs(c.green() - hl.green()) < 30 &&
+               qAbs(c.blue() - hl.blue()) < 30;
+    };
+    // Ink = text glyphs (dark), excluding the highlight background itself.
+    const auto isInk = [&](const QColor &c) {
+        return c.red() + c.green() + c.blue() < 3 * 200 && !isHighlight(c);
+    };
+
+    // Control: the plain title paints only its own glyph.
+    const QImage plainImg = paintItem(hit->title());
+    const int plainInk = countPixels(plainImg, isInk);
+    // The highlighted (rich-text) title must render the highlight span...
+    const QImage richImg = paintItem(html);
+    const int richHighlight = countPixels(richImg, isHighlight);
+    QVERIFY2(richHighlight > 5, "rich-text highlight span was not painted");
+    // ...and must NOT also paint the raw HTML markup on top of it.
+    const int richInk = countPixels(richImg, isInk);
+    qDebug() << "rich ink" << richInk << "plain ink" << plainInk << "highlight" << richHighlight;
+    QVERIFY2(richInk <= (plainInk * 3) + 40,
+             qPrintable(QStringLiteral("raw markup painted on top: ink %1 vs plain %2")
+                            .arg(richInk)
+                            .arg(plainInk)));
+    item->setText(0, html);
+}
+
+void TestSidebar::searchHighlightsTitleMatches() {
+    const QDateTime now = QDateTime::currentDateTime();
+    auto hit = makeSession(QStringLiteral("Kubernetes Deploy Notes"), now);
+    const QVector<ChatSession *> sessions{hit.get()};
+
+    Sidebar sidebar;
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    auto *searchBox = sidebar.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(tree);
+    QVERIFY(searchBox);
+    sidebar.setSessions(sessions);
+    QCOMPARE(chatItem(tree, hit->id())->text(0), QStringLiteral("Kubernetes Deploy Notes"));
+
+    searchBox->setText(QStringLiteral("deploy"));
+    sidebar.setSearchResults({hit->id()});
+
+    auto *item = chatItem(tree, hit->id());
+    QVERIFY(item);
+    const QString text = item->text(0);
+    // Case-insensitive match wrapped in a highlight span, rest escaped.
+    QVERIFY(text.contains(QStringLiteral("<span")));
+    QVERIFY(text.contains(QStringLiteral("Deploy")));
+    // The plain title stays available (tooltip) in the title role.
+    QCOMPARE(item->data(0, Qt::UserRole + 5).toString(), QStringLiteral("Kubernetes Deploy Notes"));
+    QCOMPARE(item->toolTip(0), QStringLiteral("Kubernetes Deploy Notes"));
+}
+
+// A chat whose title does not match is still shown when its content matched
+// (the id comes from the database search results), without title markup.
+void TestSidebar::searchContentMatchShowsChatWithoutTitleMatch() {
+    const QDateTime now = QDateTime::currentDateTime();
+    auto s = makeSession(QStringLiteral("unrelated title"), now);
+    const QVector<ChatSession *> sessions{s.get()};
+
+    Sidebar sidebar;
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    auto *searchBox = sidebar.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(tree);
+    QVERIFY(searchBox);
+    sidebar.setSessions(sessions);
+
+    searchBox->setText(QStringLiteral("needle"));
+    sidebar.setSearchResults({s->id()});
+
+    auto *item = chatItem(tree, s->id());
+    QVERIFY(item);
+    QCOMPARE(item->text(0), QStringLiteral("unrelated title"));
+}
+
+// A search without any match hides all chats and all sections.
+void TestSidebar::searchWithoutMatchesHidesEverything() {
+    const QDateTime now = QDateTime::currentDateTime();
+    auto a = makeSession(QStringLiteral("alpha"), now);
+    const QVector<ChatSession *> sessions{a.get()};
+
+    Sidebar sidebar;
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    auto *searchBox = sidebar.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(tree);
+    QVERIFY(searchBox);
+    sidebar.setSessions(sessions);
+    QCOMPARE(countChatItems(tree), 1);
+
+    searchBox->setText(QStringLiteral("zzz"));
+    sidebar.setSearchResults({});
+    QCOMPARE(countChatItems(tree), 0);
+    QCOMPARE(tree->topLevelItemCount(), 0);
+}
+
+// Clearing the search restores the full tree and keeps the selected chat
+// active (even when the search had hidden it).
+void TestSidebar::clearingSearchRestoresTreeAndKeepsSelection() {
+    const QDateTime now = QDateTime::currentDateTime();
+    auto a = makeSession(QStringLiteral("alpha chat"), now);
+    auto b = makeSession(QStringLiteral("beta chat"), now.addDays(-1));
+    const QVector<ChatSession *> sessions{a.get(), b.get()};
+
+    Sidebar sidebar;
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    auto *searchBox = sidebar.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(tree);
+    QVERIFY(searchBox);
+    sidebar.setSessions(sessions);
+    sidebar.selectSession(a->id());
+    QCOMPARE(sidebar.currentSessionId(), a->id());
+
+    QSignalSpy spy(&sidebar, &Sidebar::searchTextChanged);
+    searchBox->setText(QStringLiteral("beta"));
+    sidebar.setSearchResults({b->id()});
+    // The selected chat has no match and is hidden.
+    QVERIFY(!chatItem(tree, a->id()));
+    QVERIFY(chatItem(tree, b->id()));
+    QCOMPARE(countChatItems(tree), 1);
+
+    // Reset the search: the full tree returns and the selection is back.
+    searchBox->setText(QStringLiteral(""));
+    QCOMPARE(spy.count(), 2);
+    QCOMPARE(sidebar.searchQuery(), QString());
+    QCOMPARE(countChatItems(tree), 2);
+    QCOMPARE(tree->topLevelItemCount(), 4);
+    QCOMPARE(sidebar.currentSessionId(), a->id());
+}
+
+// visibleSessionIds() returns the chats currently in the tree in visual
+// top-to-bottom order; while a search is active only the matching chats.
+void TestSidebar::visibleSessionIdsFollowsTreeOrderAndFilter() {
+    const QDateTime now = QDateTime::currentDateTime();
+    auto pinned = makeSession(QStringLiteral("pinned chat"), now.addDays(-2));
+    pinned->setPinned(true);
+    auto today = makeSession(QStringLiteral("today chat"), now);
+    auto yesterday = makeSession(QStringLiteral("yesterday chat"), now.addDays(-1));
+    const QVector<ChatSession *> sessions{pinned.get(), today.get(), yesterday.get()};
+
+    Sidebar sidebar;
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    auto *searchBox = sidebar.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(tree);
+    QVERIFY(searchBox);
+    sidebar.setSessions(sessions);
+
+    // Visual order: "Pinned" section first, then the date groups newest first.
+    const QList<QUuid> allVisible{pinned->id(), today->id(), yesterday->id()};
+    QCOMPARE(sidebar.visibleSessionIds(), allVisible);
+
+    // While searching, only the matching chat is visible (and returned).
+    searchBox->setText(QStringLiteral("today"));
+    sidebar.setSearchResults({today->id()});
+    const QList<QUuid> onlyToday{today->id()};
+    QCOMPARE(sidebar.visibleSessionIds(), onlyToday);
+
+    // Clearing the search restores the full visible list.
+    searchBox->setText(QStringLiteral(""));
+    QCOMPARE(sidebar.visibleSessionIds(), allVisible);
 }
 
 // Sidebar is a QWidget, so the test needs a QApplication; force the

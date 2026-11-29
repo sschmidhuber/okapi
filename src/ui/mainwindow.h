@@ -172,7 +172,16 @@ private slots:
     // "toggleSidebar" shortcut); the visibility is persisted via
     // setSidebarVisible() so it survives restarts.
     void toggleSidebar();
+    // The "focusSearch" shortcut: shows the sidebar when hidden and focuses
+    // its search field (Ctrl+F by default).
+    void focusSidebarSearch();
     void onSessionSelected(const QUuid &id);
+    // The sidebar's search field changed: runs the full-text search (chat
+    // titles and message contents) in the database, pushes the matching
+    // ids to the sidebar (which filters/highlights the tree) and forwards
+    // the query to the chat view (which highlights matches in the shown
+    // chat's content).
+    void onSidebarSearchChanged(const QString &query);
     // Editing a user message: loads it into the composer; Send truncates the
     // history from that message on and resends, Cancel aborts.
     void startEditMessage(const QString &idString);
@@ -505,6 +514,10 @@ private:
     QTimer *m_transientStatusTimer = nullptr;
     // Debounces persisting the current chat's composer draft to the database.
     QTimer *m_draftSaveTimer = nullptr;
+    // The sidebar's current chat-search query (empty when no search is
+    // active); re-applied on every sidebar refresh so newly arrived
+    // messages are searched too.
+    QString m_searchQuery;
     // Guards loadDraftIntoComposer() against the textChanged signal it causes.
     bool m_loadingDraft = false;
 };

@@ -24,7 +24,7 @@ private slots:
 
 void TestShortcutRegistry::catalogContainsAllActions() {
     const auto actions = ShortcutRegistry::actions();
-    QCOMPARE(static_cast<int>(actions.size()), 6);
+    QCOMPARE(static_cast<int>(actions.size()), 7);
     QStringList ids;
     for (const auto &action : actions) {
         ids.append(action.id);
@@ -33,6 +33,7 @@ void TestShortcutRegistry::catalogContainsAllActions() {
     }
     QVERIFY(ids.contains(QStringLiteral("newChat")));
     QVERIFY(ids.contains(QStringLiteral("toggleSidebar")));
+    QVERIFY(ids.contains(QStringLiteral("focusSearch")));
     QVERIFY(ids.contains(QStringLiteral("nextChat")));
     QVERIFY(ids.contains(QStringLiteral("previousChat")));
     QVERIFY(ids.contains(QStringLiteral("dictate")));
@@ -55,6 +56,8 @@ void TestShortcutRegistry::defaultsAreReturnedWithoutOverrides() {
     ShortcutRegistry registry;
     QCOMPARE(registry.sequence(QStringLiteral("newChat")), QKeySequence(QStringLiteral("Ctrl+N")));
     QCOMPARE(registry.sequence(QStringLiteral("toggleSidebar")), QKeySequence(Qt::Key_F9));
+    QCOMPARE(registry.sequence(QStringLiteral("focusSearch")),
+             QKeySequence(QStringLiteral("Ctrl+F")));
     QCOMPARE(registry.sequence(QStringLiteral("nextChat")),
              QKeySequence(QStringLiteral("Ctrl+Tab")));
     QCOMPARE(registry.sequence(QStringLiteral("previousChat")),

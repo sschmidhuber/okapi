@@ -166,6 +166,7 @@ WebChatView::WebChatView(QWidget *parent) : QWebEngineView(parent) {
                    .arg(m_showThroughput ? QStringLiteral("true") : QStringLiteral("false")));
         callJs(QStringLiteral("setTheme(%1)")
                    .arg(m_darkMode ? QStringLiteral("true") : QStringLiteral("false")));
+        callJs(QStringLiteral("setSearchQuery(%1)").arg(jsString(m_searchQuery)));
         if (m_session) {
             for (const auto &message : m_session->messages())
                 onMessageAdded(message);
@@ -281,6 +282,13 @@ void WebChatView::setShowThroughput(bool enabled) {
     // Re-render so the new flag applies to all messages already shown.
     if (m_session)
         setSession(m_session);
+}
+
+void WebChatView::setSearchQuery(const QString &query) {
+    if (m_searchQuery == query)
+        return;
+    m_searchQuery = query;
+    callJs(QStringLiteral("setSearchQuery(%1)").arg(jsString(query)));
 }
 
 void WebChatView::onMessageUpdated(const Message &message) {
