@@ -159,6 +159,8 @@ Scripts to build installable packages live in [packaging/](packaging/README.md):
 - **Windows**: MSIX (`packaging/windows/build-msix.ps1`), MSI via WiX
   (`packaging/windows/build-msi.ps1`), EXE installer via NSIS
   (`packaging/windows/build-exe.ps1`)
+- **Windows packages from Linux**: cross-compiled EXE installer (NSIS) and
+  portable ZIP (`packaging/windows/build-windows-linux.sh`)
 
 Packages are built unsigned; see [packaging/README.md](packaging/README.md)
 for how to sign them for distribution.

@@ -10,6 +10,7 @@ Scripts and manifests to produce installable packages for okapi.
 | Windows | MSIX | `windows/build-msix.ps1` |
 | Windows | MSI (WiX via CPack) | `windows/build-msi.ps1` |
 | Windows | EXE installer (NSIS via CPack) | `windows/build-exe.ps1` |
+| Windows (cross-built on Linux) | EXE installer (NSIS) + portable ZIP | `windows/build-windows-linux.sh` |
 
 All artifacts are written to `dist/` by default (override with the second
 argument on the Linux scripts or `-OutDir` on the Windows scripts).
@@ -103,9 +104,11 @@ Debian 13/Ubuntu 24.04).
 
 ## Windows
 
-All three scripts are PowerShell and expect a Qt 6 (MSVC 2022 x64)
-installation. Pass `-QtDir` (e.g. `C:\Qt\6.8.2\msvc2022_64`) so CMake and
-`windeployqt` can be found.
+The three `build-*.ps1` scripts are PowerShell and expect a Qt 6
+(MSVC 2022 x64) installation. Pass `-QtDir` (e.g.
+`C:\Qt\6.8.2\msvc2022_64`) so CMake and `windeployqt` can be found.
+`build-windows-linux.sh` instead cross-builds the Windows packages on
+Linux (see below).
 
 ### MSIX
 
@@ -141,6 +144,32 @@ packaging\windows\build-exe.ps1 -Version 0.1.0 -QtDir C:\Qt\6.8.2\msvc2022_64
 Produces `dist\okapi-0.1.0-windows-x64.exe`, a self-contained installer
 that bundles the Qt runtime via `windeployqt`.
 
+### Cross-build on Linux (EXE + portable ZIP)
+
+```sh
+# Debian/Ubuntu:  sudo apt-get install cmake ninja-build clang lld llvm nsis zip wine64
+#                 cargo install xwin --locked   (or a release binary of xwin)
+#                 pip install aqtinstall         (only needed once)
+packaging/windows/build-windows-linux.sh 0.1.0 dist
+```
+
+Produces `dist/okapi-0.1.0-windows-x64.exe` (NSIS installer, same artifact as
+`build-exe.ps1`) and `dist/okapi-0.1.0-windows-x64.zip` (portable app).
+
+The script cross-compiles for the MSVC ABI on Linux: `clang-cl`/`lld-link`
+compile against the MSVC/Windows SDK splatted by
+[xwin](https://github.com/Jake-Shadle/xwin) and link against the official
+Qt 6 for Windows (`win64_msvc2022_64`, fetched via `aqtinstall` into
+`.qt-win/` on first run). Qt's Windows host tools (`moc.exe`,
+`windeployqt.exe`) run through wine, and CPack creates the installer with
+`makensis`, which runs natively on Linux. A MinGW cross-build is not an
+option because Qt WebEngine does not support MinGW. MSI (WiX) and MSIX
+(`makeappx.exe` from the Windows SDK) cannot be produced on Linux and still
+require the PowerShell scripts on a Windows machine.
+
+Set `QT_WIN_DIR` to reuse an existing Qt for Windows installation, and
+`XWIN_DIR`/`XWIN` to point at an existing xwin splat/binary.
+
 ## Files
 
 ```
@@ -156,4 +185,5 @@ packaging/
   windows/build-msix.ps1                 MSIX builder
   windows/build-msi.ps1                  MSI builder (WiX/CPack)
   windows/build-exe.ps1                  EXE installer builder (NSIS/CPack)
+  windows/build-windows-linux.sh        EXE installer + portable ZIP builder (Linux cross-build)
 ```

@@ -50,6 +50,11 @@ dist/
 .flatpak-builder/
 .flatpak-work.*/
 
+# Windows cross-build on Linux (packaging/windows/build-windows-linux.sh)
+.qt-win/
+.xwin/
+.xwin-cache/
+
 # CMake generated files
 CMakeFiles/
 CMakeCache.txt

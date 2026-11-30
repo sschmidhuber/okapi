@@ -61,5 +61,24 @@ if(WIN32)
     set(CPACK_NSIS_MODIFY_PATH ON)
     set(CPACK_WIX_UPGRADE_GUID "3941672F-D06E-44CB-938F-F75357BBBDDC")
     set(CPACK_WIX_PRODUCT_ICON ${CMAKE_SOURCE_DIR}/resources/icons/okapi.ico)
+    # Optional hook for packaging/windows/build-windows-linux.sh (cross-build
+    # on Linux): run windeployqt at install time so `cmake --install` and
+    # CPack bundle the Qt runtime automatically. OKAPI_WINDEPLOYQT must be a
+    # runnable windeployqt command (on Linux a wrapper that invokes
+    # windeployqt.exe through wine). The PowerShell scripts do not set it and
+    # run windeployqt themselves.
+    if(OKAPI_WINDEPLOYQT)
+        install(CODE "
+            execute_process(
+                COMMAND \"${OKAPI_WINDEPLOYQT}\"
+                    --release --no-translations
+                    --dir \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin\"
+                    \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/bin/okapi.exe\"
+                RESULT_VARIABLE okapi_windeployqt_result)
+            if(NOT okapi_windeployqt_result EQUAL 0)
+                message(FATAL_ERROR \"windeployqt failed with exit code \${okapi_windeployqt_result}\")
+            endif()
+        ")
+    endif()
     include(CPack)
 endif()
