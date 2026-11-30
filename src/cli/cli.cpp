@@ -367,14 +367,9 @@ QByteArray formatAssistantMessage(const Message &message, CliFormat format,
         return out.toUtf8();
     }
     case CliFormat::Markdown: {
-        QString out;
-        if (message.hasReasoning()) {
-            out +=
-                QStringLiteral("<details><summary>%1</summary>\n\n").arg(QObject::tr("Thinking"));
-            out += message.reasoningText();
-            out += QStringLiteral("\n\n</details>\n\n");
-        }
-        out += message.content;
+        // Reasoning is never part of the CLI output (any format); it is only
+        // persisted with the chat and shown in the GUI.
+        QString out = message.content;
         if (!out.endsWith(QLatin1Char('\n')))
             out += QLatin1Char('\n');
         return out.toUtf8();
@@ -387,7 +382,6 @@ QByteArray formatAssistantMessage(const Message &message, CliFormat format,
         object.insert(QStringLiteral("backend"), info.backendName);
         object.insert(QStringLiteral("model"), info.model);
         object.insert(QStringLiteral("content"), message.content);
-        object.insert(QStringLiteral("reasoning"), message.reasoningText());
         object.insert(QStringLiteral("tokensPerSecond"), message.tokensPerSecond);
         if (!message.error.isEmpty())
             object.insert(QStringLiteral("error"), message.error);
@@ -903,8 +897,6 @@ int CliRunner::streamTurn() {
         m_mdStream = std::make_unique<TerminalMarkdownStream>(colorOutput);
         m_mdRendered.clear();
         m_mdEmitted = 0;
-        m_reasoningStreamed = false;
-        m_reasoningAtLineStart = false;
     }
     connect(backend.get(), &IBackend::tokenReceived, this, &CliRunner::onTokenReceived);
     connect(backend.get(), &IBackend::reasoningReceived, this, &CliRunner::onReasoningReceived);
@@ -949,52 +941,18 @@ void CliRunner::onTokenReceived(const QUuid &messageId, const QString &accumulat
     const QString delta = accumulated.mid(m_streamedLength);
     m_streamedLength = accumulated.size();
     if (terminalMarkdown()) {
-        // Rendered markdown streams line by line; a streamed reasoning
-        // blockquote ends before the answer text starts.
-        if (m_reasoningStreamed) {
-            // Blank line(s) after the reasoning blockquote; two because the
-            // stream holds one line back, so one lands before the quote.
-            feedMarkdownDelta(QStringLiteral("\n\n"));
-            m_reasoningStreamed = false;
-            m_reasoningAtLineStart = true;
-        }
+        // Rendered markdown streams line by line.
         feedMarkdownDelta(delta);
         return;
     }
-    if (m_format == CliFormat::Markdown && m_reasoningOpen)
-        closeReasoningBlock();
     *m_out << delta;
     m_out->flush();
 }
 
 void CliRunner::onReasoningReceived(const QUuid &messageId, const QString &accumulated) {
+    // Thinking is persisted with the message (visible in the GUI chat view)
+    // but excluded from the CLI output in every format.
     m_session->updateReasoning(messageId, accumulated, true);
-    if (m_format == CliFormat::Json)
-        return;
-    if (accumulated.size() < m_reasoningLength)
-        m_reasoningLength = 0;
-    const QString delta = accumulated.mid(m_reasoningLength);
-    m_reasoningLength = accumulated.size();
-    if (terminalMarkdown()) {
-        // Reasoning streams as a blockquote below a bold "Thinking" heading.
-        if (!delta.isEmpty())
-            feedReasoningMarkdown(delta, accumulated);
-        return;
-    }
-    if (m_format == CliFormat::Text) {
-        // Keep stdout clean for piping: thinking goes to stderr.
-        *m_err << delta;
-        m_err->flush();
-        return;
-    }
-    if (!m_reasoningOpen && !delta.isEmpty()) {
-        *m_out << QStringLiteral("<details><summary>%1</summary>\n\n").arg(QObject::tr("Thinking"));
-        m_reasoningOpen = true;
-    }
-    if (m_reasoningOpen) {
-        *m_out << delta;
-        m_out->flush();
-    }
 }
 
 void CliRunner::onFinished(const QUuid &messageId) {
@@ -1014,7 +972,6 @@ void CliRunner::onFinished(const QUuid &messageId) {
     const QString content = messageContent(messageId);
     m_session->updateMessage(messageId, content, false);
     m_session->setReasoningStreaming(messageId, false);
-    closeReasoningBlock();
     double tokensPerSecond = -1.0;
     if (m_streamedTokens > 0 && m_firstToken.isValid()) {
         const qint64 elapsedMs = m_firstToken.msecsTo(QDateTime::currentDateTime());
@@ -1040,7 +997,6 @@ void CliRunner::onFailed(const QUuid &messageId, const QString &error, int httpS
     const QString cleanError = readableBackendError(error);
     m_session->failMessage(messageId, cleanError);
     m_db->failMessage(messageId.toString(QUuid::WithoutBraces), cleanError);
-    closeReasoningBlock();
     printTurnOutput(messageId, messageContent(messageId));
     *m_err << QStringLiteral("okapi: %1\n").arg(cleanError);
     // A wrong -m/--model name is the common cause of a 404: show what the
@@ -1123,22 +1079,6 @@ void CliRunner::feedMarkdownDelta(const QString &delta) {
     writeNewRendered();
 }
 
-void CliRunner::feedReasoningMarkdown(const QString &delta, const QString &accumulated) {
-    if (!m_reasoningStreamed) {
-        feedMarkdownDelta(QStringLiteral("**%1**\n\n").arg(QObject::tr("Thinking")));
-        m_reasoningStreamed = true;
-        m_reasoningAtLineStart = true;
-    }
-    // Prefix every reasoning line with "> " so it renders as a blockquote.
-    QString prefixed;
-    if (m_reasoningAtLineStart)
-        prefixed += QStringLiteral("> ");
-    prefixed += delta;
-    prefixed.replace(QLatin1Char('\n'), QStringLiteral("\n> "));
-    m_reasoningAtLineStart = accumulated.endsWith(QLatin1Char('\n'));
-    feedMarkdownDelta(prefixed);
-}
-
 void CliRunner::finishMarkdownStream() {
     if (!m_mdStream)
         return;
@@ -1191,13 +1131,6 @@ QString CliRunner::messageContent(const QUuid &messageId) const {
             return message.content;
     }
     return {};
-}
-
-void CliRunner::closeReasoningBlock() {
-    if (m_format == CliFormat::Markdown && m_reasoningOpen) {
-        *m_out << QStringLiteral("\n\n</details>\n\n");
-        m_reasoningOpen = false;
-    }
 }
 
 void CliRunner::quitLoop(int exitCode) {

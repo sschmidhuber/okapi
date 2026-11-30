@@ -176,11 +176,9 @@ private:
     void printDocument(const QByteArray &document);
     // Streaming markdown renderer output (terminalMarkdown() mode).
     void feedMarkdownDelta(const QString &delta);
-    void feedReasoningMarkdown(const QString &delta, const QString &accumulated);
     void finishMarkdownStream();
     void writeNewRendered();
     [[nodiscard]] QString messageContent(const QUuid &messageId) const;
-    void closeReasoningBlock();
     void quitLoop(int exitCode);
 
     CliOptions m_options;
@@ -200,8 +198,6 @@ private:
     QString m_model;
     QUuid m_streamedMessageId;
     qsizetype m_streamedLength = 0;
-    qsizetype m_reasoningLength = 0;
-    bool m_reasoningOpen = false;
     int m_streamedTokens = 0;
     QDateTime m_firstToken;
     QEventLoop *m_loop = nullptr;
@@ -213,8 +209,6 @@ private:
     std::unique_ptr<TerminalMarkdownStream> m_mdStream;
     QString m_mdRendered;
     qsizetype m_mdEmitted = 0;
-    bool m_reasoningStreamed = false;
-    bool m_reasoningAtLineStart = false;
 };
 
 // Entry point of the CLI mode; main() calls this when arguments are given.

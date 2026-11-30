@@ -198,7 +198,7 @@ private slots:
     void attachmentsMissingFile();
     void runnerSendsMessageAndPersists();
     void runnerJsonFormat();
-    void runnerStreamsReasoningToStderr();
+    void runnerReasoningExcludedFromOutput();
     void runnerContinuesLastActiveSession();
     void runnerNewFlagStartsNewSession();
     void runnerSessionCommandActivatesSession();
@@ -220,7 +220,7 @@ private slots:
     void renderTerminalMarkdownColor();
     void renderTerminalMarkdownBlocks();
     void runnerMarkdownTerminalOutput();
-    void runnerMarkdownTerminalReasoning();
+    void runnerMarkdownTerminalSkipsReasoning();
     void runnerMarkdownPipedStaysRaw();
     void runnerTextFormatStaysPlainOnTerminal();
     void runnerChatsMarkdownTerminal();
@@ -403,11 +403,8 @@ void TestCli::formatMarkdownOutput() {
     message.reasoningSegments = {QStringLiteral("think hard")};
     CliTurnInfo info;
     const QByteArray out = formatAssistantMessage(message, CliFormat::Markdown, info);
-    const QString text = QString::fromUtf8(out);
-    QVERIFY(text.contains(QStringLiteral("<details>")));
-    QVERIFY(text.contains(QStringLiteral("think hard")));
-    QVERIFY(text.contains(QStringLiteral("</details>")));
-    QVERIFY(text.endsWith(QStringLiteral("Answer\n")));
+    // Reasoning is excluded from the CLI output in every format.
+    QCOMPARE(out, QByteArray("Answer\n"));
 }
 
 void TestCli::formatJsonOutput() {
@@ -422,7 +419,7 @@ void TestCli::formatJsonOutput() {
     const QByteArray out = formatAssistantMessage(message, CliFormat::Json, info);
     const QJsonObject object = QJsonDocument::fromJson(out).object();
     QCOMPARE(object.value(QStringLiteral("content")).toString(), QStringLiteral("Answer"));
-    QCOMPARE(object.value(QStringLiteral("reasoning")).toString(), QStringLiteral("think"));
+    QVERIFY(!object.contains(QStringLiteral("reasoning")));
     QCOMPARE(object.value(QStringLiteral("sessionId")).toString(), QStringLiteral("sid"));
     QCOMPARE(object.value(QStringLiteral("backend")).toString(), QStringLiteral("backend"));
     QCOMPARE(object.value(QStringLiteral("model")).toString(), QStringLiteral("m"));
@@ -570,7 +567,7 @@ void TestCli::runnerJsonFormat() {
     QCOMPARE(object.value(QStringLiteral("role")).toString(), QStringLiteral("assistant"));
 }
 
-void TestCli::runnerStreamsReasoningToStderr() {
+void TestCli::runnerReasoningExcludedFromOutput() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
@@ -578,12 +575,19 @@ void TestCli::runnerStreamsReasoningToStderr() {
     QVERIFY(!backendId.isEmpty());
     setCliDefault(backendId, QStringLiteral("fake-model"));
 
-    // Default format text: the answer on stdout, reasoning on stderr.
+    // Default format text: only the answer on stdout, thinking nowhere in
+    // the CLI output — but still persisted with the chat (shown in the GUI).
     const RunResult result =
         runRunner(messageOptions(QStringLiteral("Hi")), dbPath, QStringLiteral("let me think"));
     QCOMPARE(result.exitCode, 0);
     QCOMPARE(result.out, QStringLiteral("Hello, world\n"));
-    QVERIFY(result.err.contains(QStringLiteral("let me think")));
+    QVERIFY(!result.err.contains(QStringLiteral("let me think")));
+    QVERIFY(!result.out.contains(QStringLiteral("let me think")));
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    const QVector<StoredMessage> messages = db.messagesForSession(db.loadSessions().first().id);
+    QCOMPARE(messages.size(), 2);
+    QVERIFY(messages.at(1).reasoningSegments.contains(QStringLiteral("let me think")));
 }
 
 void TestCli::runnerContinuesLastActiveSession() {
@@ -1063,7 +1067,7 @@ void TestCli::runnerMarkdownTerminalOutput() {
     QVERIFY(!outString.contains(QStringLiteral("# Answer")));
 }
 
-void TestCli::runnerMarkdownTerminalReasoning() {
+void TestCli::runnerMarkdownTerminalSkipsReasoning() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
@@ -1075,13 +1079,17 @@ void TestCli::runnerMarkdownTerminalReasoning() {
     options.format = QStringLiteral("markdown");
     const RunResult result = runRunner(options, dbPath, QStringLiteral("let me think"), true);
     QCOMPARE(result.exitCode, 0);
-    QVERIFY(result.out.contains(QStringLiteral("\x1b[")));
-    // Reasoning is rendered as a blockquote below a bold "Thinking" heading.
-    QVERIFY(result.out.contains(QStringLiteral("Thinking")));
-    QVERIFY(result.out.contains(QChar(0x2502)));
-    QVERIFY(result.out.contains(QStringLiteral("let me think")));
+    // Terminal markdown: only the rendered answer, no Thinking blockquote.
     QVERIFY(result.out.contains(QStringLiteral("Hello, world")));
+    QVERIFY(!result.out.contains(QStringLiteral("Thinking")));
+    QVERIFY(!result.out.contains(QStringLiteral("let me think")));
+    QVERIFY(!result.out.contains(QChar(0x2502)));
     QVERIFY(!result.out.contains(QStringLiteral("<details>")));
+    // But the reasoning is still persisted with the chat.
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    const QVector<StoredMessage> messages = db.messagesForSession(db.loadSessions().first().id);
+    QVERIFY(messages.at(1).reasoningSegments.contains(QStringLiteral("let me think")));
 }
 
 void TestCli::runnerMarkdownPipedStaysRaw() {
@@ -1092,15 +1100,15 @@ void TestCli::runnerMarkdownPipedStaysRaw() {
     QVERIFY(!backendId.isEmpty());
     setCliDefault(backendId, QStringLiteral("fake-model"));
 
-    // Without a terminal the markdown source is streamed raw (pipe-friendly).
+    // Without a terminal the markdown source is streamed raw (pipe-friendly),
+    // and reasoning is excluded there too.
     CliOptions options = messageOptions(QStringLiteral("hi"));
     options.format = QStringLiteral("markdown");
     const RunResult result = runRunner(options, dbPath, QStringLiteral("thinking hard"));
     QCOMPARE(result.exitCode, 0);
-    QVERIFY(result.out.contains(QStringLiteral("<details>")));
-    QVERIFY(result.out.contains(QStringLiteral("thinking hard")));
-    QVERIFY(result.out.contains(QStringLiteral("</details>")));
-    QVERIFY(result.out.contains(QStringLiteral("Hello, world")));
+    QCOMPARE(result.out, QStringLiteral("Hello, world\n"));
+    QVERIFY(!result.out.contains(QStringLiteral("<details>")));
+    QVERIFY(!result.out.contains(QStringLiteral("thinking hard")));
     QVERIFY(!result.out.contains(QLatin1Char('\x1b')));
 }
 

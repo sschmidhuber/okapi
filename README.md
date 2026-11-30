@@ -235,17 +235,17 @@ provides that model and uses that backend (the current chat's backend is
 preferred); if no backend has the model, it exits with an error listing each
 backend's models.
 
-With the default `text` format the answer streams to stdout (reasoning of
-thinking models goes to stderr, so stdout stays pipeable); `json` prints one
-JSON object with `sessionId`, `messageId`, `content`, `reasoning` and more.
-With `-f markdown`, output is rendered **formatted in the terminal** (ANSI
-colors: bold headings, lists, tables, code blocks, blockquotes for reasoning)
+With the default `text` format the answer streams to stdout; `json` prints one
+JSON object with `sessionId`, `messageId`, `content` and more. Reasoning
+(thinking) of models is **never printed by the CLI** in any format — it is
+still saved with the chat and visible in the GUI. With `-f markdown`, output
+is rendered **formatted in the terminal** (ANSI colors: bold headings, lists,
+tables, code blocks, blockquotes)
 when stdout is a terminal — the answer streams line by line (incomplete
 lines are held back so markup is never split mid-construct). When piped (or
 with `NO_COLOR` set for the colors), the
-raw markdown source is printed instead, with the reasoning wrapped in a
-collapsible `<details>` block; the `chats`/`models` tables are rendered as
-aligned columns on a terminal and as markdown tables when piped. The
+raw markdown source is printed instead; the `chats`/`models` tables are
+rendered as aligned columns on a terminal and as markdown tables when piped. The
 session ID of a new chat is printed to stderr, and `okapi chats` lists all chats
 with their IDs. `okapi models` queries every enabled backend's model list
 (`listModels`) and prints it in the same formats. Backend errors are printed as
