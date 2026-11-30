@@ -1,5 +1,7 @@
 #include "ui/mainwindow.h"
 
+#include "cli/cli.h"
+#include "core/apppaths.h"
 #include "core/backendconfig.h"
 #include "core/backendregistry.h"
 #include "core/mcpregistry.h"
@@ -7,6 +9,7 @@
 #include "storage/chatdatabase.h"
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QDir>
 #include <QSettings>
 #include <QStandardPaths>
@@ -23,11 +26,8 @@ void seedE2eMockBackend() {
     const QString url = QStringLiteral("http://127.0.0.1:") +
                         (port.isEmpty() ? QStringLiteral("11434") : QString::fromLatin1(port));
 
-    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    if (!QDir().mkpath(dataDir))
-        return;
     okapi::ChatDatabase database;
-    if (!database.open(dataDir + QStringLiteral("/okapi.sqlite")))
+    if (!database.open(okapi::defaultDatabasePath()))
         return;
     okapi::BackendRegistry registry;
     registry.load(database);
@@ -101,6 +101,18 @@ void applyDesktopStyle(QApplication &app) {
 } // namespace
 
 int main(int argc, char *argv[]) {
+    // With arguments the app runs as a command line interface (a user message
+    // or a command like "ls"); without arguments it opens the main window.
+    // Both modes share the same application/organization name, so the CLI
+    // reads and writes the same database and config as the GUI.
+    if (argc > 1) {
+        QCoreApplication app(argc, argv);
+        QCoreApplication::setApplicationName(QStringLiteral("okapi"));
+        QCoreApplication::setOrganizationName(QStringLiteral("sschmidhuber"));
+        QCoreApplication::setApplicationVersion(QStringLiteral(OKAPI_VERSION));
+        return okapi::runCli();
+    }
+
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("okapi"));
     QApplication::setOrganizationName(QStringLiteral("sschmidhuber"));

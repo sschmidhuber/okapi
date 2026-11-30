@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QDialog>
+#include <QHash>
 #include <QStringList>
 #include <functional>
 #include <memory>
@@ -19,6 +20,7 @@ namespace okapi {
 class BackendRegistry;
 class McpManager;
 class McpRegistry;
+class ModelDefaults;
 class PromptTemplateRegistry;
 class ShortcutRegistry;
 class SttRegistry;
@@ -34,10 +36,13 @@ class SettingsDialog : public QDialog {
     Q_OBJECT
 
 public:
+    // \p detectedModels holds the models detected per backend id (as in
+    // MainWindow) and is forwarded to the Defaults page's model pickers.
     SettingsDialog(BackendRegistry *backendRegistry, McpRegistry *mcpRegistry,
                    McpManager *mcpManager, SttRegistry *sttRegistry, TtsRegistry *ttsRegistry,
                    SystemPrompt *systemPrompt, ShortcutRegistry *shortcutRegistry,
                    UiSettings *uiSettings, PromptTemplateRegistry *promptTemplates,
+                   ModelDefaults *modelDefaults, const QHash<QString, QStringList> *detectedModels,
                    QWidget *parent = nullptr);
     ~SettingsDialog() override;
 

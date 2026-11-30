@@ -5,6 +5,7 @@
 #include "core/mcpmanager.h"
 #include "core/mcpregistry.h"
 #include "core/message.h"
+#include "core/modeldefaults.h"
 #include "core/prompttemplateregistry.h"
 #include "core/shortcutregistry.h"
 #include "core/sttregistry.h"
@@ -14,6 +15,7 @@
 #include "core/uisettings.h"
 #include "core/voiceinput.h"
 #include "storage/chatdatabase.h"
+#include "ui/modelpickerbutton.h"
 #include <QDateTime>
 #include <QPair>
 
@@ -51,45 +53,6 @@ class Sidebar;
 // instance and the streaming/tool-round bookkeeping live per session
 // instead of as singletons in the main window.
 struct StreamContext;
-
-// Compact single-widget model picker: one button showing "Backend | model"
-// with a menu that lists each backend's models as submenus.
-class ModelPickerButton : public QToolButton {
-    Q_OBJECT
-
-public:
-    explicit ModelPickerButton(QWidget *parent = nullptr);
-
-    void setBackendAndModel(const QString &backendName, const QString &backendId,
-                            const QString &model);
-    [[nodiscard]] QString currentBackendId() const { return m_backendId; }
-    [[nodiscard]] QString currentModel() const { return m_model; }
-
-    // Replaces the menu with one section per backend; each section lists the
-    // models known for that backend.
-    void setBackends(const QVector<QPair<QString, QString>> &backends,
-                     const QHash<QString, QStringList> &models);
-
-    // Adds models for one backend (e.g. detected via listModels) and rebuilds
-    // the menu, keeping the current selection.
-    void addModels(const QString &backendId, const QStringList &models);
-
-    [[nodiscard]] const QVector<QPair<QString, QString>> &backends() const { return m_backends; }
-    [[nodiscard]] const QHash<QString, QStringList> &backendModels() const { return m_models; }
-    [[nodiscard]] QString backendName() const { return m_backendName; }
-
-signals:
-    void backendSelected(const QString &backendId);
-    void modelSelected(const QString &backendId, const QString &model);
-
-private:
-    void rebuildMenu();
-    QString m_backendName;
-    QString m_backendId;
-    QString m_model;
-    QVector<QPair<QString, QString>> m_backends;
-    QHash<QString, QStringList> m_models;
-};
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -319,6 +282,7 @@ private:
     void loadBackendsFromDatabase();
     void loadSttSettingsFromDatabase();
     void loadSystemPrompt();
+    void loadModelDefaults();
     void loadLastModels();
     void loadShortcuts();
     void loadUiSettings();
@@ -456,6 +420,9 @@ private:
     QList<QShortcut *> m_windowShortcuts;
     // General UI settings (Settings > General > User Interface).
     UiSettings m_uiSettings;
+    // Default models (Settings > Models > Defaults): GUI default for new
+    // chats, CLI default, cheap default.
+    ModelDefaults m_modelDefaults;
     // Effective dark mode after applyTheme() (drives the web chat view).
     bool m_darkMode = false;
     // Prompt templates (Settings > General > Prompt Templates).

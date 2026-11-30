@@ -27,6 +27,12 @@ Any OpenAI-compatible server (LM Studio, LocalAI, text-generation-webui with
 the OpenAI extension, …) can be added as an "OpenAI" backend by setting its
 base URL — including remote machines, e.g. `http://192.168.1.10:8000/v1`.
 
+Default models are configured under **Settings → Models → Defaults**: the
+*Default* model for new chats in the GUI, the *CLI default* used by the
+[command line interface](#command-line-interface) when no `-m` is given, and
+a *Cheap default* — a model which can be used by okapi for simple tasks
+without direct user interaction (only used if set).
+
 ## Speech-to-text (dictation)
 
 ocapi can transcribe speech to text so chat messages can be dictated instead
@@ -181,6 +187,72 @@ To build without tests: `cmake -B build -DOCAPI_BUILD_TESTS=OFF`.
 
 Backend settings, API keys and chat history are stored in an SQLite database
 (`$XDG_DATA_HOME/sschmidhuber/ocapi/ocapi.sqlite`).
+
+### Command line interface
+
+With arguments, `okapi` runs as a command line interface instead of opening
+the window. It uses the same backends, system prompt and chat database as the
+GUI, so chats started on the command line show up in the sidebar and vice
+versa.
+
+```bash
+okapi [options] <user message>   # send a message, print the answer
+okapi [options] chats            # list all chats with their session IDs
+okapi session <session-id>       # activate a chat (see "okapi chats")
+```
+
+A user message always continues the **last active chat** (the one with the
+newest activity — in the GUI or on the CLI), unless `-n` starts a new one.
+`okapi session <id>` activates a chat so the next message continues it.
+
+Options:
+
+| Option | Meaning |
+| --- | --- |
+| `-m`, `--model <model>` | Model to use (default: the CLI default model, see below) |
+| `-n`, `--new` | Start a new chat instead of continuing the last active one |
+| `-f`, `--format <format>` | Output format: `text`, `markdown`, `json` (default: `text`) |
+| `-a`, `--attachment <path>` | Attach a file (image, PDF, office document, text, ...); may be given multiple times |
+
+Examples:
+
+```bash
+okapi "Explain quantum computing in one sentence"   # continues the last active chat
+okapi -n "What is 2+2?"                              # starts a new chat
+okapi -m llama3.2 -f json "What is 2+2?"
+okapi -a report.pdf -a notes.txt "Summarize these documents"
+okapi chats                       # list chats: session ID, title, model, last activity
+okapi models                      # list all models: backend ID, backend, model
+okapi session 3f2c...             # activate that chat
+okapi "And what about entanglement?"   # continues it
+```
+
+If no model is given with `-m`, the **CLI default model** from
+**Settings → Models → Defaults** is used; when none is configured, `okapi`
+exits with an error asking for `-m/--model` or a configured CLI default.
+With `-m/--model`, `okapi` asks the enabled backends (`listModels`) which one
+provides that model and uses that backend (the current chat's backend is
+preferred); if no backend has the model, it exits with an error listing each
+backend's models.
+
+With the default `text` format the answer streams to stdout; `json` prints one
+JSON object with `sessionId`, `messageId`, `content` and more. Reasoning
+(thinking) of models is **never printed by the CLI** in any format — it is
+still saved with the chat and visible in the GUI. With `-f markdown`, output
+is rendered **formatted in the terminal** (ANSI colors: bold headings, lists,
+tables, code blocks, blockquotes)
+when stdout is a terminal — the answer streams line by line (incomplete
+lines are held back so markup is never split mid-construct). When piped (or
+with `NO_COLOR` set for the colors), the
+raw markdown source is printed instead; the `chats`/`models` tables are
+rendered as aligned columns on a terminal and as markdown tables when piped. The
+session ID of a new chat is printed to stderr, and `okapi chats` lists all chats
+with their IDs. `okapi models` queries every enabled backend's model list
+(`listModels`) and prints it in the same formats. Backend errors are printed as
+readable messages (a JSON error body like `{"error":"..."}` is unwrapped); on a
+"model not found" failure (HTTP 404) `okapi` also lists the backend's available
+models on stderr and hints at `okapi models`. The exit code is 0 on
+success, 1 on backend errors and 2 on usage errors.
 
 ### Debugging streaming issues
 

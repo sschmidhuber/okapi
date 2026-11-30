@@ -71,6 +71,12 @@ QStringList ImagePreprocessor::supportedMimeTypes() {
             QStringLiteral("image/gif")};
 }
 
+QStringList ImagePreprocessor::supportedSuffixes() {
+    return {QStringLiteral("jpg"),  QStringLiteral("jpeg"), QStringLiteral("png"),
+            QStringLiteral("webp"), QStringLiteral("jxl"),  QStringLiteral("avif"),
+            QStringLiteral("tif"),  QStringLiteral("tiff"), QStringLiteral("gif")};
+}
+
 QString ImagePreprocessor::supportedNameFilter() {
     return QStringLiteral("Images (*.jpg *.jpeg *.png *.webp *.jxl *.avif *.tif *.tiff *.gif)");
 }

@@ -35,6 +35,7 @@ else()
 endif()
 
 set(OKAPI_CORE_SOURCES
+    core/apppaths.h
     core/message.h
     core/imagemessage.h
     core/imagemessage.cpp
@@ -92,6 +93,8 @@ set(OKAPI_CORE_SOURCES
     core/prompttemplateregistry.cpp
     core/mcpmanager.h
     core/mcpmanager.cpp
+    core/modeldefaults.h
+    core/modeldefaults.cpp
     storage/chatdatabase.h
     storage/chatdatabase.cpp
 
@@ -118,6 +121,11 @@ set(OKAPI_CORE_SOURCES
     backends/sttstreamclient.cpp
     backends/ttsclient.h
     backends/ttsclient.cpp
+
+    cli/cli.h
+    cli/cli.cpp
+    cli/terminalmarkdown.h
+    cli/terminalmarkdown.cpp
 )
 
 add_library(okapi-core STATIC ${OKAPI_CORE_SOURCES})
@@ -171,6 +179,11 @@ set(OKAPI_UI_SOURCES
     ui/backendpage.h
     ui/backendpage.cpp
     ui/backendpage.ui
+    ui/defaultspage.h
+    ui/defaultspage.cpp
+    ui/defaultspage.ui
+    ui/modelpickerbutton.h
+    ui/modelpickerbutton.cpp
     ui/mcppage.ui
     ui/mcppage.h
     ui/mcppage.cpp
@@ -209,6 +222,7 @@ qt_add_executable(okapi
     main.cpp
 )
 
+target_compile_definitions(okapi PRIVATE OKAPI_VERSION="${PROJECT_VERSION}")
 target_link_libraries(okapi PRIVATE okapi-ui)
 
 qt_add_resources(okapi "okapi_resources"

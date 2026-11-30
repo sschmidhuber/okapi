@@ -2,6 +2,7 @@
 
 #include "backends/backendfactory.h"
 #include "backends/ibackend.h"
+#include "core/apppaths.h"
 #include "core/attachmentopener.h"
 #include "core/audiorecorder.h"
 #include "core/chatsession.h"
@@ -98,158 +99,10 @@ QString linkifiedErrorText(const QString &error) {
 
 } // namespace
 
-ModelPickerButton::ModelPickerButton(QWidget *parent) : QToolButton(parent) {
-    setPopupMode(QToolButton::InstantPopup);
-    setToolButtonStyle(Qt::ToolButtonTextOnly);
-    // No explicit accessible name: AT-SPI then exposes the button text
-    // ("Backend | model"), which the E2E test relies on.
-    connect(this, &QToolButton::clicked, this, &ModelPickerButton::showMenu);
-}
-
-void ModelPickerButton::setBackendAndModel(const QString &backendName, const QString &backendId,
-                                           const QString &model) {
-    if (qEnvironmentVariableIsSet("OKAPI_DEBUG_MODELS"))
-        qWarning().noquote() << "[okapi models] setBackendAndModel" << backendName << backendId
-                             << "model=" << model
-                             << "listForBackend=" << m_models.value(backendId).size();
-    const bool changed = m_backendId != backendId || m_model != model;
-    m_backendName = backendName;
-    m_backendId = backendId;
-    m_model = model;
-    const QString label = model.isEmpty() ? backendName : tr("%1 | %2").arg(backendName, model);
-    setText(label.isEmpty() ? tr("Select backend and model…") : label);
-    if (model.isEmpty() || m_models.value(m_backendId).contains(model)) {
-        if (changed)
-            rebuildMenu();
-        return;
-    }
-    QStringList entry = m_models.value(m_backendId);
-    entry.append(model);
-    m_models.insert(m_backendId, entry);
-    if (changed)
-        rebuildMenu();
-}
-
-void ModelPickerButton::setBackends(const QVector<QPair<QString, QString>> &backends,
-                                    const QHash<QString, QStringList> &models) {
-    if (qEnvironmentVariableIsSet("OKAPI_DEBUG_MODELS")) {
-        QStringList perBackend;
-        for (auto it = models.begin(); it != models.end(); ++it)
-            perBackend << it.key() + QLatin1Char(':') + QString::number(it.value().size());
-        qWarning().noquote() << "[okapi models] setBackends backends=" << backends.size()
-                             << "modelLists=" << perBackend.join(QLatin1Char(' '));
-    }
-    m_backends = backends;
-    // Sort providers alphabetically by display name, and each provider's
-    // models alphabetically, so the menu does not depend on the order in
-    // which backends were configured or models detected.
-    std::ranges::sort(m_backends, [](const auto &a, const auto &b) {
-        return a.first.localeAwareCompare(b.first) < 0;
-    });
-    m_models = models;
-    for (auto &list : m_models)
-        std::ranges::sort(
-            list, [](const QString &a, const QString &b) { return a.localeAwareCompare(b) < 0; });
-    rebuildMenu();
-}
-
-void ModelPickerButton::addModels(const QString &backendId, const QStringList &models) {
-    if (qEnvironmentVariableIsSet("OKAPI_DEBUG_MODELS"))
-        qWarning().noquote() << "[okapi models] addModels called for" << backendId
-                             << "new=" << models.size()
-                             << "currentListSize=" << m_models.value(backendId).size()
-                             << "backendsInPicker=" << m_backends.size();
-    QStringList list = m_models.value(backendId);
-    for (const QString &model : models) {
-        if (!list.contains(model))
-            list.append(model);
-    }
-    std::ranges::sort(
-        list, [](const QString &a, const QString &b) { return a.localeAwareCompare(b) < 0; });
-    m_models.insert(backendId, list);
-    if (qEnvironmentVariableIsSet("OKAPI_DEBUG_MODELS"))
-        qWarning().noquote() << "[okapi models] addModels" << backendId << "->" << list.size()
-                             << list;
-    rebuildMenu();
-}
-
-void ModelPickerButton::rebuildMenu() {
-    if (qEnvironmentVariableIsSet("OKAPI_DEBUG_MODELS")) {
-        QStringList perBackend;
-        for (const auto &[name, id] : m_backends)
-            perBackend << name + QLatin1Char('(') + QString::number(m_models.value(id).size()) +
-                              QLatin1Char(')');
-        qWarning().noquote() << "[okapi models] rebuildMenu current=" << m_backendName << '|'
-                             << m_model << "entries=" << perBackend.join(QLatin1Char(' '));
-    }
-    auto *menu = new QMenu(this);
-    for (const auto &[name, id] : m_backends) {
-        auto *backendAction = menu->addAction(name);
-        backendAction->setCheckable(true);
-        backendAction->setChecked(id == m_backendId);
-        connect(backendAction, &QAction::triggered, this, [this, id, name]() {
-            const QStringList sorted = m_models.value(id);
-            setBackendAndModel(name, id, sorted.value(0));
-            emit backendSelected(id);
-        });
-        auto *section = new QMenu(name, menu);
-        backendAction->setMenu(section);
-        const QStringList list = m_models.value(id);
-        if (list.isEmpty()) {
-            auto *none = section->addAction(tr("No models detected yet"));
-            none->setEnabled(false);
-        }
-        for (const QString &model : list) {
-            auto *action = section->addAction(model);
-            action->setCheckable(true);
-            action->setChecked(id == m_backendId && model == m_model);
-            connect(action, &QAction::triggered, this, [this, id, name, model]() {
-                setBackendAndModel(name, id, model);
-                emit modelSelected(id, model);
-            });
-        }
-    }
-    setMenu(menu);
-}
-
 namespace {
 
-QString defaultDatabasePath() {
-    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    if (!QDir().mkpath(dataDir))
-        return QStringLiteral("okapi.sqlite");
-    return dataDir + QStringLiteral("/okapi.sqlite");
-}
-
-Role roleFromName(const QString &name) {
-    if (name == QLatin1String("system"))
-        return Role::System;
-    if (name == QLatin1String("assistant"))
-        return Role::Assistant;
-    if (name == QLatin1String("tool"))
-        return Role::Tool;
-    return Role::User;
-}
-
-Message storedToMessage(const StoredMessage &stored) {
-    Message message;
-    message.id = QUuid(stored.id);
-    message.role = roleFromName(stored.role);
-    message.content = stored.content;
-    message.reasoningSegments = stored.reasoningSegments;
-    message.elementOrder = stored.elementOrder;
-    message.timestamp = stored.timestamp;
-    message.streaming = false;
-    message.error = stored.error;
-    message.tokensPerSecond = stored.tokensPerSecond;
-    message.images = stored.images;
-    message.files = stored.files;
-    message.toolCalls = stored.toolCalls;
-    return message;
-}
-
 void appendStoredMessage(ChatSession *session, const StoredMessage &stored) {
-    const Message message = storedToMessage(stored);
+    const Message message = messageFromStored(stored);
     if (!message.id.isNull())
         session->appendMessage(message);
 }
@@ -281,6 +134,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_mcpManager(&m_m
     loadMcpServersFromDatabase();
     loadSttSettingsFromDatabase();
     loadSystemPrompt();
+    loadModelDefaults();
     loadLastModels();
     loadShortcuts();
     loadUiSettings();
@@ -708,11 +562,20 @@ void MainWindow::createSession(const QString &backendId, const QString &model) {
         if (!enabled.isEmpty())
             effectiveBackendId = enabled.first().id.toString();
     }
-
-    auto *session = new ChatSession(tr("New chat"), effectiveBackendId, this);
     QString effectiveModel = model;
     if (effectiveModel.isEmpty())
         effectiveModel = lastModelForBackend(effectiveBackendId);
+    if (effectiveModel.isEmpty()) {
+        // No model remembered for the backend: use the configured default
+        // model (Settings > Models > Defaults), if one is set.
+        const ModelDefault defaultModel = m_modelDefaults.defaultModel();
+        if (defaultModel.isSet() && m_registry.find(defaultModel.backendId)) {
+            effectiveBackendId = defaultModel.backendId;
+            effectiveModel = defaultModel.model;
+        }
+    }
+
+    auto *session = new ChatSession(tr("New chat"), effectiveBackendId, this);
     if (!effectiveModel.isEmpty())
         session->setModel(effectiveModel);
     // The session starts empty and every message is persisted live, so the
@@ -1249,7 +1112,7 @@ void MainWindow::reapplyShortcuts() {
 void MainWindow::openSettings(const QString &pageId) {
     SettingsDialog dialog(&m_registry, &m_mcpRegistry, &m_mcpManager, &m_sttRegistry,
                           &m_ttsRegistry, &m_systemPrompt, &m_shortcuts, &m_uiSettings,
-                          &m_promptTemplates, this);
+                          &m_promptTemplates, &m_modelDefaults, &m_detectedModels, this);
     if (!pageId.isEmpty())
         dialog.selectPage(pageId);
     dialog.exec();
@@ -1258,6 +1121,11 @@ void MainWindow::openSettings(const QString &pageId) {
 void MainWindow::loadMcpServersFromDatabase() {
     if (m_database.isOpen())
         m_mcpRegistry.load(m_database);
+}
+
+void MainWindow::loadModelDefaults() {
+    QSettings settings(defaultConfigPath(), QSettings::IniFormat);
+    m_modelDefaults.load(settings);
 }
 
 void MainWindow::loadSystemPrompt() {
@@ -1558,7 +1426,7 @@ void MainWindow::loadOlderMessages(ChatSession *session) {
     const int pageSize = qMin(kMessagesPerPage, total - loaded);
     QVector<Message> older;
     for (const auto &stored : m_database.messagesForSession(sessionId, pageSize, loaded)) {
-        Message message = storedToMessage(stored);
+        Message message = messageFromStored(stored);
         // Skip messages the session already holds (e.g. after a live stream
         // that raced a page load); prepending them would duplicate rows.
         if (!message.id.isNull() &&
