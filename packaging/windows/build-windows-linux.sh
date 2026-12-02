@@ -16,7 +16,12 @@
 # plus a portable ZIP of the deployed app.
 #
 # Requirements (Debian/Ubuntu):
-#   sudo apt-get install cmake ninja-build clang lld llvm nsis zip wine64
+#   sudo apt-get install cmake ninja-build nsis zip wine64
+#   sudo apt-get install clang-tools-19 lld llvm
+#       # LLVM tools: clang-cl, lld-link, llvm-rc. Debian ships clang-cl only
+#       # as clang-cl-<version> (in clang-tools-<version>, not in the clang
+#       # metapackage); the script auto-detects the unversioned or highest
+#       # versioned binary in PATH (override via CLANG_CL / LLD_LINK / LLVM_RC).
 #   cargo install xwin --locked
 #       (or download a release binary from
 #        https://github.com/Jake-Shadle/xwin/releases)
@@ -61,11 +66,39 @@ require() { command -v "$1" >/dev/null 2>&1 || die "required tool '$1' not found
 
 require cmake "sudo apt-get install cmake"
 require ninja "sudo apt-get install ninja-build"
-require clang-cl "sudo apt-get install clang"
-require lld-link "sudo apt-get install lld"
-require llvm-rc "sudo apt-get install llvm"
 require makensis "sudo apt-get install nsis (CPack's NSIS generator runs makensis on Linux)"
 require zip "sudo apt-get install zip"
+
+# Resolve an LLVM tool that Debian ships with a version suffix (clang-cl-19,
+# lld-link-14, llvm-rc-18, ...): prefer the unversioned name, else the highest
+# <name>-<version> found in PATH. Prints the resolved path (empty if missing).
+find_tool() {
+    local name="$1" dir f ver best="" best_ver=-1
+    if command -v "$name" >/dev/null 2>&1; then
+        command -v "$name"
+        return 0
+    fi
+    local IFS=:
+    for dir in $PATH; do
+        for f in "$dir/$name"-[0-9]*; do
+            [ -x "$f" ] || continue
+            ver="${f##*-}"
+            case "$ver" in ''|*[!0-9]*) continue ;; esac
+            if [ "$ver" -gt "$best_ver" ]; then
+                best="$f"; best_ver="$ver"
+            fi
+        done
+    done
+    [ -n "$best" ] && printf '%s\n' "$best"
+    return 0
+}
+
+CLANG_CL="${CLANG_CL:-$(find_tool clang-cl)}"
+[ -n "$CLANG_CL" ] || die "clang-cl not found: Debian ships it as clang-cl-<version> in clang-tools-<version>, e.g. sudo apt-get install clang-tools-19 (or install clang lld llvm)"
+LLD_LINK="${LLD_LINK:-$(find_tool lld-link)}"
+[ -n "$LLD_LINK" ] || die "lld-link not found: sudo apt-get install lld (Debian alternative: lld-<version>, e.g. lld-19)"
+LLVM_RC="${LLVM_RC:-$(find_tool llvm-rc)}"
+[ -n "$LLVM_RC" ] || die "llvm-rc not found: sudo apt-get install llvm (Debian alternative: llvm-<version>, e.g. llvm-19)"
 
 WINE_BIN="$(command -v wine || command -v wine64 || true)"
 [ -n "$WINE_BIN" ] || die "wine not found: sudo apt-get install wine64 (runs Qt's Windows host tools)"
@@ -147,10 +180,10 @@ LIBPATH_FLAGS="/LIBPATH:$XWIN_DIR/crt/lib/x86_64 /LIBPATH:$XWIN_DIR/sdk/lib/um/x
 cat > "$TOOLCHAIN" <<EOF
 set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR AMD64)
-set(CMAKE_C_COMPILER clang-cl)
-set(CMAKE_CXX_COMPILER clang-cl)
-set(CMAKE_LINKER lld-link)
-set(CMAKE_RC_COMPILER llvm-rc)
+set(CMAKE_C_COMPILER "$CLANG_CL")
+set(CMAKE_CXX_COMPILER "$CLANG_CL")
+set(CMAKE_LINKER "$LLD_LINK")
+set(CMAKE_RC_COMPILER "$LLVM_RC")
 # Run the compiler test binary and Qt's Windows host tools (moc.exe, ...) via wine.
 set(CMAKE_CROSSCOMPILING_EMULATOR "$WINE_RUNNER")
 set(CMAKE_C_FLAGS_INIT "--target=x86_64-pc-windows-msvc -fuse-ld=lld-link $IMSVC_FLAGS")

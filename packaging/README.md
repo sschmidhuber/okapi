@@ -147,7 +147,8 @@ that bundles the Qt runtime via `windeployqt`.
 ### Cross-build on Linux (EXE + portable ZIP)
 
 ```sh
-# Debian/Ubuntu:  sudo apt-get install cmake ninja-build clang lld llvm nsis zip wine64
+# Debian/Ubuntu:  sudo apt-get install cmake ninja-build nsis zip wine64
+#                 sudo apt-get install clang-tools-19 lld llvm
 #                 cargo install xwin --locked   (or a release binary of xwin)
 #                 pip install aqtinstall         (only needed once)
 packaging/windows/build-windows-linux.sh 0.1.0 dist
@@ -169,6 +170,11 @@ require the PowerShell scripts on a Windows machine.
 
 Set `QT_WIN_DIR` to reuse an existing Qt for Windows installation, and
 `XWIN_DIR`/`XWIN` to point at an existing xwin splat/binary.
+
+Debian ships `clang-cl` only as `clang-cl-<version>` (package
+`clang-tools-<version>`, not in the `clang` metapackage); the script
+auto-detects the unversioned or highest versioned `clang-cl` / `lld-link` /
+`llvm-rc` in `PATH` (override with `CLANG_CL` / `LLD_LINK` / `LLVM_RC`).
 
 ## Files
 
