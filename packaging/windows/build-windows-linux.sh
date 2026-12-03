@@ -153,6 +153,11 @@ if ! xwin_splat_done; then
     touch "$XWIN_DIR/.okapi-splat-done"
 fi
 
+# lld-link (and llvm-lib) also search the LIB env var (';'-separated, like
+# link.exe, on every platform) - export it as a safety net in addition to
+# the /LIBPATH flags in the toolchain file below.
+export LIB="$XWIN_DIR/crt/lib/x86_64;$XWIN_DIR/sdk/lib/um/x86_64;$XWIN_DIR/sdk/lib/ucrt/x86_64"
+
 # --- Qt for Windows (MSVC) ----------------------------------------------------
 QT_WIN_DIR="${QT_WIN_DIR:-}"
 if [ -z "$QT_WIN_DIR" ]; then
@@ -258,6 +263,10 @@ set(CMAKE_C_FLAGS_INIT "--target=x86_64-pc-windows-msvc -fuse-ld=lld-link $IMSVC
 set(CMAKE_CXX_FLAGS_INIT "--target=x86_64-pc-windows-msvc -fuse-ld=lld-link $IMSVC_FLAGS")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "$LIBPATH_FLAGS")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "$LIBPATH_FLAGS")
+# MODULE libraries (e.g. the Qt Designer plugin) link via
+# CMAKE_MODULE_LINKER_FLAGS, so they need the flags too - without them
+# lld-link cannot find kernel32.lib & co. ("could not open 'kernel32.lib'").
+set(CMAKE_MODULE_LINKER_FLAGS_INIT "$LIBPATH_FLAGS")
 set(CMAKE_FIND_ROOT_PATH "$XWIN_DIR" "$QT_WIN_DIR")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
