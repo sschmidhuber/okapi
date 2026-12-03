@@ -112,13 +112,28 @@ rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR"
 
 # --- xwin: MSVC + Windows SDK headers and libraries --------------------------
-if [ ! -d "$XWIN_DIR/crt/include" ] || [ ! -d "$XWIN_DIR/sdk/lib/um/x86_64" ]; then
+# The splat must include the debug CRT libs (msvcrtd.lib & co.): CMake's
+# compiler test links with the debug runtime (-MDd) and fails with
+# "could not open 'msvcrtd.lib'" when they are missing, so splat with
+# --include-debug-libs and remember that via a marker file.
+xwin_splat_done() {
+    [ -d "$XWIN_DIR/crt/include" ] && [ -d "$XWIN_DIR/sdk/lib/um/x86_64" ] || return 1
+    [ -f "$XWIN_DIR/.okapi-splat-done" ] && return 0
+    [ -f "$XWIN_DIR/crt/lib/x86_64/msvcrtd.lib" ]
+}
+if ! xwin_splat_done; then
     XWIN_BIN="${XWIN:-$(command -v xwin || true)}"
     [ -n "$XWIN_BIN" ] || die "xwin not found: cargo install xwin --locked, or download a release from https://github.com/Jake-Shadle/xwin/releases"
     echo ">> Splatting MSVC + Windows SDK into $XWIN_DIR (one-time download)"
+    # Only pass --include-debug-libs when the installed xwin supports the flag.
+    SPLAT_EXTRA=()
+    if "$XWIN_BIN" splat --help 2>&1 | grep -q -- '--include-debug-libs'; then
+        SPLAT_EXTRA+=(--include-debug-libs)
+    fi
     # Newer xwin releases parse XWIN_ACCEPT_LICENSE/--accept-license as a
     # strict bool (only true/false, not 1), so default to "true".
-    XWIN_ACCEPT_LICENSE="${XWIN_ACCEPT_LICENSE:-true}" "$XWIN_BIN" --cache-dir "$REPO_ROOT/.xwin-cache" splat --output "$XWIN_DIR"
+    XWIN_ACCEPT_LICENSE="${XWIN_ACCEPT_LICENSE:-true}" "$XWIN_BIN" --cache-dir "$REPO_ROOT/.xwin-cache" splat "${SPLAT_EXTRA[@]}" --output "$XWIN_DIR"
+    touch "$XWIN_DIR/.okapi-splat-done"
 fi
 
 # --- Qt for Windows (MSVC) ----------------------------------------------------
