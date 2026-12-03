@@ -177,6 +177,12 @@ require the PowerShell scripts on a Windows machine.
 Set `QT_WIN_DIR`/`QT_HOST_DIR` to reuse existing Qt installations, and
 `XWIN_DIR`/`XWIN` to point at an existing xwin splat/binary.
 
+The optional attachment text extraction (poppler-cpp, tesseract,
+libarchive) is disabled in the cross-build (`CMAKE_DISABLE_FIND_PACKAGE_
+PkgConfig=ON`): pkg-config would run on the Linux host and leak Linux
+include/library paths into the Windows compile. This matches the native
+Windows builds, where these features are off as well.
+
 Debian ships `clang-cl` only as `clang-cl-<version>` (package
 `clang-tools-<version>`, not in the `clang` metapackage); the script
 auto-detects the unversioned or highest versioned `clang-cl` / `lld-link` /

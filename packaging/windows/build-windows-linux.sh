@@ -266,9 +266,15 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 EOF
 
 echo ">> Configuring okapi $VERSION (clang-cl cross-build against Qt $QT_VERSION $QT_ARCH)"
+# The optional attachment-extraction deps (poppler-cpp, tesseract,
+# libarchive) are Linux-only. On the Linux host, pkg-config would find them
+# and leak host paths (-I/usr/include -> glibc headers like
+# bits/libc-header-start.h) into the Windows compile. Disable PkgConfig so
+# these features stay off, matching the native Windows PowerShell builds.
 cmake -B "$BUILD_DIR" -S "$REPO_ROOT" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DOKAPI_BUILD_TESTS=OFF \
+    -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON \
     -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
     -DCMAKE_PREFIX_PATH="$QT_WIN_DIR" \
     -DQT_HOST_PATH="$QT_HOST_DIR" \
