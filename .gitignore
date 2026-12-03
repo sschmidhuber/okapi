@@ -52,6 +52,7 @@ dist/
 
 # Windows cross-build on Linux (packaging/windows/build-windows-linux.sh)
 .qt-win/
+.qt-host/
 .xwin/
 .xwin-cache/
 

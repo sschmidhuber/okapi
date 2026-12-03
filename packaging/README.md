@@ -161,14 +161,20 @@ The script cross-compiles for the MSVC ABI on Linux: `clang-cl`/`lld-link`
 compile against the MSVC/Windows SDK splatted by
 [xwin](https://github.com/Jake-Shadle/xwin) and link against the official
 Qt 6 for Windows (`win64_msvc2022_64`, fetched via `aqtinstall` into
-`.qt-win/` on first run). Qt's Windows host tools (`moc.exe`,
-`windeployqt.exe`) run through wine, and CPack creates the installer with
+`.qt-win/` on first run). Qt's build tools (`moc`, `rcc`, `uic`,
+`qmlimportscanner`) come from a native host Qt (`linux_gcc_64`, same
+version, installed into `.qt-host/`) via `QT_HOST_PATH` — Qt invokes them
+by their raw path, which bypasses `CMAKE_CROSSCOMPILING_EMULATOR`, so the
+Windows `.exe` tools would fail with "permission denied" on Linux. wine is
+therefore only needed to run `windeployqt.exe` (through a wrapper that
+translates Unix paths to wine's `Z:` mapping) when the Qt runtime is
+deployed at install/CPack time. CPack creates the installer with
 `makensis`, which runs natively on Linux. A MinGW cross-build is not an
 option because Qt WebEngine does not support MinGW. MSI (WiX) and MSIX
 (`makeappx.exe` from the Windows SDK) cannot be produced on Linux and still
 require the PowerShell scripts on a Windows machine.
 
-Set `QT_WIN_DIR` to reuse an existing Qt for Windows installation, and
+Set `QT_WIN_DIR`/`QT_HOST_DIR` to reuse existing Qt installations, and
 `XWIN_DIR`/`XWIN` to point at an existing xwin splat/binary.
 
 Debian ships `clang-cl` only as `clang-cl-<version>` (package

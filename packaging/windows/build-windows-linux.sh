@@ -2,9 +2,11 @@
 # Build the Windows packages for okapi on Linux by cross-compiling for the
 # MSVC ABI: clang-cl + lld-link (LLVM) compile against the MSVC/Windows SDK
 # headers and libraries splatted by xwin, and link against the official
-# Qt 6 for Windows (win64_msvc2022_64, fetched with aqtinstall). Qt's
-# Windows host tools (moc.exe, windeployqt.exe, ...) are run through wine,
-# and the NSIS installer is created by CPack with makensis, which runs
+# Qt 6 for Windows (win64_msvc2022_64, fetched with aqtinstall). Qt's build
+# tools (moc, rcc, uic, qmlimportscanner) are taken from a native host Qt
+# (linux_gcc_64, same version) via QT_HOST_PATH, so the build itself needs
+# no wine; wine is only used to run windeployqt.exe when deploying the Qt
+# runtime. The NSIS installer is created by CPack with makensis, which runs
 # natively on Linux.
 #
 # A MinGW cross-build is not an option here: Qt WebEngine (required by
@@ -38,6 +40,8 @@
 # Environment overrides:
 #   QT_WIN_DIR   existing Qt 6 win64_msvc2022_64 installation; by default
 #                Qt $QT_VERSION is installed via aqtinstall into .qt-win/
+#   QT_HOST_DIR  existing Qt 6 linux_gcc_64 installation for the native host
+#                tools (QT_HOST_PATH); by default installed into .qt-host/
 #   QT_VERSION   Qt version to auto-install (default: 6.8.2, matches CI)
 #   XWIN         path to the xwin binary (default: xwin from PATH)
 #   XWIN_DIR     splat directory for the MSVC/Windows SDK (default: .xwin/,
@@ -100,8 +104,21 @@ LLD_LINK="${LLD_LINK:-$(find_tool lld-link)}"
 LLVM_RC="${LLVM_RC:-$(find_tool llvm-rc)}"
 [ -n "$LLVM_RC" ] || die "llvm-rc not found: sudo apt-get install llvm (Debian alternative: llvm-<version>, e.g. llvm-19)"
 
+# Resolve aqtinstall once (used to fetch both Qt installations below).
+ensure_aqt() {
+    [ -n "${AQT_CMD_SET:-}" ] && return 0
+    if command -v aqt >/dev/null 2>&1; then
+        AQT=(aqt)
+    elif python3 -m aqt version >/dev/null 2>&1; then
+        AQT=(python3 -m aqt)
+    else
+        die "aqtinstall not found: pip install aqtinstall (needed once to download Qt)"
+    fi
+    AQT_CMD_SET=1
+}
+
 WINE_BIN="$(command -v wine || command -v wine64 || true)"
-[ -n "$WINE_BIN" ] || die "wine not found: sudo apt-get install wine64 (runs Qt's Windows host tools)"
+[ -n "$WINE_BIN" ] || die "wine not found: sudo apt-get install wine64 (needed to run windeployqt.exe during install/CPack)"
 export WINEDEBUG=-all
 if [ ! -d "${WINEPREFIX:-$HOME/.wine}" ]; then
     "$WINE_BIN" wineboot --init >/dev/null 2>&1 || true
@@ -141,13 +158,7 @@ QT_WIN_DIR="${QT_WIN_DIR:-}"
 if [ -z "$QT_WIN_DIR" ]; then
     QT_WIN_DIR="$QT_CACHE_DIR/$QT_VERSION/$QT_ARCH_DIR"
     if [ ! -d "$QT_WIN_DIR/lib/cmake/Qt6" ]; then
-        if command -v aqt >/dev/null 2>&1; then
-            AQT=(aqt)
-        elif python3 -m aqt version >/dev/null 2>&1; then
-            AQT=(python3 -m aqt)
-        else
-            die "aqtinstall not found: pip install aqtinstall (needed once to download Qt for Windows)"
-        fi
+        ensure_aqt
         echo ">> Installing Qt $QT_VERSION ($QT_ARCH) into $QT_CACHE_DIR (one-time download)"
         # Some packages move between the base archives and -m modules across
         # Qt versions (qtdeclarative/qtsvg ship in the base archives for
@@ -176,6 +187,25 @@ if [ -z "$QT_WIN_DIR" ]; then
 fi
 [ -d "$QT_WIN_DIR/lib/cmake/Qt6" ] || die "no Qt6 found under $QT_WIN_DIR (set QT_WIN_DIR to a Qt 6 $QT_ARCH installation)"
 
+# --- Host Qt (linux_gcc_64, same version) for native build tools -------------
+# Qt's CMake macros invoke moc/rcc/uic/qmlimportscanner via their raw path,
+# which bypasses CMAKE_CROSSCOMPILING_EMULATOR, so the Windows .exe tools fail
+# with "permission denied" on Linux. QT_HOST_PATH points Qt at a native host
+# Qt whose tools run directly, so the build itself needs no wine. The base
+# archives already contain qtdeclarative (qmlimportscanner), so no extra
+# modules are needed for the host Qt.
+QT_HOST_CACHE_DIR="$REPO_ROOT/.qt-host"
+QT_HOST_DIR="${QT_HOST_DIR:-}"
+if [ -z "$QT_HOST_DIR" ]; then
+    QT_HOST_DIR="$QT_HOST_CACHE_DIR/$QT_VERSION/gcc_64"
+    if [ ! -d "$QT_HOST_DIR/lib/cmake/Qt6" ]; then
+        ensure_aqt
+        echo ">> Installing host Qt $QT_VERSION (linux_gcc_64) into $QT_HOST_CACHE_DIR (one-time download)"
+        "${AQT[@]}" install-qt linux desktop "$QT_VERSION" linux_gcc_64 --outputdir "$QT_HOST_CACHE_DIR"
+    fi
+fi
+[ -d "$QT_HOST_DIR/lib/cmake/Qt6" ] || die "no Qt6 found under $QT_HOST_DIR (set QT_HOST_DIR to a Qt 6 linux_gcc_64 installation)"
+
 WINDEPLOYQT_EXE=""
 for f in "$QT_WIN_DIR"/bin/windeployqt*.exe; do
     if [ -e "$f" ]; then WINDEPLOYQT_EXE="$f"; break; fi
@@ -187,7 +217,7 @@ WINE_RUNNER="$BUILD_DIR/wine-run.sh"
 cat > "$WINE_RUNNER" <<EOF
 #!/usr/bin/env bash
 # Run a Windows executable under wine; Unix path arguments are translated to
-# wine's Z: drive mapping so Qt tools (moc.exe, windeployqt.exe) accept them.
+# wine's Z: drive mapping so windeployqt.exe accepts them.
 set -euo pipefail
 exe="\$1"; shift
 args=()
@@ -221,8 +251,9 @@ set(CMAKE_C_COMPILER "$CLANG_CL")
 set(CMAKE_CXX_COMPILER "$CLANG_CL")
 set(CMAKE_LINKER "$LLD_LINK")
 set(CMAKE_RC_COMPILER "$LLVM_RC")
-# Run the compiler test binary and Qt's Windows host tools (moc.exe, ...) via wine.
-set(CMAKE_CROSSCOMPILING_EMULATOR "$WINE_RUNNER")
+# No cross-emulator needed: the Qt build tools come from the native host Qt
+# via QT_HOST_PATH (passed on the cmake command line), and no target binary
+# is executed during configure/build.
 set(CMAKE_C_FLAGS_INIT "--target=x86_64-pc-windows-msvc -fuse-ld=lld-link $IMSVC_FLAGS")
 set(CMAKE_CXX_FLAGS_INIT "--target=x86_64-pc-windows-msvc -fuse-ld=lld-link $IMSVC_FLAGS")
 set(CMAKE_EXE_LINKER_FLAGS_INIT "$LIBPATH_FLAGS")
@@ -240,6 +271,8 @@ cmake -B "$BUILD_DIR" -S "$REPO_ROOT" -G Ninja \
     -DOKAPI_BUILD_TESTS=OFF \
     -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
     -DCMAKE_PREFIX_PATH="$QT_WIN_DIR" \
+    -DQT_HOST_PATH="$QT_HOST_DIR" \
+    -DQT_HOST_PATH_CMAKE_DIR="$QT_HOST_DIR/lib/cmake" \
     -DOKAPI_WINDEPLOYQT="$WINDEPLOYQT" \
     -DCPACK_GENERATOR=NSIS64 \
     -DCPACK_PACKAGE_VERSION="$VERSION" \
