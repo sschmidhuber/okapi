@@ -116,7 +116,9 @@ if [ ! -d "$XWIN_DIR/crt/include" ] || [ ! -d "$XWIN_DIR/sdk/lib/um/x86_64" ]; t
     XWIN_BIN="${XWIN:-$(command -v xwin || true)}"
     [ -n "$XWIN_BIN" ] || die "xwin not found: cargo install xwin --locked, or download a release from https://github.com/Jake-Shadle/xwin/releases"
     echo ">> Splatting MSVC + Windows SDK into $XWIN_DIR (one-time download)"
-    XWIN_ACCEPT_LICENSE=1 "$XWIN_BIN" --cache-dir "$REPO_ROOT/.xwin-cache" splat --output "$XWIN_DIR"
+    # Newer xwin releases parse XWIN_ACCEPT_LICENSE/--accept-license as a
+    # strict bool (only true/false, not 1), so default to "true".
+    XWIN_ACCEPT_LICENSE="${XWIN_ACCEPT_LICENSE:-true}" "$XWIN_BIN" --cache-dir "$REPO_ROOT/.xwin-cache" splat --output "$XWIN_DIR"
 fi
 
 # --- Qt for Windows (MSVC) ----------------------------------------------------
