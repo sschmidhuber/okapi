@@ -80,5 +80,13 @@ if(WIN32)
             endif()
         ")
     endif()
+    # Optional: bundle third-party runtime DLLs from a dependency prefix.
+    # packaging/windows/build-windows-linux.sh passes OKAPI_WIN_DEPS_BIN=
+    # <OKAPI_WIN_DEPS_DIR>/bin when cross-built Windows deps (poppler,
+    # tesseract, libarchive, ...) are provided.
+    if(OKAPI_WIN_DEPS_BIN)
+        install(DIRECTORY "${OKAPI_WIN_DEPS_BIN}/" DESTINATION ${CMAKE_INSTALL_BINDIR}
+                FILES_MATCHING PATTERN "*.dll")
+    endif()
     include(CPack)
 endif()

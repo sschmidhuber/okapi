@@ -178,10 +178,31 @@ Set `QT_WIN_DIR`/`QT_HOST_DIR` to reuse existing Qt installations, and
 `XWIN_DIR`/`XWIN` to point at an existing xwin splat/binary.
 
 The optional attachment text extraction (poppler-cpp, tesseract,
-libarchive) is disabled in the cross-build (`CMAKE_DISABLE_FIND_PACKAGE_
-PkgConfig=ON`): pkg-config would run on the Linux host and leak Linux
-include/library paths into the Windows compile. This matches the native
-Windows builds, where these features are off as well.
+libarchive) and KF6SyntaxHighlighting are disabled by default in the
+cross-build (`CMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON`): pkg-config would
+run on the Linux host and leak Linux include/library paths into the
+Windows compile. This matches the native Windows builds, where these
+features are off as well.
+
+To enable them, provide a prefix with **MSVC-built** dependencies and point
+the script at it:
+
+```sh
+# e.g. on a Windows machine:  vcpkg install poppler tesseract libarchive --triplet x64-windows
+# then copy vcpkg_installed/x64-windows to the Linux machine, or cross-build
+# the deps yourself with the same clang-cl + xwin toolchain:
+OKAPI_WIN_DEPS_DIR=/path/to/x64-windows-prefix packaging/windows/build-windows-linux.sh 0.1.0 dist
+```
+
+The prefix must contain the headers/libs in `include/` + `lib/` (with
+`lib/pkgconfig/*.pc` for the pkg-config deps, relocatable `prefix=` as vcpkg
+generates) and the runtime DLLs in `bin/`. The script scopes pkg-config to
+`<prefix>/lib/pkgconfig` + `<prefix>/share/pkgconfig` only (no host `.pc`
+files leak in), adds the prefix to `CMAKE_PREFIX_PATH`/the toolchain search
+roots, and bundles `<prefix>/bin/*.dll` into the package via the
+`OKAPI_WIN_DEPS_BIN` install rule in `CMakeLists.txt`. Note the deps must be
+MSVC ABI (matching the Qt `win64_msvc2022_64` build); MinGW builds (MXE)
+cannot be linked against it.
 
 Debian ships `clang-cl` only as `clang-cl-<version>` (package
 `clang-tools-<version>`, not in the `clang` metapackage); the script

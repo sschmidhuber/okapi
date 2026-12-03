@@ -46,6 +46,14 @@
 #   XWIN         path to the xwin binary (default: xwin from PATH)
 #   XWIN_DIR     splat directory for the MSVC/Windows SDK (default: .xwin/,
 #                created with `xwin splat` on first run)
+#   OKAPI_WIN_DEPS_DIR
+#                prefix with MSVC-built optional dependencies (poppler-cpp,
+#                tesseract, libarchive, KF6SyntaxHighlighting; e.g. a vcpkg
+#                x64-windows installed tree copied to this machine, or self
+#                cross-built with clang-cl+xwin). pkg-config is scoped to
+#                this prefix only, and DLLs from <prefix>/bin are bundled
+#                into the package. Unset = features off, like the native
+#                Windows builds.
 #
 # Produces:
 #   <output-directory>/okapi-<version>-windows-x64.exe   NSIS installer
@@ -64,6 +72,7 @@ QT_ARCH_DIR="msvc2022_64"
 BUILD_DIR="$REPO_ROOT/build-windows"
 QT_CACHE_DIR="$REPO_ROOT/.qt-win"
 XWIN_DIR="${XWIN_DIR:-$REPO_ROOT/.xwin}"
+DEPS_DIR="${OKAPI_WIN_DEPS_DIR:-}"
 
 die() { echo "!! $*" >&2; exit 1; }
 require() { command -v "$1" >/dev/null 2>&1 || die "required tool '$1' not found: $2"; }
@@ -249,6 +258,13 @@ chmod +x "$WINDEPLOYQT"
 TOOLCHAIN="$BUILD_DIR/msvc-toolchain.cmake"
 IMSVC_FLAGS="/imsvc$XWIN_DIR/crt/include /imsvc$XWIN_DIR/sdk/include/ucrt /imsvc$XWIN_DIR/sdk/include/um /imsvc$XWIN_DIR/sdk/include/shared"
 LIBPATH_FLAGS="/LIBPATH:$XWIN_DIR/crt/lib/x86_64 /LIBPATH:$XWIN_DIR/sdk/lib/um/x86_64 /LIBPATH:$XWIN_DIR/sdk/lib/ucrt/x86_64"
+# Optional dependency prefix (OKAPI_WIN_DEPS_DIR) joins the search roots so
+# find_package()/pkg-config see the cross-built deps.
+ROOT_PATHS="\"$XWIN_DIR\" \"$QT_WIN_DIR\""
+if [ -n "$DEPS_DIR" ]; then
+    [ -d "$DEPS_DIR" ] || die "OKAPI_WIN_DEPS_DIR '$DEPS_DIR' does not exist"
+    ROOT_PATHS="$ROOT_PATHS \"$DEPS_DIR\""
+fi
 cat > "$TOOLCHAIN" <<EOF
 set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR AMD64)
@@ -267,7 +283,7 @@ set(CMAKE_SHARED_LINKER_FLAGS_INIT "$LIBPATH_FLAGS")
 # CMAKE_MODULE_LINKER_FLAGS, so they need the flags too - without them
 # lld-link cannot find kernel32.lib & co. ("could not open 'kernel32.lib'").
 set(CMAKE_MODULE_LINKER_FLAGS_INIT "$LIBPATH_FLAGS")
-set(CMAKE_FIND_ROOT_PATH "$XWIN_DIR" "$QT_WIN_DIR")
+set(CMAKE_FIND_ROOT_PATH $ROOT_PATHS)
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
@@ -275,17 +291,32 @@ set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
 EOF
 
 echo ">> Configuring okapi $VERSION (clang-cl cross-build against Qt $QT_VERSION $QT_ARCH)"
-# The optional attachment-extraction deps (poppler-cpp, tesseract,
-# libarchive) are Linux-only. On the Linux host, pkg-config would find them
-# and leak host paths (-I/usr/include -> glibc headers like
-# bits/libc-header-start.h) into the Windows compile. Disable PkgConfig so
-# these features stay off, matching the native Windows PowerShell builds.
+PREFIX_PATHS="$QT_WIN_DIR"
+CMAKE_EXTRA_ARGS=()
+if [ -n "$DEPS_DIR" ]; then
+    # Optional deps from a prefix: let CMake/pkg-config see them, but scope
+    # pkg-config to the prefix only so no host (Linux) .pc files leak into
+    # the cross build. DLLs from <prefix>/bin are bundled via
+    # OKAPI_WIN_DEPS_BIN (see CMakeLists.txt).
+    PREFIX_PATHS="$PREFIX_PATHS;$DEPS_DIR"
+    CMAKE_EXTRA_ARGS+=(-DOKAPI_WIN_DEPS_BIN="$DEPS_DIR/bin")
+    export PKG_CONFIG_PATH=
+    export PKG_CONFIG_LIBDIR="$DEPS_DIR/lib/pkgconfig:$DEPS_DIR/share/pkgconfig"
+    echo ">> Optional dependencies from $DEPS_DIR (pkg-config scoped to it, bin/*.dll bundled)"
+else
+    # Without a deps prefix the optional attachment-extraction deps
+    # (poppler-cpp, tesseract, libarchive) stay off: on the Linux host,
+    # pkg-config would find the Linux packages and leak host paths
+    # (-I/usr/include -> glibc headers) into the Windows compile. This
+    # matches the native Windows PowerShell builds.
+    CMAKE_EXTRA_ARGS+=(-DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON)
+fi
 cmake -B "$BUILD_DIR" -S "$REPO_ROOT" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DOKAPI_BUILD_TESTS=OFF \
-    -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON \
+    "${CMAKE_EXTRA_ARGS[@]}" \
     -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
-    -DCMAKE_PREFIX_PATH="$QT_WIN_DIR" \
+    -DCMAKE_PREFIX_PATH="$PREFIX_PATHS" \
     -DQT_HOST_PATH="$QT_HOST_DIR" \
     -DQT_HOST_PATH_CMAKE_DIR="$QT_HOST_DIR/lib/cmake" \
     -DOKAPI_WINDEPLOYQT="$WINDEPLOYQT" \
