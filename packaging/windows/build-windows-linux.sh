@@ -134,9 +134,29 @@ if [ -z "$QT_WIN_DIR" ]; then
             die "aqtinstall not found: pip install aqtinstall (needed once to download Qt for Windows)"
         fi
         echo ">> Installing Qt $QT_VERSION ($QT_ARCH) into $QT_CACHE_DIR (one-time download)"
-        "${AQT[@]}" install-qt windows desktop "$QT_VERSION" "$QT_ARCH" \
-            --outputdir "$QT_CACHE_DIR" \
-            -m qtmultimedia qtwebsockets qtwebengine qtwebchannel qtpositioning qtdeclarative qtsvg
+        # Some packages move between the base archives and -m modules across
+        # Qt versions (qtdeclarative/qtsvg ship in the base archives for
+        # win64_msvc2022_64 in Qt 6.8 and must NOT be passed via -m, aqt then
+        # fails with "packages not found"), so query the available modules
+        # and pass only the ones that actually exist.
+        WANTED_MODULES="qtmultimedia qtwebsockets qtwebengine qtwebchannel qtpositioning qtdeclarative qtsvg"
+        MODULES=()
+        if AVAILABLE="$("${AQT[@]}" list-qt windows desktop --modules "$QT_VERSION" "$QT_ARCH" 2>/dev/null)"; then
+            AVAILABLE=" $(printf '%s' "$AVAILABLE" | tr '[:space:]' ' ') "
+            for m in $WANTED_MODULES; do
+                case "$AVAILABLE" in *" $m "*) MODULES+=("$m") ;; esac
+            done
+        else
+            read -ra MODULES <<< "$WANTED_MODULES"
+        fi
+        echo ">> aqt modules: ${MODULES[*]:-<none, base archives only>}"
+        if [ "${#MODULES[@]}" -gt 0 ]; then
+            "${AQT[@]}" install-qt windows desktop "$QT_VERSION" "$QT_ARCH" \
+                --outputdir "$QT_CACHE_DIR" -m "${MODULES[@]}"
+        else
+            "${AQT[@]}" install-qt windows desktop "$QT_VERSION" "$QT_ARCH" \
+                --outputdir "$QT_CACHE_DIR"
+        fi
     fi
 fi
 [ -d "$QT_WIN_DIR/lib/cmake/Qt6" ] || die "no Qt6 found under $QT_WIN_DIR (set QT_WIN_DIR to a Qt 6 $QT_ARCH installation)"
