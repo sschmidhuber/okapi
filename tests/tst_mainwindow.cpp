@@ -13,10 +13,12 @@
 #include <QAction>
 #include <QApplication>
 #include <QDateTime>
+#include <QItemSelectionModel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QScreen>
@@ -190,6 +192,7 @@ private slots:
     void sidebarSearchFiltersChatsByTitleAndContent();
     void chatCycleRespectsSidebarSearchFilter();
     void ctrlFShowsSidebarAndFocusesSearch();
+    void dragAndDropIntoTopicKeepsChatVisible();
 
 private:
     QTemporaryDir m_home;
@@ -1746,6 +1749,67 @@ void TestMainWindow::deletedSectionNotExpandedAfterDelete() {
     deletedSection = sectionItem(tree, QStringLiteral("deleted"));
     QVERIFY(deletedSection);
     QVERIFY(!deletedSection->isExpanded());
+}
+
+// Regression test: dropping a chat onto a topic (drag & drop) must keep it
+// visible under that topic right away.
+//
+// The sidebar translates a drop into sessionsDropped() in an event filter, so
+// the tree's own drop handling never runs. QAbstractItemView::startDrag()
+// still treats the drag as an internal move and, once QDrag::exec() returns a
+// MoveAction, deletes the selected rows from the view's model
+// (clearOrRemove()). If the tree were rebuilt inside the drop handler, those
+// rows would be the freshly rebuilt ones and the dropped chat would disappear
+// until the next restart (its topic assignment is persisted, so it comes back
+// then). The test drives the event filter directly because a real drop is only
+// delivered while a QDrag is running, and emulates the row removal afterwards.
+void TestMainWindow::dragAndDropIntoTopicKeepsChatVisible() {
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.startNewChat();
+    const QUuid id = window.currentSession()->id();
+    const QString topicId = window.createTopicForTest(QStringLiteral("Research"));
+
+    auto *sidebar = window.findChild<Sidebar *>();
+    QVERIFY(sidebar);
+    auto *tree = window.findChild<QTreeWidget *>();
+    QVERIFY(tree);
+    auto *topic = topicItem(tree, topicId);
+    QVERIFY(topic);
+    topic->setExpanded(true);
+    auto *chat = findSessionItem(tree, id);
+    QVERIFY(chat);
+    QCOMPARE(sidebarSectionOf(window, id), QStringLiteral("date"));
+    // Select the chat that is being dragged (a real drag starts on the
+    // selected item), then bring the topic into view: earlier tests share the
+    // chat database, so the tree may have to scroll.
+    tree->expandItem(chat->parent());
+    tree->setCurrentItem(chat, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    QVERIFY(tree->selectedItems().contains(chat));
+    tree->scrollToItem(topic);
+    QTest::qWait(10);
+    const QPoint topicCenter = tree->visualItemRect(topic).center();
+    QCOMPARE(tree->itemAt(topicCenter), topic);
+
+    QMimeData mimeData;
+    QDropEvent drop(QPointF(topicCenter), Qt::MoveAction, &mimeData, Qt::LeftButton,
+                    Qt::NoModifier);
+    QVERIFY(sidebar->eventFilter(tree->viewport(), &drop));
+    QVERIFY(drop.isAccepted());
+
+    // What QAbstractItemView::startDrag() does once the drag has finished.
+    const QItemSelection selection = tree->selectionModel()->selection();
+    for (const auto &range : selection) {
+        tree->model()->removeRows(range.top(), range.bottom() - range.top() + 1, range.parent());
+    }
+    QTest::qWait(10);
+
+    QVERIFY(window.sessionForTest(id));
+    QCOMPARE(window.sessionForTest(id)->topicId(), topicId);
+    QVERIFY(sidebarHasSession(window, id));
+    QCOMPARE(sidebarSectionOf(window, id), QStringLiteral("topics"));
+    QCOMPARE(sidebarTopicOf(window, id), topicId);
 }
 
 #include "tst_mainwindow.moc"

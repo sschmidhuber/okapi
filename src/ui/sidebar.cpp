@@ -281,7 +281,17 @@ bool Sidebar::eventFilter(QObject *watched, QEvent *event) {
             return true;
         }
         drop->accept();
-        emit sessionsDropped(ids, section, target->data(0, kTopicIdRole).toString());
+        // The tree's own drop handling never runs, but QAbstractItemView::
+        // startDrag() still treats the drag as an internal move: once
+        // QDrag::exec() returns a MoveAction it deletes the selected rows from
+        // the view's model (clearOrRemove()). Rebuilding the tree inside this
+        // event would make those rows the freshly built ones, so the dropped
+        // chat would vanish until the next restart. Emitting after the drag
+        // has finished lets that bookkeeping hit the items it means to remove.
+        const QString topicId = target->data(0, kTopicIdRole).toString();
+        QTimer::singleShot(0, this, [this, ids, section, topicId]() {
+            emit sessionsDropped(ids, section, topicId);
+        });
         return true;
     }
     return QWidget::eventFilter(watched, event);
