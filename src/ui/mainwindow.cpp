@@ -1062,6 +1062,23 @@ void MainWindow::createWindowShortcuts() {
     searchShortcut->setContext(Qt::WindowShortcut);
     connect(searchShortcut, &QShortcut::activated, this, &MainWindow::focusSidebarSearch);
     m_windowShortcuts.append(searchShortcut);
+    // Page the conversation up/down. The shortcuts are window-wide, so they
+    // also scroll while the focus is in the composer.
+    auto *scrollUpShortcut =
+        new QShortcut(m_shortcuts.sequence(QStringLiteral("scrollChatUp")), this);
+    scrollUpShortcut->setContext(Qt::WindowShortcut);
+    connect(scrollUpShortcut, &QShortcut::activated, this, [this]() { scrollChatByPage(-1); });
+    m_windowShortcuts.append(scrollUpShortcut);
+    auto *scrollDownShortcut =
+        new QShortcut(m_shortcuts.sequence(QStringLiteral("scrollChatDown")), this);
+    scrollDownShortcut->setContext(Qt::WindowShortcut);
+    connect(scrollDownShortcut, &QShortcut::activated, this, [this]() { scrollChatByPage(1); });
+    m_windowShortcuts.append(scrollDownShortcut);
+}
+
+void MainWindow::scrollChatByPage(int direction) {
+    if (m_chatView)
+        m_chatView->scrollByPage(direction);
 }
 
 void MainWindow::simulateStreamStartForTest() {

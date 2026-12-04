@@ -226,6 +226,15 @@ void WebChatView::callJs(const QString &expr) {
         page()->runJavaScript(expr);
 }
 
+void WebChatView::scrollByPage(int direction) {
+    if (direction == 0)
+        return;
+    m_lastScrollDirection = direction;
+    // One page less a small overlap, like the page scrolling of a browser
+    // keeps a few lines of the previous page in view.
+    callJs(QStringLiteral("window.scrollBy(0, %1 * window.innerHeight * 0.9)").arg(direction));
+}
+
 void WebChatView::setSession(ChatSession *session) {
     if (m_session)
         disconnect(m_session, nullptr, this, nullptr);
