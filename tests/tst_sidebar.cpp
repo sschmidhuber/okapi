@@ -3,6 +3,7 @@
 #include "ui/sidebar.h"
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QDropEvent>
 #include <QImage>
 #include <QLineEdit>
@@ -164,7 +165,10 @@ bool contextMenuAction(QWidget *sidebar, QTreeWidget *tree, QTreeWidgetItem *ite
 }
 
 // Feeds a synthetic drop at target (with chat selected) into the sidebar's
-// viewport event filter, which translates it into sessionsDropped().
+// viewport event filter, which translates it into sessionsDropped(). The
+// signal is emitted after the drop event was handled (the view's post-drag
+// cleanup must not hit a tree that was already rebuilt), so the helper waits
+// for it.
 void dropOn(Sidebar &sidebar, QTreeWidget *tree, QTreeWidgetItem *chat, QTreeWidgetItem *target) {
     chat->setSelected(true);
     tree->setCurrentItem(chat);
@@ -172,6 +176,7 @@ void dropOn(Sidebar &sidebar, QTreeWidget *tree, QTreeWidgetItem *chat, QTreeWid
     QDropEvent event(tree->visualItemRect(target).center(), Qt::MoveAction, &mimeData,
                      Qt::LeftButton, Qt::NoModifier);
     sidebar.eventFilter(tree->viewport(), &event);
+    QCoreApplication::processEvents();
 }
 
 int countChatItems(QTreeWidget *tree) {
