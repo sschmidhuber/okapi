@@ -95,7 +95,7 @@ void setupCliParser(QCommandLineParser &parser) {
     parser.addOption({{QStringLiteral("n"), QStringLiteral("new")},
                       QObject::tr("Start a new chat instead of continuing the last active one.")});
     parser.addOption({{QStringLiteral("f"), QStringLiteral("format")},
-                      QObject::tr("Output format: text, markdown, json (default: text)."),
+                      QObject::tr("Output format: text, markdown (md), json (default: text)."),
                       QStringLiteral("format")});
     parser.addOption({{QStringLiteral("a"), QStringLiteral("attachment")},
                       QObject::tr("Attach a file (image, PDF, office document, text, ...); "
@@ -195,7 +195,7 @@ bool parseCliFormat(const QString &name, CliFormat &format) {
     const QString lower = name.trimmed().toLower();
     if (lower == QLatin1String("text"))
         format = CliFormat::Text;
-    else if (lower == QLatin1String("markdown"))
+    else if (lower == QLatin1String("markdown") || lower == QLatin1String("md"))
         format = CliFormat::Markdown;
     else if (lower == QLatin1String("json"))
         format = CliFormat::Json;
@@ -237,7 +237,7 @@ bool parseCliArguments(const QStringList &arguments, CliOptions &options, QStrin
         options.format = QStringLiteral("text");
     CliFormat format = CliFormat::Text;
     if (!parseCliFormat(options.format, format)) {
-        error = QObject::tr("invalid format \"%1\" (expected text, markdown or json)")
+        error = QObject::tr("invalid format \"%1\" (expected text, markdown, md or json)")
                     .arg(options.format);
         return false;
     }

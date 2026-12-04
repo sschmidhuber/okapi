@@ -213,7 +213,7 @@ Options:
 | --- | --- |
 | `-m`, `--model <model>` | Model to use (default: the CLI default model, see below) |
 | `-n`, `--new` | Start a new chat instead of continuing the last active one |
-| `-f`, `--format <format>` | Output format: `text`, `markdown`, `json` (default: `text`) |
+| `-f`, `--format <format>` | Output format: `text`, `markdown`/`md`, `json` (default: `text`) |
 | `-a`, `--attachment <path>` | Attach a file (image, PDF, office document, text, ...); may be given multiple times |
 
 Examples:
@@ -240,10 +240,11 @@ backend's models.
 With the default `text` format the answer streams to stdout; `json` prints one
 JSON object with `sessionId`, `messageId`, `content` and more. Reasoning
 (thinking) of models is **never printed by the CLI** in any format — it is
-still saved with the chat and visible in the GUI. With `-f markdown`, output
+still saved with the chat and visible in the GUI. With `-f markdown` (or the
+short form `-f md`) the output
 is rendered **formatted in the terminal** (ANSI colors: bold headings, lists,
 tables, code blocks, blockquotes)
-when stdout is a terminal — the answer streams line by line (incomplete
+when stdout is a terminal — the answer streams line by line (incomplete)
 lines are held back so markup is never split mid-construct). When piped (or
 with `NO_COLOR` set for the colors), the
 raw markdown source is printed instead; the `chats`/`models` tables are

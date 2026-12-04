@@ -178,6 +178,7 @@ private slots:
     void parseAllOptions();
     void parseLongOptions();
     void parseSessionOptionRemoved();
+    void parseFormatAliases();
     void parseInvalidFormat();
     void parseUnknownOption();
     void parseChatsCommand();
@@ -220,6 +221,7 @@ private slots:
     void renderTerminalMarkdownColor();
     void renderTerminalMarkdownBlocks();
     void runnerMarkdownTerminalOutput();
+    void runnerMarkdownAlias();
     void runnerMarkdownTerminalSkipsReasoning();
     void runnerMarkdownPipedStaysRaw();
     void runnerTextFormatStaysPlainOnTerminal();
@@ -298,6 +300,24 @@ void TestCli::parseSessionOptionRemoved() {
     QVERIFY(
         !parseCliArguments({QStringLiteral("--session"), QStringLiteral("abc")}, options, error));
     QVERIFY(!error.isEmpty());
+}
+
+// "md" is accepted as a short form of the markdown format, in any case.
+void TestCli::parseFormatAliases() {
+    CliFormat format = CliFormat::Text;
+    QVERIFY(parseCliFormat(QStringLiteral("md"), format));
+    QVERIFY(format == CliFormat::Markdown);
+    QVERIFY(parseCliFormat(QStringLiteral("MD"), format));
+    QVERIFY(format == CliFormat::Markdown);
+    QVERIFY(parseCliFormat(QStringLiteral("Markdown"), format));
+    QVERIFY(format == CliFormat::Markdown);
+
+    CliOptions options;
+    QString error;
+    QVERIFY(parseCliArguments({QStringLiteral("-f"), QStringLiteral("md"), QStringLiteral("hi")},
+                              options, error));
+    QVERIFY(error.isEmpty());
+    QCOMPARE(options.positional, QStringList{QStringLiteral("hi")});
 }
 
 void TestCli::parseInvalidFormat() {
@@ -1065,6 +1085,36 @@ void TestCli::runnerMarkdownTerminalOutput() {
     QVERIFY(outString.contains(QStringLiteral("bold")));
     QVERIFY(!outString.contains(QStringLiteral("**")));
     QVERIFY(!outString.contains(QStringLiteral("# Answer")));
+}
+
+// The short form "MD" selects the markdown format for the output as well.
+void TestCli::runnerMarkdownAlias() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+    setCliDefault(backendId, QStringLiteral("fake-model"));
+
+    QString outString;
+    QString errString;
+    QTextStream out(&outString);
+    QTextStream err(&errString);
+    FakeState state;
+    state.reply = QStringLiteral("# Answer\n\nSome **bold** reply\n");
+    CliOptions options = messageOptions(QStringLiteral("hi"));
+    options.format = QStringLiteral("MD");
+    CliRunner runner(options, dbPath, &out, &err);
+    runner.terminalOutput = true;
+    runner.colorOutput = true;
+    runner.backendFactory = [&state](const BackendConfig &config) {
+        return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+    };
+    QCOMPARE(runner.run(), 0);
+    // Rendered like `markdown`: ANSI codes instead of the raw source.
+    QVERIFY(outString.contains(QStringLiteral("\x1b[")));
+    QVERIFY(outString.contains(QStringLiteral("Answer")));
+    QVERIFY(!outString.contains(QStringLiteral("**")));
 }
 
 void TestCli::runnerMarkdownTerminalSkipsReasoning() {
