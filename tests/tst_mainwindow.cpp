@@ -1,6 +1,8 @@
+#include "core/apppaths.h"
 #include "core/backendconfig.h"
 #include "core/backendregistry.h"
 #include "core/chatsession.h"
+#include "core/modeldefaults.h"
 #include "storage/chatdatabase.h"
 #include "ui/composer.h"
 #include "ui/mainwindow.h"
@@ -18,6 +20,7 @@
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QScreen>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -143,6 +146,7 @@ class TestMainWindow : public QObject {
 private slots:
     void initTestCase();
     void newChatKeepsCurrentBackendAndModel();
+    void newChatUsesConfiguredDefaultModel();
     void switchingToNewBackendDoesNotLeakOldModel();
     void reconfiguredBackendDropsStaleDetectedModels();
     void streamErrorSurvivesLateFinished();
@@ -230,6 +234,60 @@ void TestMainWindow::newChatKeepsCurrentBackendAndModel() {
     QCOMPARE(next->backendId(), ollama.id.toString());
     QCOMPARE(next->model(), QStringLiteral("llama3.2"));
     Q_UNUSED(mistral);
+}
+
+// A default model configured in Settings > Models > Defaults is used for
+// every chat started in the GUI: the chat the window opens on startup and
+// the ones started with the "New chat" action.
+void TestMainWindow::newChatUsesConfiguredDefaultModel() {
+    QString defaultBackendId;
+    QString otherBackendId;
+    {
+        MainWindow window;
+        window.show();
+        auto &registry = window.registryForTest();
+        defaultBackendId =
+            registry.add(QStringLiteral("Default backend"), BackendKind::Ollama).id.toString();
+        otherBackendId =
+            registry.add(QStringLiteral("Other backend"), BackendKind::Ollama).id.toString();
+        registry.save();
+    }
+
+    // Persist the default the way the Defaults settings page does, before a
+    // window reads okapi.conf.
+    ModelDefaults defaults;
+    QSettings settings(defaultConfigPath(), QSettings::IniFormat);
+    defaults.load(settings);
+    defaults.setDefaultModel(
+        {.backendId = defaultBackendId, .model = QStringLiteral("default-model")});
+    defaults.save(settings);
+    settings.sync();
+
+    {
+        MainWindow window;
+        window.show();
+
+        ChatSession *initial = window.currentSession();
+        QVERIFY(initial);
+        QCOMPARE(initial->backendId(), defaultBackendId);
+        QCOMPARE(initial->model(), QStringLiteral("default-model"));
+
+        // A chat switched to another backend and model must not leak that
+        // selection into the next new chat.
+        initial->setBackendId(otherBackendId);
+        initial->setModel(QStringLiteral("other-model"));
+        window.startNewChat();
+        ChatSession *next = window.currentSession();
+        QVERIFY(next);
+        QVERIFY(next != initial);
+        QCOMPARE(next->backendId(), defaultBackendId);
+        QCOMPARE(next->model(), QStringLiteral("default-model"));
+    }
+
+    // Leave no default behind: later tests share this okapi.conf.
+    defaults.setDefaultModel({});
+    defaults.save(settings);
+    settings.sync();
 }
 
 // Regression test: switching to a newly configured backend must not show the
