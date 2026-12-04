@@ -544,7 +544,8 @@ MainWindow::~MainWindow() {
 void MainWindow::onNewChat() {
     // Continue with the backend and model of the current chat, so a new
     // chat does not silently fall back to the first backend / another
-    // provider's persisted model.
+    // provider's persisted model. A configured default model
+    // (Settings > Models > Defaults) takes precedence in createSession().
     const QString backendId = m_currentSession ? m_currentSession->backendId() : QString();
     const QString model = m_currentSession ? m_currentSession->model() : QString();
     createSession(backendId, model);
@@ -556,24 +557,21 @@ void MainWindow::onNewChat() {
 }
 
 void MainWindow::createSession(const QString &backendId, const QString &model) {
-    QString effectiveBackendId = backendId;
+    // A configured default model (Settings > Models > Defaults) wins for
+    // every chat started in the GUI, so a new chat starts on the model the
+    // user configured instead of inheriting the previous chat's one.
+    const ModelDefault defaultModel = m_modelDefaults.defaultModel();
+    const bool useDefaultModel = defaultModel.isSet() && m_registry.find(defaultModel.backendId);
+
+    QString effectiveBackendId = useDefaultModel ? defaultModel.backendId : backendId;
     if (effectiveBackendId.isEmpty()) {
         const auto enabled = m_registry.enabled();
         if (!enabled.isEmpty())
             effectiveBackendId = enabled.first().id.toString();
     }
-    QString effectiveModel = model;
+    QString effectiveModel = useDefaultModel ? defaultModel.model : model;
     if (effectiveModel.isEmpty())
         effectiveModel = lastModelForBackend(effectiveBackendId);
-    if (effectiveModel.isEmpty()) {
-        // No model remembered for the backend: use the configured default
-        // model (Settings > Models > Defaults), if one is set.
-        const ModelDefault defaultModel = m_modelDefaults.defaultModel();
-        if (defaultModel.isSet() && m_registry.find(defaultModel.backendId)) {
-            effectiveBackendId = defaultModel.backendId;
-            effectiveModel = defaultModel.model;
-        }
-    }
 
     auto *session = new ChatSession(tr("New chat"), effectiveBackendId, this);
     if (!effectiveModel.isEmpty())

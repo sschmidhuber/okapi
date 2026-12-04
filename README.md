@@ -28,7 +28,9 @@ the OpenAI extension, …) can be added as an "OpenAI" backend by setting its
 base URL — including remote machines, e.g. `http://192.168.1.10:8000/v1`.
 
 Default models are configured under **Settings → Models → Defaults**: the
-*Default* model for new chats in the GUI, the *CLI default* used by the
+*Default* model for new chats in the GUI (it takes precedence over the model
+of the chat the new one is started from — clear it to continue with the
+current chat's model instead), the *CLI default* used by the
 [command line interface](#command-line-interface) when no `-m` is given, and
 a *Cheap default* — a model which can be used by okapi for simple tasks
 without direct user interaction (only used if set).
