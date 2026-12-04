@@ -228,6 +228,9 @@ private:
     // Re-creates the window shortcuts and the composer's dictate shortcut
     // from the current registry state and refreshes the tooltips.
     void reapplyShortcuts();
+    // Pages the conversation one screen up (-1) or down (1); the scroll
+    // shortcuts call this so they also work while the composer has the focus.
+    void scrollChatByPage(int direction);
     // Chat-view signals: older-messages paging, link open/hover, file open.
     void setupChatViewConnections();
     // Wires the composer splitter (drag to resize, persist) and the

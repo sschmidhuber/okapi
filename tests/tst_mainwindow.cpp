@@ -9,6 +9,7 @@
 #include "ui/settingsdialog.h"
 #include "ui/sidebar.h"
 #include "ui/theme.h"
+#include "ui/webchatview.h"
 
 #include <QAction>
 #include <QApplication>
@@ -156,6 +157,7 @@ private slots:
     void toolCallFailureAppendsToolMessageWithoutCrashing();
     void keyboardShortcuts();
     void reboundShortcutFiresImmediately();
+    void scrollShortcutsPageTheChatView();
     void newChatFocusesInput();
     void f9TogglesSidebar();
     void sidebarToggleButtonPersistsVisibilityAcrossRestart();
@@ -507,6 +509,35 @@ void TestMainWindow::keyboardShortcuts() {
     QTest::keyClick(focusWidget, Qt::Key_N, Qt::ControlModifier);
     QVERIFY(window.currentSession());
     QVERIFY(window.currentSession() != before);
+}
+
+// PageUp/PageDown page the conversation, wherever the focus is (the shortcuts
+// are window-wide, so they also scroll while the composer has the text
+// cursor). Rebinding them in the registry takes effect immediately.
+void TestMainWindow::scrollShortcutsPageTheChatView() {
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *chatView = window.findChild<WebChatView *>();
+    QVERIFY(chatView);
+    QWidget *focusWidget = window.focusWidget();
+    QVERIFY(focusWidget);
+    QCOMPARE(chatView->lastScrollDirectionForTest(), 0);
+
+    QTest::keyClick(focusWidget, Qt::Key_PageUp);
+    QCOMPARE(chatView->lastScrollDirectionForTest(), -1);
+
+    QTest::keyClick(focusWidget, Qt::Key_PageDown);
+    QCOMPARE(chatView->lastScrollDirectionForTest(), 1);
+
+    // Rebinding "Scroll chat up" makes PageUp a no-op and the new sequence
+    // scrolls up.
+    window.shortcutsForTest().setSequence(QStringLiteral("scrollChatUp"),
+                                          QKeySequence(QStringLiteral("Ctrl+K")));
+    QTest::keyClick(focusWidget, Qt::Key_PageUp);
+    QCOMPARE(chatView->lastScrollDirectionForTest(), 1);
+    QTest::keyClick(focusWidget, Qt::Key_K, Qt::ControlModifier);
+    QCOMPARE(chatView->lastScrollDirectionForTest(), -1);
 }
 
 // Rebinding a shortcut in the registry must re-create the window's

@@ -64,6 +64,12 @@ public:
     // Dark mode of the web content (chat.html setTheme()); re-applied when
     // the page finishes loading.
     void setDarkMode(bool dark);
+    // Scrolls the conversation one page up (direction -1) or down (1). The
+    // scroll shortcuts use this, so they work wherever the focus is.
+    void scrollByPage(int direction);
+    // Direction of the last scrollByPage() call (0 = none). The scrolling
+    // itself is JavaScript in the page, which tests do not load.
+    [[nodiscard]] int lastScrollDirectionForTest() const { return m_lastScrollDirection; }
 
 signals:
     void olderMessagesRequested();
@@ -95,6 +101,7 @@ private:
     bool m_ready = false;
     bool m_showThroughput = false;
     bool m_darkMode = false;
+    int m_lastScrollDirection = 0;
     QString m_searchQuery;
 };
 

@@ -24,7 +24,7 @@ private slots:
 
 void TestShortcutRegistry::catalogContainsAllActions() {
     const auto actions = ShortcutRegistry::actions();
-    QCOMPARE(static_cast<int>(actions.size()), 7);
+    QCOMPARE(static_cast<int>(actions.size()), 9);
     QStringList ids;
     for (const auto &action : actions) {
         ids.append(action.id);
@@ -36,6 +36,8 @@ void TestShortcutRegistry::catalogContainsAllActions() {
     QVERIFY(ids.contains(QStringLiteral("focusSearch")));
     QVERIFY(ids.contains(QStringLiteral("nextChat")));
     QVERIFY(ids.contains(QStringLiteral("previousChat")));
+    QVERIFY(ids.contains(QStringLiteral("scrollChatUp")));
+    QVERIFY(ids.contains(QStringLiteral("scrollChatDown")));
     QVERIFY(ids.contains(QStringLiteral("dictate")));
     QVERIFY(ids.contains(QStringLiteral("promptTemplates")));
     // The prompt-template trigger is composer-local, not a window shortcut.
@@ -62,6 +64,8 @@ void TestShortcutRegistry::defaultsAreReturnedWithoutOverrides() {
              QKeySequence(QStringLiteral("Ctrl+Tab")));
     QCOMPARE(registry.sequence(QStringLiteral("previousChat")),
              QKeySequence(QStringLiteral("Ctrl+Shift+Tab")));
+    QCOMPARE(registry.sequence(QStringLiteral("scrollChatUp")), QKeySequence(Qt::Key_PageUp));
+    QCOMPARE(registry.sequence(QStringLiteral("scrollChatDown")), QKeySequence(Qt::Key_PageDown));
     QCOMPARE(registry.sequence(QStringLiteral("dictate")), QKeySequence(QStringLiteral("Ctrl+.")));
     QVERIFY(registry.sequence(QStringLiteral("no-such-action")).isEmpty());
 }
