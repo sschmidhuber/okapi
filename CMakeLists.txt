@@ -16,6 +16,19 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Network Sql Multimedia WebSocke
 
 option(OKAPI_BUILD_TESTS "Build the unit tests" ON)
 option(OKAPI_ENABLE_CLANG_TIDY "Run clang-tidy on compilation" OFF)
+option(OKAPI_BUILD_DESIGNER
+    "Build the Qt Designer widget plugin (only needed for development)" ON)
+
+# Optional integrations: AUTO uses the dependency when the build host has it
+# (what the distribution packages want), ON requires it, OFF builds without it.
+# The self-contained /opt packages set ON for the bundled features so that a
+# missing -devel package breaks the build instead of silently dropping a
+# feature.
+foreach(feature POPPLER TESSERACT LIBARCHIVE KSYNTAXHIGHLIGHTING)
+    set(OKAPI_WITH_${feature} AUTO CACHE STRING
+        "Build with ${feature} support: AUTO (detect), ON (require), OFF (disable)")
+    set_property(CACHE OKAPI_WITH_${feature} PROPERTY STRINGS AUTO ON OFF)
+endforeach()
 
 if(OKAPI_ENABLE_CLANG_TIDY)
     find_program(CLANG_TIDY_EXE NAMES clang-tidy)
@@ -35,7 +48,9 @@ if(OKAPI_BUILD_TESTS)
 endif()
 
 include(GNUInstallDirs)
-add_subdirectory(designer)
+if(OKAPI_BUILD_DESIGNER)
+    add_subdirectory(designer)
+endif()
 install(TARGETS okapi RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/dev.sschmidhuber.okapi.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
