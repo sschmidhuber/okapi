@@ -94,6 +94,95 @@ jobs:
       - name: Check formatting
         run: ruff format --check tests/e2e/
 
+  package-deb:
+    name: Package DEB (distro + bundled)
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build dpkg-dev fakeroot patchelf \
+            git ca-certificates \
+            qt6-base-dev qt6-base-dev-tools qt6-multimedia-dev \
+            qt6-websockets-dev qt6-webengine-dev qt6-webchannel-dev \
+            qt6-svg-dev libqt6sql6-sqlite libgl-dev \
+            libpoppler-cpp-dev libtesseract-dev libarchive-dev
+
+      - name: Build distro package (Qt from the distribution)
+        run: packaging/deb/build-deb.sh 0.0.0-ci dist --distro
+
+      - name: Build bundled package (private Qt under /opt/okapi)
+        run: packaging/deb/build-deb.sh 0.0.0-ci dist --bundled
+
+      - name: Check package metadata
+        run: |
+          dpkg-deb -I dist/okapi_0.0.0-ci-1_*.deb
+          dpkg-deb -I dist/okapi-bundled_0.0.0-ci-1_*.deb
+
+      - name: Fail if the bundled package depends on distribution Qt
+        run: |
+          deps="$(dpkg-deb -f dist/okapi-bundled_0.0.0-ci-1_*.deb Depends)"
+          echo "Depends: $deps"
+          if printf '%s' "$deps" | grep -q 'libqt6'; then
+            echo "::error::bundled package depends on the distribution Qt packages: $deps"
+            exit 1
+          fi
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: okapi-deb-ci
+          path: dist/*.deb
+          if-no-files-found: error
+
+  package-rpm:
+    name: Package RPM (distro + bundled)
+    runs-on: ubuntu-latest
+    container: fedora:41
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          dnf install -y rpm-build cmake ninja-build gcc-c++ git-core patchelf \
+            qt6-qtbase-devel qt6-qtbase-gui qt6-qtmultimedia-devel \
+            qt6-qtwebsockets-devel qt6-qtwebchannel-devel \
+            qt6-qtwebengine-devel qt6-qtsvg-devel \
+            poppler-cpp-devel tesseract-devel libarchive-devel
+
+      - name: Build distro package (Qt from the distribution)
+        run: packaging/rpm/build-rpm.sh 0.0.0 dist --distro
+
+      - name: Build bundled package (private Qt under /opt/okapi)
+        run: packaging/rpm/build-rpm.sh 0.0.0 dist --bundled
+
+      - name: Check package metadata
+        run: |
+          rpm -qip dist/okapi-0.0.0-1.*.rpm
+          rpm -qip dist/okapi-bundled-0.0.0-1.*.rpm
+
+      - name: Fail if the bundled package requires distribution Qt
+        run: |
+          requires="$(rpm -qp --requires dist/okapi-bundled-0.0.0-1.*.rpm)"
+          echo "$requires"
+          if printf '%s' "$requires" | grep -q '^libQt6'; then
+            echo "::error::bundled package requires the distribution Qt libraries"
+            exit 1
+          fi
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: okapi-rpm-ci
+          path: dist/*.rpm
+          if-no-files-found: error
+
   web-lint:
     name: Web lint (ESLint/Stylelint/HTMLHint/Prettier)
     runs-on: ubuntu-latest
