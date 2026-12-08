@@ -24,7 +24,7 @@
 # Qt packages of the distribution. It cannot be shipped in a distribution
 # repository, since those forbid bundling libraries they already provide.
 
-%define bundled %{?bundled}%{!?bundled:0}
+%{!?bundled:%global bundled 0}
 # The tarball is always extracted as okapi-<version>, independent of the RPM
 # package name (see the setup line in the prep section).
 %global okapi_sourcedir %{_builddir}/okapi-%{version}
