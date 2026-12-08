@@ -173,13 +173,56 @@ for dir in "${QT_PLUGIN_DIRS[@]}"; do
     done
 done
 
+# Distributions disagree on where Qt WebEngine installs its resources
+# (share/qt6/resources, lib64/qt6/resources, ...), so probe the usual places and
+# fall back to a shallow search of the Qt prefix.
+find_webengine_resources() {
+    local candidate found
+    for candidate in \
+        "$QT_INSTALL_DATA/resources" \
+        "$QT_INSTALL_LIBS/qt6/resources" \
+        "$QT_INSTALL_LIBS/resources" \
+        "$QT_INSTALL_PREFIX/resources" \
+        "$QT_INSTALL_LIBEXECS/../resources"; do
+        if [ -f "$candidate/icudtl.dat" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    found="$(find "$QT_INSTALL_PREFIX" -maxdepth 6 -name icudtl.dat -print -quit 2>/dev/null)"
+    [ -n "$found" ] || return 1
+    dirname "$found"
+}
+
+find_webengine_locales() {
+    local candidate found
+    for candidate in \
+        "$QT_INSTALL_TRANSLATIONS/qtwebengine_locales" \
+        "$QT_INSTALL_DATA/translations/qtwebengine_locales" \
+        "$QT_INSTALL_LIBS/qt6/translations/qtwebengine_locales"; do
+        if [ -d "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    found="$(find "$QT_INSTALL_PREFIX" -maxdepth 5 -type d -name qtwebengine_locales -print -quit 2>/dev/null)"
+    [ -n "$found" ] || return 1
+    printf '%s\n' "$found"
+}
+
 if [ -e "$QT_INSTALL_LIBEXECS/QtWebEngineProcess" ]; then
-    mkdir -p "$STAGING/libexec"
     cp -a "$QT_INSTALL_LIBEXECS/QtWebEngineProcess" "$STAGING/libexec/"
-    [ -d "$QT_INSTALL_DATA/resources" ] &&
-        cp -a "$QT_INSTALL_DATA/resources/." "$STAGING/resources/"
-    if [ -d "$QT_INSTALL_TRANSLATIONS/qtwebengine_locales" ]; then
-        cp -a "$QT_INSTALL_TRANSLATIONS/qtwebengine_locales" "$STAGING/translations/"
+    if resources="$(find_webengine_resources)"; then
+        log "Qt WebEngine resources from $resources"
+        cp -a "$resources/." "$STAGING/resources/"
+    else
+        log "WARNING: Qt WebEngine resources not found below $QT_INSTALL_PREFIX"
+    fi
+    if locales="$(find_webengine_locales)"; then
+        log "Qt WebEngine locales from $locales"
+        cp -a "$locales" "$STAGING/translations/"
+    else
+        log "WARNING: Qt WebEngine locales not found below $QT_INSTALL_PREFIX"
     fi
 else
     log "QtWebEngine not part of the Qt installation, skipping its payload"
