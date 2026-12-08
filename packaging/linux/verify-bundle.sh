@@ -65,9 +65,11 @@ fail() {
 [ -e "$BUNDLE/plugins/sqldrivers/libqsqlite.so" ] || fail "SQLite SQL driver plugin missing"
 
 if [ -e "$BUNDLE/libexec/QtWebEngineProcess" ]; then
-    for payload in resources/icudtl.dat resources/qtwebengine_resources.pak; do
-        [ -e "$BUNDLE/$payload" ] || fail "Qt WebEngine payload $payload missing"
-    done
+    [ -e "$BUNDLE/resources/qtwebengine_resources.pak" ] ||
+        fail "Qt WebEngine payload resources/qtwebengine_resources.pak missing"
+    # Builds that link the system ICU do not ship icudtl.dat.
+    [ -e "$BUNDLE/resources/icudtl.dat" ] ||
+        log "note: no resources/icudtl.dat, Qt WebEngine links its own ICU"
     [ -d "$BUNDLE/translations/qtwebengine_locales" ] ||
         fail "Qt WebEngine locales missing"
 fi

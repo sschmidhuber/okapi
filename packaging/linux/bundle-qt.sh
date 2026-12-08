@@ -175,7 +175,8 @@ done
 
 # Distributions disagree on where Qt WebEngine installs its resources
 # (share/qt6/resources, lib64/qt6/resources, ...), so probe the usual places and
-# fall back to a shallow search of the Qt prefix.
+# fall back to a shallow search of the Qt prefix. The probe key is the Chromium
+# resource pak: builds that link the system ICU ship no icudtl.dat.
 find_webengine_resources() {
     local candidate found
     for candidate in \
@@ -184,12 +185,13 @@ find_webengine_resources() {
         "$QT_INSTALL_LIBS/resources" \
         "$QT_INSTALL_PREFIX/resources" \
         "$QT_INSTALL_LIBEXECS/../resources"; do
-        if [ -f "$candidate/icudtl.dat" ]; then
+        if [ -f "$candidate/qtwebengine_resources.pak" ]; then
             printf '%s\n' "$candidate"
             return 0
         fi
     done
-    found="$(find "$QT_INSTALL_PREFIX" -maxdepth 6 -name icudtl.dat -print -quit 2>/dev/null)"
+    found="$(find "$QT_INSTALL_PREFIX" -maxdepth 6 \
+        -name qtwebengine_resources.pak -print -quit 2>/dev/null)"
     [ -n "$found" ] || return 1
     dirname "$found"
 }
