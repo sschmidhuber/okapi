@@ -25,7 +25,8 @@
 # repository, since those forbid bundling libraries they already provide.
 
 %define bundled %{?bundled}%{!?bundled:0}
-# %autosetup extracts the tarball as okapi-<version>, independent of %{name}.
+# The tarball is always extracted as okapi-<version>, independent of the RPM
+# package name (see the setup line in the prep section).
 %global okapi_sourcedir %{_builddir}/okapi-%{version}
 %define _name_base okapi
 
@@ -36,6 +37,9 @@
 # SUSE/Fedora build helpers has to be skipped for them.
 %global __brp_check_rpaths %{nil}
 %global __brp_check_runpath %{nil}
+# The shipped Qt libraries are prebuilt and carry no debug information, so a
+# debuginfo subpackage would only add hundreds of megabytes.
+%global debug_package %{nil}
 %else
 %global pkgname %{_name_base}
 %global okapi_prefix %{_prefix}
