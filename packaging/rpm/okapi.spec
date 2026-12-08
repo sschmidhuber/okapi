@@ -40,6 +40,11 @@
 # The shipped Qt libraries are prebuilt and carry no debug information, so a
 # debuginfo subpackage would only add hundreds of megabytes.
 %global debug_package %{nil}
+# The bundle is self-contained: its files must not generate dependencies or
+# provides for the libraries it ships, otherwise installing this package would
+# pretend that the distribution Qt (or zlib, libxml2, ...) is available.
+%global __requires_exclude_from ^%{okapi_prefix}/.*$
+%global __provides_exclude_from ^%{okapi_prefix}/.*$
 %else
 %global pkgname %{_name_base}
 %global okapi_prefix %{_prefix}
@@ -79,13 +84,30 @@ BuildRequires:  poppler-cpp-devel
 # BuildRequires: poppler-cpp-devel tesseract-devel libarchive-devel
 %endif
 
+Requires:       hicolor-icon-theme
+%if %{bundled}
+# Only the C/C++ runtime and the GL driver stack come from the distribution;
+# soname requirements stay valid on Fedora, RHEL and openSUSE, where the
+# package names for them differ.
+Requires:       libc.so.6
+Requires:       libm.so.6
+Requires:       libdl.so.2
+Requires:       libpthread.so.0
+Requires:       librt.so.1
+Requires:       libresolv.so.2
+Requires:       libstdc++.so.6
+Requires:       libgcc_s.so.1
+Requires:       libGL.so.1
+Requires:       libGLX.so.0
+Requires:       libOpenGL.so.0
+Requires:       libEGL.so.1
+Requires:       libgbm.so.1
+Requires:       libdrm.so.2
+Conflicts:      okapi
+%else
 # The Qt libraries the binary links against are resolved to automatic
 # soname-level dependencies by the RPM build, so no distribution specific
 # package names are hardcoded here.
-Requires:       hicolor-icon-theme
-%if %{bundled}
-Conflicts:      okapi
-%else
 Conflicts:      okapi-bundled
 %endif
 

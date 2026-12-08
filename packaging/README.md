@@ -82,7 +82,7 @@ Both Linux formats are built in two flavours:
 | Flavour | Prefix | Qt | Runtime dependencies | Can be shipped in a distro repository |
 |---|---|---|---|---|
 | `--distro` (default) | `/usr` | distribution packages | `Depends` from `dpkg-shlibdeps`, RPM `Requires` from the automatic soname generator | yes |
-| `--bundled` | `/opt/okapi` | private copy of the Qt installation used for the build | short static list: C/C++ runtime plus the GL/EGL driver stack | no (policy forbids bundling libraries the distribution provides) |
+| `--bundled` | `/opt/okapi` | private copy of the Qt installation used for the build | short list of sonames: C/C++ runtime plus the GL/EGL driver stack (`Depends` on Debian, `Requires: libc.so.6 libGL.so.1 …` on RPM) | no (policy forbids bundling libraries the distribution provides) |
 
 The distribution flavour is the one to submit to Debian/Ubuntu/Fedora/openSUSE.
 The bundled flavour is for the project's own release channel: it installs into
@@ -143,6 +143,14 @@ the optional integrations are pinned with `-DOKAPI_WITH_POPPLER=ON`,
 sudo apt-get install patchelf libpoppler-cpp-dev libtesseract-dev libarchive-dev
 sudo dnf install patchelf poppler-cpp-devel tesseract-devel libarchive-devel
 ```
+
+For the RPM, the files under `/opt/okapi` are excluded from the automatic
+dependency and provide generators (`__requires_exclude_from` /
+`__provides_exclude_from`), because the package ships those libraries itself;
+pretending otherwise would let dnf consider the distribution Qt (or zlib,
+libxml2, …) installed. The system libraries the bundle links against are
+required by soname, which is stable across Fedora, RHEL and openSUSE where the
+package names differ.
 
 `KF6SyntaxHighlighting` is disabled for the bundled flavour (`-DOKAPI_WITH_KSYNTAXHIGHLIGHTING=OFF`);
 text thumbnails then use okapi's built-in fallback highlighter instead of
