@@ -13,10 +13,19 @@
 #
 # If no version is given, a date-based version (YYYY.MM.DD) is used.
 #
+# Runtimes, the base app and the build run in the flatpak installation
+# selected by FLATPAK_INSTALLATION ("user" or "system"). The default is
+# "user", or "system" when the script runs as root: deploying into the
+# system installation is a privileged operation that goes through polkit
+# and fails with "Flatpak system operation Deploy not allowed for user"
+# when no authentication agent is reachable (SSH sessions, root shells,
+# minimal desktops). A self-built bundle does not need the system
+# installation at all.
+#
 # Produces: <output-directory>/dev.sschmidhuber.okapi-<version>.flatpak
 #
 # The resulting .flatpak is a single-file bundle that can be installed
-# with:  flatpak install dev.sschmidhuber.okapi-<version>.flatpak
+# with:  flatpak install --user dev.sschmidhuber.okapi-<version>.flatpak
 # Distribution of the bundle is unsigned by default; signing a Flatpak
 # bundle for a repository requires a GPG key registered with the remote,
 # which is out of scope for a self-built bundle.
@@ -29,21 +38,64 @@ OUT_DIR="${2:-$REPO_ROOT/dist}"
 APP_ID="dev.sschmidhuber.okapi"
 RUNTIME_VERSION="$(sed -n 's/^runtime-version:[[:space:]]*"\?\([^"]*\)"\?/\1/p' "$MANIFEST")"
 
-echo ">> Ensuring flathub remote"
-flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-
-if ! flatpak info "org.kde.Sdk//${RUNTIME_VERSION}" >/dev/null 2>&1; then
-    echo ">> Installing org.kde.Platform//${RUNTIME_VERSION} and org.kde.Sdk//${RUNTIME_VERSION} (one-time download)"
-    flatpak install -y flathub "org.kde.Platform//${RUNTIME_VERSION}" "org.kde.Sdk//${RUNTIME_VERSION}"
+INSTALLATION="${FLATPAK_INSTALLATION:-}"
+if [ -z "$INSTALLATION" ]; then
+    if [ "$(id -u)" -eq 0 ]; then
+        INSTALLATION=system
+    else
+        INSTALLATION=user
+    fi
 fi
+case "$INSTALLATION" in
+    user)
+        OTHER_INSTALLATION=system
+        ;;
+    system)
+        OTHER_INSTALLATION=user
+        ;;
+    *)
+        echo "Error: FLATPAK_INSTALLATION must be 'user' or 'system', not '$INSTALLATION'" >&2
+        exit 2
+        ;;
+esac
+INSTALL_ARGS=("--$INSTALLATION")
+
+echo ">> Using the $INSTALLATION flatpak installation"
+echo ">> Ensuring flathub remote"
+flatpak remote-add "${INSTALL_ARGS[@]}" --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 
 # Qt WebEngine is not part of org.kde.Sdk; the manifest's base app must
 # be installed as well or flatpak-builder fails with "Unable to find app".
 BASE_ID="$(sed -n 's/^base:[[:space:]]*"\?\([^"]*\)"\?/\1/p' "$MANIFEST")"
 BASE_VERSION="$(sed -n 's/^base-version:[[:space:]]*"\?\([^"]*\)"\?/\1/p' "$MANIFEST")"
-if [ -n "$BASE_ID" ] && ! flatpak info "${BASE_ID}//${BASE_VERSION}" >/dev/null 2>&1; then
-    echo ">> Installing ${BASE_ID}//${BASE_VERSION} (one-time download)"
-    flatpak install -y flathub "${BASE_ID}//${BASE_VERSION}"
+
+REQUIRED_REFS=(
+    "org.kde.Platform//${RUNTIME_VERSION}"
+    "org.kde.Sdk//${RUNTIME_VERSION}"
+)
+if [ -n "$BASE_ID" ]; then
+    REQUIRED_REFS+=("${BASE_ID}//${BASE_VERSION}")
+fi
+
+MISSING_REFS=()
+for ref in "${REQUIRED_REFS[@]}"; do
+    if ! flatpak info "${INSTALL_ARGS[@]}" "$ref" >/dev/null 2>&1; then
+        MISSING_REFS+=("$ref")
+    fi
+done
+
+if [ ${#MISSING_REFS[@]} -gt 0 ]; then
+    # Runtimes already deployed in the other installation would be
+    # downloaded a second time; point that out instead of doing it silently.
+    for ref in "${MISSING_REFS[@]}"; do
+        if flatpak info "--$OTHER_INSTALLATION" "$ref" >/dev/null 2>&1; then
+            echo ">> Note: $ref is already installed in the $OTHER_INSTALLATION installation"
+            echo ">>       Set FLATPAK_INSTALLATION=$OTHER_INSTALLATION to reuse it instead of downloading it again"
+            break
+        fi
+    done
+    echo ">> Installing ${MISSING_REFS[*]} (one-time download)"
+    flatpak install "${INSTALL_ARGS[@]}" -y flathub "${MISSING_REFS[@]}"
 fi
 
 # flatpak-builder requires its state dir and the build dir on the same
@@ -59,11 +111,11 @@ mkdir -p "$OUT_DIR"
 OUT_FILE="$OUT_DIR/$APP_ID-$VERSION.flatpak"
 
 echo ">> Building $APP_ID $VERSION"
-flatpak-builder --force-clean --state-dir="$STATE_DIR" --repo="$REPO_DIR" "$BUILD_DIR" "$MANIFEST"
+flatpak-builder "${INSTALL_ARGS[@]}" --force-clean --state-dir="$STATE_DIR" --repo="$REPO_DIR" "$BUILD_DIR" "$MANIFEST"
 
 echo ">> Creating bundle $OUT_FILE"
 flatpak build-bundle "$REPO_DIR" "$OUT_FILE" "$APP_ID" --runtime="$APP_ID" 2>/dev/null \
     || flatpak build-bundle "$REPO_DIR" "$OUT_FILE" "$APP_ID"
 
 echo ">> Done: $OUT_FILE"
-echo ">> Install with: flatpak install $OUT_FILE"
+echo ">> Install with: flatpak install --$INSTALLATION $OUT_FILE"

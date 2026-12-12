@@ -53,11 +53,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y flatpak-builder
 
-      - name: Add Flathub remote
-        run: |
-          flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          flatpak install -y --noninteractive flathub org.kde.Sdk//6.10 org.kde.Platform//6.10
-
+      # The script adds the Flathub remote and installs the runtime, the
+      # base app and the build dependencies in the user installation.
       - name: Build Flatpak bundle
         run: packaging/flatpak/build-flatpak.sh "${{ needs.version.outputs.version }}" dist
 

@@ -58,7 +58,7 @@ and therefore not automated here:
 
 ```sh
 packaging/flatpak/build-flatpak.sh 0.1.0 dist
-flatpak install dist/dev.sschmidhuber.okapi-0.1.0.flatpak
+flatpak install --user dist/dev.sschmidhuber.okapi-0.1.0.flatpak
 ```
 
 The build script adds the flathub remote if missing and installs the
@@ -66,6 +66,15 @@ required `org.kde.Platform//6.10` / `org.kde.Sdk//6.10` runtimes and the
 `io.qt.qtwebengine.BaseApp//6.10` base app on first run (one-time
 download), so no manual setup is needed beyond `flatpak` and
 `flatpak-builder` themselves.
+
+Everything happens in the **user** installation (`~/.local/share/flatpak`),
+which needs no privileges. Point `FLATPAK_INSTALLATION=system` at the
+system-wide installation instead (that is the default when the script runs
+as root); deploying there goes through polkit and fails with
+`Flatpak system operation Deploy not allowed for user` when no
+authentication agent is reachable (SSH sessions, root shells, minimal
+desktops). If the runtime is already deployed in the other installation,
+the script says so instead of downloading it a second time.
 
 The manifest (`flatpak/dev.sschmidhuber.okapi.yml`) builds from the git
 checkout. It uses the KDE Platform/Sdk 6.10 runtime (Qt 6.10); Qt
