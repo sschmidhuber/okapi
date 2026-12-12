@@ -162,6 +162,12 @@ Scripts to build installable packages live in [packaging/](packaging/README.md):
   (`packaging/windows/build-msi.ps1`), EXE installer via NSIS
   (`packaging/windows/build-exe.ps1`)
 
+The RPM and DEB scripts build two flavours: `--distro` (installs to `/usr`,
+links against the Qt packages of the distribution, ready for a distribution
+repository) and `--bundled` (installs to `/opt/okapi` with a private Qt 6 and
+therefore runs on any distribution, see
+[packaging/README.md](packaging/README.md)).
+
 Packages are built unsigned; see [packaging/README.md](packaging/README.md)
 for how to sign them for distribution.
 

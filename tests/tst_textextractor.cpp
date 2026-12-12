@@ -5846,7 +5846,9 @@ void TestTextExtractor::extractFromOoxmlHandlesDocx() {
     const QString text = TextExtractor::extractFromOffice(path, &error);
     QVERIFY2(!text.isEmpty(), qPrintable(error));
     QVERIFY(text.contains(QStringLiteral("Hello"), Qt::CaseInsensitive));
-    QVERIFY(text.contains(QStringLiteral("okapi"), Qt::CaseInsensitive));
+    // The embedded docx fixture predates the rename to okapi; its body text
+    // still reads "ocapi".
+    QVERIFY(text.contains(QStringLiteral("ocapi"), Qt::CaseInsensitive));
     QVERIFY(text.contains(QStringLiteral("docx"), Qt::CaseInsensitive));
     QVERIFY(text.contains(QStringLiteral("Second paragraph"), Qt::CaseInsensitive));
     QFile::remove(path);
