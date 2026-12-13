@@ -64,8 +64,12 @@ public:
     // Dark mode of the web content (chat.html setTheme()); re-applied when
     // the page finishes loading.
     void setDarkMode(bool dark);
-    // Scrolls the conversation one page up (direction -1) or down (1). The
-    // scroll shortcuts use this, so they work wherever the focus is.
+    // Fraction of the viewport height one scroll shortcut step moves: 0.45,
+    // half of the previous step (0.9), so enough lines of the previous page
+    // stay in view to follow the text across the jump.
+    static constexpr double kPageScrollFraction = 0.45;
+    // Scrolls the conversation half a page step up (direction -1) or down
+    // (1). The scroll shortcuts use this, so they work wherever the focus is.
     void scrollByPage(int direction);
     // Direction of the last scrollByPage() call (0 = none). The scrolling
     // itself is JavaScript in the page, which tests do not load.

@@ -230,9 +230,11 @@ void WebChatView::scrollByPage(int direction) {
     if (direction == 0)
         return;
     m_lastScrollDirection = direction;
-    // One page less a small overlap, like the page scrolling of a browser
-    // keeps a few lines of the previous page in view.
-    callJs(QStringLiteral("window.scrollBy(0, %1 * window.innerHeight * 0.9)").arg(direction));
+    // Half of the previous step: a full (or almost full) page left too few
+    // lines of the previous page in view to follow the text across the jump.
+    callJs(QStringLiteral("window.scrollBy(0, %1 * window.innerHeight * %2)")
+               .arg(direction)
+               .arg(kPageScrollFraction));
 }
 
 void WebChatView::setSession(ChatSession *session) {
