@@ -331,5 +331,5 @@ void TestChatTitleGenerator::generateRejectsEmptyConversations() {
     QVERIFY(!generator.busy());
 }
 
-QTEST_MAIN(TestChatTitleGenerator)
+QTEST_GUILESS_MAIN(TestChatTitleGenerator)
 #include "tst_chattitlegenerator.moc"
