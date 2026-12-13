@@ -56,6 +56,14 @@ SystemPromptPage::SystemPromptPage(SystemPrompt *systemPrompt, UiSettings *uiSet
     m_ui->editorPaneLayout->setStretchFactor(m_editor, 1);
     m_ui->previewPaneLayout->setStretchFactor(m_preview, 1);
 
+    // The preview must be a native window before the settings dialog's window
+    // is created. Otherwise Qt re-creates the dialog's window as soon as the
+    // preview becomes visible: the window manager then places the new window
+    // by its own policy (with two monitors the settings dialog opened on the
+    // other screen), and in an already open dialog selecting the System
+    // Prompt tab left the modal dialog unresponsive under X11/AT-SPI.
+    m_preview->setAttribute(Qt::WA_NativeWindow);
+
     m_preview->settings()->setAttribute(QWebEngineSettings::ShowScrollBars, false);
     connect(m_preview, &QWebEngineView::loadFinished, this, [this](bool ok) {
         if (!ok)

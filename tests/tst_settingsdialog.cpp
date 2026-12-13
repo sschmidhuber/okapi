@@ -103,6 +103,7 @@ private slots:
     void systemPromptPagePreviewsMarkdownLive();
     void systemPromptPageFillsTabArea();
     void initialTabBuiltOnShowNotInCtor();
+    void webPreviewIsANativeWindow();
 
 private:
     SettingsDialog *makeDialog();
@@ -584,6 +585,23 @@ void TestSettingsDialog::initialTabBuiltOnShowNotInCtor() {
     QVERIFY(!dialog->findChild<SystemPromptPage *>());
     dialog->show();
     QVERIFY(dialog->findChild<SystemPromptPage *>());
+}
+
+// The web preview must be a native child window before the dialog is shown:
+// Qt otherwise re-creates the dialog's native window as soon as the preview
+// becomes visible. The window manager places that new window by its own
+// policy (with two monitors the settings dialog opened on the other screen),
+// and selecting the System Prompt tab in an already open dialog left the
+// modal dialog unresponsive under X11/AT-SPI.
+void TestSettingsDialog::webPreviewIsANativeWindow() {
+    std::unique_ptr<SettingsDialog> dialog(makeDialog());
+    dialog->show();
+    QVERIFY(QTest::qWaitForWindowExposed(dialog.get()));
+    auto *page = dialog->findChild<SystemPromptPage *>();
+    QVERIFY(page);
+    auto *preview = page->findChild<QWebEngineView *>(QStringLiteral("preview"));
+    QVERIFY(preview);
+    QVERIFY(preview->testAttribute(Qt::WA_NativeWindow));
 }
 
 // Inside the real settings dialog the system prompt page must fill the tab
