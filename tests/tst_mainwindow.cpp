@@ -1,3 +1,4 @@
+#include "backends/ibackend.h"
 #include "core/apppaths.h"
 #include "core/backendconfig.h"
 #include "core/backendregistry.h"
@@ -204,6 +205,9 @@ private slots:
     void chatCycleRespectsSidebarSearchFilter();
     void ctrlFShowsSidebarAndFocusesSearch();
     void dragAndDropIntoTopicKeepsChatVisible();
+    void cheapDefaultModelNamesTheChat();
+    void cheapDefaultModelKeepsUserTitle();
+    void noCheapDefaultModelLeavesTheTitleAlone();
 
 private:
     QTemporaryDir m_home;
@@ -1853,6 +1857,182 @@ void TestMainWindow::dragAndDropIntoTopicKeepsChatVisible() {
     QVERIFY(sidebarHasSession(window, id));
     QCOMPARE(sidebarSectionOf(window, id), QStringLiteral("topics"));
     QCOMPARE(sidebarTopicOf(window, id), topicId);
+}
+
+namespace {
+
+// What the stub cheap-default backend answers and what it recorded from the
+// title request.
+struct TitleStubState {
+    QString answer = QStringLiteral("Generated chat title");
+    int requests = 0;
+    QString lastModel;
+    QString lastPrompt;
+};
+
+class TitleStubBackend : public IBackend {
+public:
+    TitleStubBackend(BackendConfig config, TitleStubState *state)
+        : IBackend(std::move(config)), m_state(state) {}
+
+    void listModels() override {}
+
+    void sendMessage(ChatSession *session, const QString &model,
+                     const QUuid &continueMessageId = {}) override {
+        ++m_state->requests;
+        m_state->lastModel = model;
+        if (!session->messages().isEmpty())
+            m_state->lastPrompt = session->messages().constFirst().content;
+        QString accumulated;
+        QString accumulatedReasoning;
+        const QUuid id =
+            beginAssistantMessage(session, continueMessageId, accumulated, accumulatedReasoning);
+        QTimer::singleShot(0, this, [this, id] {
+            emit tokenReceived(id, m_state->answer);
+            emit finished(id);
+        });
+    }
+
+    void cancel() override {}
+
+private:
+    TitleStubState *m_state;
+};
+
+std::function<std::unique_ptr<IBackend>(const BackendConfig &)>
+titleStubFactory(TitleStubState *state) {
+    return [state](const BackendConfig &config) {
+        return std::unique_ptr<IBackend>(new TitleStubBackend(config, state));
+    };
+}
+
+// Adds a backend in a throwaway window and returns its id, so the window under
+// test finds it in its registry.
+QString addCheapDefaultBackend() {
+    MainWindow seed;
+    seed.show();
+    const QString id = seed.registryForTest()
+                           .add(QStringLiteral("Cheap backend"), BackendKind::Ollama)
+                           .id.toString();
+    seed.registryForTest().save();
+    return id;
+}
+
+// Persists the cheap default the way the Defaults settings page does; an empty
+// backend id/model clears it again.
+void setCheapDefaultModel(const QString &backendId, const QString &model) {
+    ModelDefaults defaults;
+    QSettings settings(defaultConfigPath(), QSettings::IniFormat);
+    defaults.load(settings);
+    defaults.setCheapDefault({.backendId = backendId, .model = model});
+    defaults.save(settings);
+    settings.sync();
+}
+
+} // namespace
+
+// A configured cheap default model names the chat after the first assistant
+// answer and, once more, after the third one: the model knows the topic by
+// then and the chat may have changed direction. The second answer leaves the
+// title (and the model) alone.
+void TestMainWindow::cheapDefaultModelNamesTheChat() {
+    const QString backendId = addCheapDefaultBackend();
+    setCheapDefaultModel(backendId, QStringLiteral("cheap-model"));
+
+    TitleStubState state;
+    state.answer = QStringLiteral("Qt 6 port");
+    MainWindow window;
+    window.setTitleBackendFactoryForTest(titleStubFactory(&state));
+    window.show();
+    window.startNewChat();
+    ChatSession *session = window.currentSession();
+    QVERIFY(session);
+    session->appendMessage(Role::User, QStringLiteral("How do I port the app to Qt 6?"));
+
+    window.simulateFinishedAssistantTurnForTest(QStringLiteral("Start with the build system."));
+    QTRY_COMPARE(session->title(), QStringLiteral("Qt 6 port"));
+    QCOMPARE(state.requests, 1);
+    QCOMPARE(state.lastModel, QStringLiteral("cheap-model"));
+    QVERIFY(state.lastPrompt.contains(QStringLiteral("How do I port the app to Qt 6?")));
+
+    session->appendMessage(Role::User, QStringLiteral("And the build system?"));
+    window.simulateFinishedAssistantTurnForTest(QStringLiteral("Use CMake."));
+    QTest::qWait(50);
+    QCOMPARE(state.requests, 1);
+    QCOMPARE(session->title(), QStringLiteral("Qt 6 port"));
+
+    state.answer = QStringLiteral("Qt 6 build setup");
+    session->appendMessage(Role::User, QStringLiteral("Anything else?"));
+    window.simulateFinishedAssistantTurnForTest(QStringLiteral("That is all."));
+    QTRY_COMPARE(session->title(), QStringLiteral("Qt 6 build setup"));
+    QCOMPARE(state.requests, 2);
+
+    setCheapDefaultModel(QString(), QString());
+}
+
+// A title the user typed is never overwritten, not even by the first or third
+// answer of a chat with a cheap default model configured.
+void TestMainWindow::cheapDefaultModelKeepsUserTitle() {
+    const QString backendId = addCheapDefaultBackend();
+    setCheapDefaultModel(backendId, QStringLiteral("cheap-model"));
+
+    TitleStubState state;
+    QUuid sessionId;
+    {
+        MainWindow window;
+        window.setTitleBackendFactoryForTest(titleStubFactory(&state));
+        window.show();
+        window.startNewChat();
+        ChatSession *session = window.currentSession();
+        QVERIFY(session);
+        sessionId = session->id();
+        window.renameSessionForTest(sessionId, QStringLiteral("My own title"));
+        QVERIFY(session->titleUserSet());
+
+        session->appendMessage(Role::User, QStringLiteral("How do I port the app to Qt 6?"));
+        window.simulateFinishedAssistantTurnForTest(QStringLiteral("Start with the build system."));
+        QTest::qWait(100);
+        QCOMPARE(session->title(), QStringLiteral("My own title"));
+        // No title is requested at all for a chat the user named.
+        QCOMPARE(state.requests, 0);
+    }
+
+    // The marker is stored with the chat, so a restart keeps the title safe.
+    MainWindow reopened;
+    reopened.show();
+    ChatSession *restored = reopened.sessionForTest(sessionId);
+    QVERIFY(restored);
+    QCOMPARE(restored->title(), QStringLiteral("My own title"));
+    QVERIFY(restored->titleUserSet());
+
+    restored->appendMessage(Role::User, QStringLiteral("Thanks."));
+    reopened.simulateFinishedAssistantTurnForTest(QStringLiteral("You are welcome."));
+    QTest::qWait(100);
+    QCOMPARE(restored->title(), QStringLiteral("My own title"));
+    QCOMPARE(state.requests, 0);
+
+    setCheapDefaultModel(QString(), QString());
+}
+
+// Without a cheap default model nothing is requested: the title keeps coming
+// from the first user message.
+void TestMainWindow::noCheapDefaultModelLeavesTheTitleAlone() {
+    setCheapDefaultModel(QString(), QString());
+
+    TitleStubState state;
+    MainWindow window;
+    window.setTitleBackendFactoryForTest(titleStubFactory(&state));
+    window.show();
+    window.startNewChat();
+    ChatSession *session = window.currentSession();
+    QVERIFY(session);
+    session->appendMessage(Role::User, QStringLiteral("How do I port the app to Qt 6?"));
+    QCOMPARE(session->title(), QStringLiteral("How do I port the app to Qt 6?"));
+
+    window.simulateFinishedAssistantTurnForTest(QStringLiteral("Start with the build system."));
+    QTest::qWait(100);
+    QCOMPARE(state.requests, 0);
+    QCOMPARE(session->title(), QStringLiteral("How do I port the app to Qt 6?"));
 }
 
 #include "tst_mainwindow.moc"

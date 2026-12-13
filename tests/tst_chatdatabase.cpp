@@ -30,6 +30,7 @@ private slots:
     void deleteSessionRemovesMessages();
     void updateSessionChangesMetadata();
     void sessionDraftRoundTrip();
+    void sessionTitleUserSetRoundTrip();
     void setSessionDraftUpdatesDraftOnly();
     void updateSessionPersistsDraft();
     void migratesLegacySchemaWithoutDraft();
@@ -261,6 +262,28 @@ void TestChatDatabase::sessionDraftRoundTrip() {
     QCOMPARE(loaded.first().draft, QStringLiteral("unsent text\nwith newline"));
 }
 
+void TestChatDatabase::sessionTitleUserSetRoundTrip() {
+    ChatSession generated(QStringLiteral("Generated title"), QStringLiteral("backend-1"));
+    QVERIFY(db().insertSession(generated));
+    QCOMPARE(db().loadSessions().size(), 1);
+    // A title nobody typed is not marked as user-set.
+    QVERIFY(!db().loadSessions().first().titleUserSet);
+
+    // Renaming by the user marks the title; a later generated title must keep
+    // the flag so it is not overwritten again.
+    generated.setUserTitle(QStringLiteral("My own title"));
+    QVERIFY(db().updateSession(generated));
+    auto loaded = db().loadSessions().first();
+    QCOMPARE(loaded.title, QStringLiteral("My own title"));
+    QVERIFY(loaded.titleUserSet);
+
+    generated.setTitle(QStringLiteral("Another title"));
+    QVERIFY(db().updateSession(generated));
+    loaded = db().loadSessions().first();
+    QCOMPARE(loaded.title, QStringLiteral("Another title"));
+    QVERIFY(loaded.titleUserSet);
+}
+
 void TestChatDatabase::setSessionDraftUpdatesDraftOnly() {
     ChatSession session(QStringLiteral("Chat"), QStringLiteral("backend-1"));
     session.setModel(QStringLiteral("llama3"));
@@ -317,6 +340,8 @@ void TestChatDatabase::migratesLegacySchemaWithoutDraft() {
     QCOMPARE(loaded.first().title, QStringLiteral("legacy chat"));
     QCOMPARE(loaded.first().draft, QString());
     QCOMPARE(loaded.first().topicId, QString());
+    // The added columns default to "not set by the user".
+    QVERIFY(!loaded.first().titleUserSet);
     // Writes after the migration persist the draft.
     QVERIFY(db().setSessionDraft(QStringLiteral("legacy-1"), QStringLiteral("hello")));
     QCOMPARE(db().loadSessions().first().draft, QStringLiteral("hello"));
