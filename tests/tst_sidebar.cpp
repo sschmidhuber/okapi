@@ -319,9 +319,9 @@ void TestSidebar::dateSectionListsDaysUnderTheirMonth() {
     QCOMPARE(month->child(0)->child(0)->text(0), QStringLiteral("newer day chat"));
     QCOMPARE(month->child(1)->text(0), dayLabel(olderDay));
     QCOMPARE(month->child(1)->child(0)->text(0), QStringLiteral("older day chat"));
-    // The month is expanded on the first build so its days are visible; the
-    // day groups below it start collapsed (only "Today" is open by default).
-    QVERIFY(month->isExpanded());
+    // Past months and the day groups below them start collapsed; only
+    // "Today" is expanded on the first build.
+    QVERIFY(!month->isExpanded());
     QVERIFY(!month->child(0)->isExpanded());
     QVERIFY(!month->child(1)->isExpanded());
 
