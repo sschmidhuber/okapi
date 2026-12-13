@@ -417,20 +417,42 @@ QTreeWidgetItem *Sidebar::makeSection(const QString &key, const QString &label,
 
 void Sidebar::buildDateSection(QTreeWidgetItem *dateSection, const QVector<ChatSession *> &dated,
                                bool firstBuild, const QStringList &expandedKeys, bool filtering) {
+    // Month nodes are created on demand while walking the day groups; the
+    // groups arrive newest first, so a month is created right before its
+    // newest day.
+    QHash<QString, QTreeWidgetItem *> monthItems;
+    const auto makeGroupItem = [](QTreeWidgetItem *parent, const QString &key) {
+        auto *item = new QTreeWidgetItem(parent);
+        item->setText(0, SessionGrouper::groupLabel(key));
+        item->setData(0, kSessionIdRole, key);
+        item->setData(0, kIsGroupRole, true);
+        item->setData(0, kSectionRole, QStringLiteral("time"));
+        QFont font = item->font(0);
+        font.setBold(true);
+        item->setFont(0, font);
+        return item;
+    };
     for (const auto &key : orderedGroupKeys(dated)) {
-        auto *group = new QTreeWidgetItem(dateSection);
-        group->setText(0, SessionGrouper::groupLabel(key));
-        group->setData(0, kSessionIdRole, key);
-        group->setData(0, kIsGroupRole, true);
-        group->setData(0, kSectionRole, QStringLiteral("time"));
-        // On the first build only "Today" is expanded; afterwards the
-        // user's expand state is preserved exactly. While a search is
-        // active, groups with hits are always expanded.
-        group->setExpanded(
-            filtering || (firstBuild ? key == QLatin1String("today") : expandedKeys.contains(key)));
-        QFont groupFont = group->font(0);
-        groupFont.setBold(true);
-        group->setFont(0, groupFont);
+        QTreeWidgetItem *parent = dateSection;
+        // Days older than the weekday window are listed under their month.
+        const QString monthKey = SessionGrouper::parentGroupKey(key);
+        if (!monthKey.isEmpty()) {
+            auto it = monthItems.find(monthKey);
+            if (it == monthItems.end()) {
+                auto *month = makeGroupItem(dateSection, monthKey);
+                // Past months start collapsed like every other group; while a
+                // search is active, groups with hits are expanded.
+                month->setExpanded(filtering || expandedKeys.contains(monthKey));
+                it = monthItems.insert(monthKey, month);
+            }
+            parent = *it;
+        }
+        auto *group = makeGroupItem(parent, key);
+        // On the first build only "Today" is expanded; afterwards the user's
+        // expand state is preserved exactly. While a search is active, groups
+        // with hits are always expanded.
+        group->setExpanded(filtering || expandedKeys.contains(key) ||
+                           (firstBuild && key == QLatin1String("today")));
         for (auto *session : dated) {
             if (SessionGrouper::groupKey(session->lastActivityAt()) != key)
                 continue;
