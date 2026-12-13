@@ -440,21 +440,21 @@ void Sidebar::buildDateSection(QTreeWidgetItem *dateSection, const QVector<ChatS
             auto it = monthItems.find(monthKey);
             if (it == monthItems.end()) {
                 auto *month = makeGroupItem(dateSection, monthKey);
-                // Months are expanded on the first build, so the days (and
-                // their chats) stay visible now that the tree has one level
-                // more; afterwards the user's state is preserved.
+                // Months are expanded on the first build, so their days are
+                // visible without a click; afterwards the user's state is
+                // preserved.
                 month->setExpanded(filtering || firstBuild || expandedKeys.contains(monthKey));
                 it = monthItems.insert(monthKey, month);
             }
             parent = *it;
         }
         auto *group = makeGroupItem(parent, key);
-        // On the first build "Today" and the day groups below a month are
-        // expanded; afterwards the user's expand state is preserved exactly.
-        // While a search is active, groups with hits are always expanded.
-        const bool nested = parent != dateSection;
+        // On the first build only "Today" is expanded (the day groups below a
+        // month start collapsed); afterwards the user's expand state is
+        // preserved exactly. While a search is active, groups with hits are
+        // always expanded.
         group->setExpanded(filtering || expandedKeys.contains(key) ||
-                           (firstBuild && (nested || key == QLatin1String("today"))));
+                           (firstBuild && key == QLatin1String("today")));
         for (auto *session : dated) {
             if (SessionGrouper::groupKey(session->lastActivityAt()) != key)
                 continue;

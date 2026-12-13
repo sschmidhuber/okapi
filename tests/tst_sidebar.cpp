@@ -198,6 +198,7 @@ class TestSidebar : public QObject {
 private slots:
     void firstBuildExpandsOnlyToday();
     void dateSectionListsDaysUnderTheirMonth();
+    void currentMonthDaysStayBelowDate();
     void rebuildPreservesExpandState();
     void collapsingAllGroupsStaysCollapsed();
     void currentSessionIdIsNullForGroupItems();
@@ -318,10 +319,11 @@ void TestSidebar::dateSectionListsDaysUnderTheirMonth() {
     QCOMPARE(month->child(0)->child(0)->text(0), QStringLiteral("newer day chat"));
     QCOMPARE(month->child(1)->text(0), dayLabel(olderDay));
     QCOMPARE(month->child(1)->child(0)->text(0), QStringLiteral("older day chat"));
-    // The month and its days are expanded on the first build, so the chats
-    // stay visible.
+    // The month is expanded on the first build so its days are visible; the
+    // day groups below it start collapsed (only "Today" is open by default).
     QVERIFY(month->isExpanded());
-    QVERIFY(month->child(0)->isExpanded());
+    QVERIFY(!month->child(0)->isExpanded());
+    QVERIFY(!month->child(1)->isExpanded());
 
     // A different month gets its own node.
     auto *otherNode = monthNode(otherMonth);
@@ -330,6 +332,35 @@ void TestSidebar::dateSectionListsDaysUnderTheirMonth() {
     QCOMPARE(otherNode->child(0)->child(0)->text(0), QStringLiteral("other month chat"));
     QCOMPARE(dateSection->indexOfChild(otherNode), 1);
     QCOMPARE(dateSection->indexOfChild(month), 0);
+}
+
+// The running month has no month node: its days are listed directly below
+// "Date" until the month is over.
+void TestSidebar::currentMonthDaysStayBelowDate() {
+    const QDate today = QDate::currentDate();
+    // The 1st of the running month is older than the weekday window as soon as
+    // the month has more than six days.
+    if (today.day() <= 6)
+        QSKIP("the running month has no day outside the weekday window yet");
+    const QDate day(today.year(), today.month(), 1);
+    auto session = makeSession(QStringLiteral("current month chat"), QDateTime(day, QTime(10, 0)));
+    const QVector<ChatSession *> sessions{session.get()};
+
+    Sidebar sidebar;
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    QVERIFY(tree);
+    sidebar.setSessions(sessions);
+
+    auto *dateSection = sectionItem(tree, QStringLiteral("date"));
+    QVERIFY(dateSection);
+    QCOMPARE(dateSection->childCount(), 1);
+    // No month node: the day group hangs directly below "Date".
+    auto *dayGroup = dateSection->child(0);
+    QVERIFY(dayGroup->data(0, kIsGroupRole).toBool());
+    QVERIFY(dayGroup->data(0, Qt::UserRole).toString().startsWith(QStringLiteral("monthday:")));
+    QCOMPARE(dayGroup->childCount(), 1);
+    QCOMPARE(dayGroup->child(0)->text(0), QStringLiteral("current month chat"));
+    QVERIFY(!dayGroup->isExpanded());
 }
 
 void TestSidebar::rebuildPreservesExpandState() {

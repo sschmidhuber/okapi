@@ -22,11 +22,16 @@ QString SessionGrouper::groupKey(const QDateTime &timestamp, const QDateTime &re
     return QStringLiteral("monthday:%1").arg(date.toString(Qt::ISODate));
 }
 
-QString SessionGrouper::parentGroupKey(const QString &key) {
+QString SessionGrouper::parentGroupKey(const QString &key, const QDateTime &reference) {
     if (!key.startsWith(QLatin1String("monthday:")))
         return {};
     const QDate date = QDate::fromString(key.mid(9), Qt::ISODate);
     if (!date.isValid())
+        return {};
+    // The days of the running month stay directly below "Date"; a month node
+    // is only created once the month is over.
+    const QDate today = reference.isValid() ? reference.date() : QDate::currentDate();
+    if (date.year() == today.year() && date.month() == today.month())
         return {};
     return QStringLiteral("month:%1-%2")
         .arg(date.year())

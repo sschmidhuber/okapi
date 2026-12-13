@@ -66,6 +66,8 @@ void TestSessionGrouper::olderDaysGroupByDate() {
     QCOMPARE(key, QStringLiteral("monthday:2026-10-06"));
     QCOMPARE(SessionGrouper::groupLabel(key, reference()),
              QStringLiteral("6 %1").arg(locale.monthName(10, QLocale::ShortFormat)));
+    // The running month has no month node yet: its days stay below "Date".
+    QVERIFY(SessionGrouper::parentGroupKey(key, reference()).isEmpty());
 }
 
 void TestSessionGrouper::olderDaysAreListedUnderTheirMonth() {
@@ -73,12 +75,12 @@ void TestSessionGrouper::olderDaysAreListedUnderTheirMonth() {
     // Days of another month of the reference year nest under that month.
     const QDateTime ts(QDate(2026, 8, 15), QTime(10, 0));
     const QString key = SessionGrouper::groupKey(ts, reference());
-    const QString monthKey = SessionGrouper::parentGroupKey(key);
+    const QString monthKey = SessionGrouper::parentGroupKey(key, reference());
     QCOMPARE(monthKey, QStringLiteral("month:2026-08"));
     QCOMPARE(SessionGrouper::groupLabel(monthKey, reference()),
              locale.monthName(8, QLocale::LongFormat));
     // Different months of the same year get separate month nodes.
-    QCOMPARE(SessionGrouper::parentGroupKey(QStringLiteral("monthday:2026-09-01")),
+    QCOMPARE(SessionGrouper::parentGroupKey(QStringLiteral("monthday:2026-09-01"), reference()),
              QStringLiteral("month:2026-09"));
 }
 
@@ -86,7 +88,7 @@ void TestSessionGrouper::monthsOfEarlierYearsCarryTheYear() {
     const QLocale locale;
     const QDateTime ts(QDate(2024, 3, 10), QTime(10, 0));
     const QString key = SessionGrouper::groupKey(ts, reference());
-    const QString monthKey = SessionGrouper::parentGroupKey(key);
+    const QString monthKey = SessionGrouper::parentGroupKey(key, reference());
     QCOMPARE(monthKey, QStringLiteral("month:2024-03"));
     QCOMPARE(SessionGrouper::groupLabel(monthKey, reference()),
              QStringLiteral("%1 2024").arg(locale.monthName(3, QLocale::LongFormat)));
@@ -95,9 +97,16 @@ void TestSessionGrouper::monthsOfEarlierYearsCarryTheYear() {
 void TestSessionGrouper::parentKeysOfTopLevelGroupsAreEmpty() {
     QVERIFY(SessionGrouper::parentGroupKey(QStringLiteral("today")).isEmpty());
     QVERIFY(SessionGrouper::parentGroupKey(QStringLiteral("yesterday")).isEmpty());
-    QVERIFY(SessionGrouper::parentGroupKey(QStringLiteral("day:2026-10-21")).isEmpty());
-    QVERIFY(SessionGrouper::parentGroupKey(QStringLiteral("month:2026-10")).isEmpty());
-    QVERIFY(SessionGrouper::parentGroupKey(QString()).isEmpty());
+    QVERIFY(
+        SessionGrouper::parentGroupKey(QStringLiteral("day:2026-10-21"), reference()).isEmpty());
+    QVERIFY(SessionGrouper::parentGroupKey(QStringLiteral("month:2026-10"), reference()).isEmpty());
+    QVERIFY(SessionGrouper::parentGroupKey(QString(), reference()).isEmpty());
+    // Days of the running month have no month node either.
+    QVERIFY(SessionGrouper::parentGroupKey(QStringLiteral("monthday:2026-10-23"), reference())
+                .isEmpty());
+    // Nor does a day of an earlier month after the month node exists.
+    QCOMPARE(SessionGrouper::parentGroupKey(QStringLiteral("monthday:2026-09-30"), reference()),
+             QStringLiteral("month:2026-09"));
 }
 
 void TestSessionGrouper::invalidTimestampGivesEmptyKey() {

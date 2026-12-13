@@ -24,8 +24,10 @@ public:
 
     // Key of the month node the group is listed under ("month:2026-11"), or
     // an empty string for the groups that live directly below "Date"
-    // ("today", "yesterday" and the weekday groups).
-    [[nodiscard]] static QString parentGroupKey(const QString &key);
+    // ("today", "yesterday", the weekday groups, and every day of the
+    // current month: a month node only exists once the month is over).
+    [[nodiscard]] static QString
+    parentGroupKey(const QString &key, const QDateTime &reference = QDateTime::currentDateTime());
 
     // Localized, user-facing label for a group key; \p reference decides
     // whether a month label needs the year (months of earlier years show it).
