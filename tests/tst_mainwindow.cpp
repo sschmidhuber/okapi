@@ -523,6 +523,9 @@ void TestMainWindow::scrollShortcutsPageTheChatView() {
     QWidget *focusWidget = window.focusWidget();
     QVERIFY(focusWidget);
     QCOMPARE(chatView->lastScrollDirectionForTest(), 0);
+    // A step moves 0.45 of the viewport (half of the previous 0.9), so enough
+    // lines of the previous page stay in view to follow the text.
+    QCOMPARE(WebChatView::kPageScrollFraction, 0.45);
 
     QTest::keyClick(focusWidget, Qt::Key_PageUp);
     QCOMPARE(chatView->lastScrollDirectionForTest(), -1);
