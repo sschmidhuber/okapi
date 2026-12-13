@@ -65,6 +65,15 @@ QTreeWidgetItem *findSessionItem(QTreeWidget *tree, const QUuid &id) {
     return nullptr;
 }
 
+// Waits until the status bar shows the expected message. The transitions are
+// driven by a QTimer, and on a loaded CI runner the timer fires much later than
+// its interval, so fixed sleeps (e.g. QTest::qWait(150) for a 50 ms transient)
+// made the test flaky.
+bool waitForStatusMessage(QStatusBar *statusBar, const QString &expected, int timeoutMs = 10000) {
+    return QTest::qWaitFor(
+        [statusBar, expected]() { return statusBar->currentMessage() == expected; }, timeoutMs);
+}
+
 bool sidebarHasSession(MainWindow &window, const QUuid &id) {
     auto *tree = window.findChild<QTreeWidget *>();
     return tree && findSessionItem(tree, id) != nullptr;
@@ -439,18 +448,18 @@ void TestMainWindow::transientStatusFallsBackToGenerating() {
     window.simulateTransientStatusForTest(QStringLiteral("MCP: 2 tool(s)"), 50);
     QCOMPARE(statusBar->currentMessage(), QStringLiteral("MCP: 2 tool(s)"));
     // …but when it expires, the lowest-priority base ("Generating…") returns.
-    QTest::qWait(150);
-    QCOMPARE(statusBar->currentMessage(), QStringLiteral("Generating\u2026"));
+    QVERIFY2(waitForStatusMessage(statusBar, QStringLiteral("Generating\u2026")),
+             qPrintable(statusBar->currentMessage()));
 
     window.simulateStreamFinishForTest();
-    QTest::qWait(20);
-    QCOMPARE(statusBar->currentMessage(), QStringLiteral("Ready"));
+    QVERIFY2(waitForStatusMessage(statusBar, QStringLiteral("Ready")),
+             qPrintable(statusBar->currentMessage()));
 
     // Not busy: base is "Ready"; a transient overrides it and falls back.
     window.simulateTransientStatusForTest(QStringLiteral("MCP: 2 tool(s)"), 50);
     QCOMPARE(statusBar->currentMessage(), QStringLiteral("MCP: 2 tool(s)"));
-    QTest::qWait(150);
-    QCOMPARE(statusBar->currentMessage(), QStringLiteral("Ready"));
+    QVERIFY2(waitForStatusMessage(statusBar, QStringLiteral("Ready")),
+             qPrintable(statusBar->currentMessage()));
 }
 
 // Regression test: a synchronously failing MCP tool call (unknown tool, no
