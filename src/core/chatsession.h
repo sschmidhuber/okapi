@@ -23,6 +23,13 @@ public:
     [[nodiscard]] QUuid id() const { return m_id; }
     [[nodiscard]] QString title() const { return m_title; }
     void setTitle(QString title);
+    // Renames the chat and marks the title as user-chosen, so the generated
+    // titles (cheap default model) never overwrite it again.
+    void setUserTitle(QString title);
+    // True when the user renamed the chat; generated titles leave such a
+    // title alone. Persisted with the session.
+    [[nodiscard]] bool titleUserSet() const { return m_titleUserSet; }
+    void setTitleUserSet(bool userSet) { m_titleUserSet = userSet; }
 
     [[nodiscard]] QString backendId() const { return m_backendId; }
     void setBackendId(QString backendId);
@@ -103,6 +110,7 @@ signals:
 private:
     QUuid m_id = QUuid::createUuid();
     QString m_title;
+    bool m_titleUserSet = false;
     QString m_backendId;
     QString m_model;
     QVector<Message> m_messages;

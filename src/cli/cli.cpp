@@ -175,6 +175,7 @@ std::unique_ptr<ChatSession> sessionFromStored(const StoredSession &stored) {
     session->setPinned(stored.pinned);
     session->setDeletedAt(stored.deletedAt);
     session->setTopicId(stored.topicId);
+    session->setTitleUserSet(stored.titleUserSet);
     return session;
 }
 

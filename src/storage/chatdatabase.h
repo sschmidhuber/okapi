@@ -22,6 +22,9 @@ class ChatSession;
 struct StoredSession {
     QString id;
     QString title;
+    // True when the user renamed the chat itself; generated titles must not
+    // overwrite such a title.
+    bool titleUserSet = false;
     QString backendId;
     QString model;
     QDateTime createdAt;

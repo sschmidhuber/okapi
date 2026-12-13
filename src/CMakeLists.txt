@@ -66,6 +66,8 @@ set(OKAPI_CORE_SOURCES
     core/textextractor.cpp
     core/chatsession.h
     core/chatsession.cpp
+    core/chattitlegenerator.h
+    core/chattitlegenerator.cpp
     core/sessiongrouper.h
     core/sessiongrouper.cpp
     core/backendconfig.h
