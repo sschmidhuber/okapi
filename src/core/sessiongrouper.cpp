@@ -17,16 +17,23 @@ QString SessionGrouper::groupKey(const QDateTime &timestamp, const QDateTime &re
     if (daysAgo >= 2 && daysAgo <= 5)
         // Weekday groups key on the actual date so different weeks do not merge.
         return QStringLiteral("day:%1").arg(date.toString(Qt::ISODate));
-    if (date.year() == today.year() && date.month() == today.month())
-        return QStringLiteral("monthday:%1").arg(date.toString(Qt::ISODate));
-    if (date.year() == today.year())
-        return QStringLiteral("month:%1-%2")
-            .arg(date.year())
-            .arg(date.month(), 2, 10, QLatin1Char('0'));
-    return QStringLiteral("year:%1").arg(date.year());
+    // Everything older is listed under its month, one group per day (the
+    // subset of the key sorts chronologically).
+    return QStringLiteral("monthday:%1").arg(date.toString(Qt::ISODate));
 }
 
-QString SessionGrouper::groupLabel(const QString &key) {
+QString SessionGrouper::parentGroupKey(const QString &key) {
+    if (!key.startsWith(QLatin1String("monthday:")))
+        return {};
+    const QDate date = QDate::fromString(key.mid(9), Qt::ISODate);
+    if (!date.isValid())
+        return {};
+    return QStringLiteral("month:%1-%2")
+        .arg(date.year())
+        .arg(date.month(), 2, 10, QLatin1Char('0'));
+}
+
+QString SessionGrouper::groupLabel(const QString &key, const QDateTime &reference) {
     if (key == QLatin1String("today"))
         return QObject::tr("Today");
     if (key == QLatin1String("yesterday"))
@@ -47,13 +54,18 @@ QString SessionGrouper::groupLabel(const QString &key) {
     if (key.startsWith(QLatin1String("month:"))) {
         const QStringList parts = key.mid(6).split(QLatin1Char('-'));
         if (parts.size() == 2) {
+            const int year = parts.at(0).toInt();
             const int month = parts.at(1).toInt();
-            if (month >= 1 && month <= 12)
-                return locale.monthName(month, QLocale::LongFormat);
+            if (month >= 1 && month <= 12) {
+                const QString name = locale.monthName(month, QLocale::LongFormat);
+                const int currentYear =
+                    (reference.isValid() ? reference : QDateTime::currentDateTime()).date().year();
+                // Months of earlier years need the year: there is one month
+                // group per month and year pair.
+                return year == currentYear ? name : QStringLiteral("%1 %2").arg(name).arg(year);
+            }
         }
     }
-    if (key.startsWith(QLatin1String("year:")))
-        return key.mid(5);
     return key;
 }
 

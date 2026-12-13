@@ -12,9 +12,10 @@ private slots:
     void todayGroupsAsToday();
     void yesterdayGroupsAsYesterday();
     void lastFiveDaysGroupByWeekday();
-    void sameMonthOlderDaysGroupByDate();
-    void sameYearOlderMonthsGroupByMonthName();
-    void olderYearsGroupByYear();
+    void olderDaysGroupByDate();
+    void olderDaysAreListedUnderTheirMonth();
+    void monthsOfEarlierYearsCarryTheYear();
+    void parentKeysOfTopLevelGroupsAreEmpty();
     void invalidTimestampGivesEmptyKey();
     void labelsAreLocalized();
     void weekdayGroupsDoNotMergeAcrossWeeks();
@@ -57,30 +58,46 @@ void TestSessionGrouper::lastFiveDaysGroupByWeekday() {
     }
 }
 
-void TestSessionGrouper::sameMonthOlderDaysGroupByDate() {
+void TestSessionGrouper::olderDaysGroupByDate() {
     const QLocale locale;
-    // 2026-10-06 is in the same month but more than 5 days ago.
+    // 2026-10-06 is more than 5 days before the reference Friday.
     const QDateTime ts(QDate(2026, 10, 6), QTime(10, 0));
     const QString key = SessionGrouper::groupKey(ts, reference());
-    QVERIFY(key.startsWith(QStringLiteral("monthday:")));
-    QCOMPARE(SessionGrouper::groupLabel(key),
+    QCOMPARE(key, QStringLiteral("monthday:2026-10-06"));
+    QCOMPARE(SessionGrouper::groupLabel(key, reference()),
              QStringLiteral("6 %1").arg(locale.monthName(10, QLocale::ShortFormat)));
 }
 
-void TestSessionGrouper::sameYearOlderMonthsGroupByMonthName() {
+void TestSessionGrouper::olderDaysAreListedUnderTheirMonth() {
     const QLocale locale;
-    // 2026-08-15 is in the same year but a different month.
+    // Days of another month of the reference year nest under that month.
     const QDateTime ts(QDate(2026, 8, 15), QTime(10, 0));
     const QString key = SessionGrouper::groupKey(ts, reference());
-    QVERIFY(key.startsWith(QStringLiteral("month:")));
-    QCOMPARE(SessionGrouper::groupLabel(key), locale.monthName(8, QLocale::LongFormat));
+    const QString monthKey = SessionGrouper::parentGroupKey(key);
+    QCOMPARE(monthKey, QStringLiteral("month:2026-08"));
+    QCOMPARE(SessionGrouper::groupLabel(monthKey, reference()),
+             locale.monthName(8, QLocale::LongFormat));
+    // Different months of the same year get separate month nodes.
+    QCOMPARE(SessionGrouper::parentGroupKey(QStringLiteral("monthday:2026-09-01")),
+             QStringLiteral("month:2026-09"));
 }
 
-void TestSessionGrouper::olderYearsGroupByYear() {
+void TestSessionGrouper::monthsOfEarlierYearsCarryTheYear() {
+    const QLocale locale;
     const QDateTime ts(QDate(2024, 3, 10), QTime(10, 0));
     const QString key = SessionGrouper::groupKey(ts, reference());
-    QCOMPARE(key, QStringLiteral("year:2024"));
-    QCOMPARE(SessionGrouper::groupLabel(key), QStringLiteral("2024"));
+    const QString monthKey = SessionGrouper::parentGroupKey(key);
+    QCOMPARE(monthKey, QStringLiteral("month:2024-03"));
+    QCOMPARE(SessionGrouper::groupLabel(monthKey, reference()),
+             QStringLiteral("%1 2024").arg(locale.monthName(3, QLocale::LongFormat)));
+}
+
+void TestSessionGrouper::parentKeysOfTopLevelGroupsAreEmpty() {
+    QVERIFY(SessionGrouper::parentGroupKey(QStringLiteral("today")).isEmpty());
+    QVERIFY(SessionGrouper::parentGroupKey(QStringLiteral("yesterday")).isEmpty());
+    QVERIFY(SessionGrouper::parentGroupKey(QStringLiteral("day:2026-10-21")).isEmpty());
+    QVERIFY(SessionGrouper::parentGroupKey(QStringLiteral("month:2026-10")).isEmpty());
+    QVERIFY(SessionGrouper::parentGroupKey(QString()).isEmpty());
 }
 
 void TestSessionGrouper::invalidTimestampGivesEmptyKey() {
@@ -90,7 +107,8 @@ void TestSessionGrouper::invalidTimestampGivesEmptyKey() {
 void TestSessionGrouper::labelsAreLocalized() {
     QCOMPARE(SessionGrouper::groupLabel(QStringLiteral("today")), QStringLiteral("Today"));
     QCOMPARE(SessionGrouper::groupLabel(QStringLiteral("yesterday")), QStringLiteral("Yesterday"));
-    QCOMPARE(SessionGrouper::groupLabel(QStringLiteral("year:2023")), QStringLiteral("2023"));
+    QCOMPARE(SessionGrouper::groupLabel(QStringLiteral("month:2023-05"), reference()),
+             QStringLiteral("%1 2023").arg(QLocale().monthName(5, QLocale::LongFormat)));
     // Unknown keys pass through unchanged.
     QCOMPARE(SessionGrouper::groupLabel(QStringLiteral("something")), QStringLiteral("something"));
 }

@@ -10,9 +10,9 @@ namespace okapi {
 //   - Today
 //   - Yesterday
 //   - weekday name (e.g. Tuesday) for the last 5 days
-//   - day + month name (e.g. "5 Oct") for the current month
-//   - month name (e.g. "September") for the current year
-//   - year (e.g. "2024") for older entries
+//   - day + month name (e.g. "5 Oct") for older entries; those groups are
+//     listed under their month ("September"), and months of earlier years
+//     carry the year ("March 2025")
 // Group keys sort chronologically descending (newest group first), matching
 // the sidebar order.
 class SessionGrouper {
@@ -22,9 +22,16 @@ public:
     [[nodiscard]] static QString
     groupKey(const QDateTime &timestamp, const QDateTime &reference = QDateTime::currentDateTime());
 
-    // Localized, user-facing label for a group key. Returns an empty string
-    // for empty/invalid keys.
-    [[nodiscard]] static QString groupLabel(const QString &key);
+    // Key of the month node the group is listed under ("month:2026-11"), or
+    // an empty string for the groups that live directly below "Date"
+    // ("today", "yesterday" and the weekday groups).
+    [[nodiscard]] static QString parentGroupKey(const QString &key);
+
+    // Localized, user-facing label for a group key; \p reference decides
+    // whether a month label needs the year (months of earlier years show it).
+    // Returns the key itself for unknown keys.
+    [[nodiscard]] static QString
+    groupLabel(const QString &key, const QDateTime &reference = QDateTime::currentDateTime());
 };
 
 } // namespace okapi

@@ -27,8 +27,9 @@ class ChatSession;
 // The chat history panel: a tree with four top-level sections — "Pinned"
 // (chats the user pinned, newest activity first), "Topic" (user-created
 // topics, each listing its chats), "Date" (all other chats, grouped by
-// their last activity time: Today, Yesterday, weekday, date, month, year)
-// and "Deleted" (soft-deleted chats, newest deletion first; never expanded
+// their last activity time: Today, Yesterday, weekday for the last few
+// days, and older chats by day below their month) and "Deleted"
+// (soft-deleted chats, newest deletion first; never expanded
 // automatically). Above the tree sits a search field: while it has text,
 // the tree shows only the chats matching the search (setSearchResults(),
 // fed by the main window from the database) with all groups expanded and
