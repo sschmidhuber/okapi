@@ -10,6 +10,11 @@ ChatSession::ChatSession(QString title, QString backendId, QObject *parent)
 ChatSession::ChatSession(const QUuid &id, QString title, QString backendId, QObject *parent)
     : QObject(parent), m_id(id), m_title(std::move(title)), m_backendId(std::move(backendId)) {}
 
+void ChatSession::setUserTitle(QString title) {
+    m_titleUserSet = true;
+    setTitle(std::move(title));
+}
+
 void ChatSession::setTitle(QString title) {
     if (m_title == title)
         return;

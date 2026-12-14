@@ -35,6 +35,47 @@ QString inPlaceholders(qsizetype count) {
     return placeholders;
 }
 
+// Adds the columns the sessions table gained after its first release; the
+// migrations are additive and idempotent, so \p database can be any version.
+void migrateSessionColumns(QSqlDatabase &database) {
+    QSqlQuery sessionColumns(database);
+    if (!sessionColumns.exec(QStringLiteral("PRAGMA table_info(sessions)")))
+        return;
+    bool hasDraft = false;
+    bool hasPinned = false;
+    bool hasDeletedAt = false;
+    bool hasTopicId = false;
+    bool hasTitleUserSet = false;
+    while (sessionColumns.next()) {
+        const QString column = sessionColumns.value(1).toString();
+        if (column == QLatin1String("draft"))
+            hasDraft = true;
+        else if (column == QLatin1String("pinned"))
+            hasPinned = true;
+        else if (column == QLatin1String("deleted_at"))
+            hasDeletedAt = true;
+        else if (column == QLatin1String("topic_id"))
+            hasTopicId = true;
+        else if (column == QLatin1String("title_user_set"))
+            hasTitleUserSet = true;
+    }
+    if (!hasDraft)
+        sessionColumns.exec(QStringLiteral("ALTER TABLE sessions ADD COLUMN draft TEXT NOT "
+                                           "NULL DEFAULT ''"));
+    if (!hasPinned)
+        sessionColumns.exec(QStringLiteral("ALTER TABLE sessions ADD COLUMN pinned INTEGER "
+                                           "NOT NULL DEFAULT 0"));
+    if (!hasDeletedAt)
+        sessionColumns.exec(QStringLiteral("ALTER TABLE sessions ADD COLUMN deleted_at INTEGER "
+                                           "NOT NULL DEFAULT 0"));
+    if (!hasTopicId)
+        sessionColumns.exec(QStringLiteral("ALTER TABLE sessions ADD COLUMN topic_id TEXT NOT "
+                                           "NULL DEFAULT ''"));
+    if (!hasTitleUserSet)
+        sessionColumns.exec(QStringLiteral("ALTER TABLE sessions ADD COLUMN title_user_set "
+                                           "INTEGER NOT NULL DEFAULT 0"));
+}
+
 void createTables(QSqlDatabase &database) {
     QSqlQuery query(database);
     query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS backends ("
@@ -58,39 +99,9 @@ void createTables(QSqlDatabase &database) {
                               "draft TEXT NOT NULL DEFAULT '', "
                               "pinned INTEGER NOT NULL DEFAULT 0, "
                               "deleted_at INTEGER NOT NULL DEFAULT 0, "
-                              "topic_id TEXT NOT NULL DEFAULT '')"));
-    // Migration for databases created before the draft/pinned/deleted_at/
-    // topic_id columns existed.
-    QSqlQuery sessionColumns(database);
-    if (sessionColumns.exec(QStringLiteral("PRAGMA table_info(sessions)"))) {
-        bool hasDraft = false;
-        bool hasPinned = false;
-        bool hasDeletedAt = false;
-        bool hasTopicId = false;
-        while (sessionColumns.next()) {
-            const QString column = sessionColumns.value(1).toString();
-            if (column == QLatin1String("draft"))
-                hasDraft = true;
-            else if (column == QLatin1String("pinned"))
-                hasPinned = true;
-            else if (column == QLatin1String("deleted_at"))
-                hasDeletedAt = true;
-            else if (column == QLatin1String("topic_id"))
-                hasTopicId = true;
-        }
-        if (!hasDraft)
-            sessionColumns.exec(QStringLiteral("ALTER TABLE sessions ADD COLUMN draft TEXT NOT "
-                                               "NULL DEFAULT ''"));
-        if (!hasPinned)
-            sessionColumns.exec(QStringLiteral("ALTER TABLE sessions ADD COLUMN pinned INTEGER "
-                                               "NOT NULL DEFAULT 0"));
-        if (!hasDeletedAt)
-            sessionColumns.exec(QStringLiteral("ALTER TABLE sessions ADD COLUMN deleted_at INTEGER "
-                                               "NOT NULL DEFAULT 0"));
-        if (!hasTopicId)
-            sessionColumns.exec(QStringLiteral("ALTER TABLE sessions ADD COLUMN topic_id TEXT NOT "
-                                               "NULL DEFAULT ''"));
-    }
+                              "topic_id TEXT NOT NULL DEFAULT '', "
+                              "title_user_set INTEGER NOT NULL DEFAULT 0)"));
+    migrateSessionColumns(database);
     query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS topics ("
                               "id TEXT PRIMARY KEY NOT NULL, "
                               "name TEXT NOT NULL, "
@@ -421,7 +432,8 @@ QVector<StoredSession> ChatDatabase::loadSessions() const {
     QVector<StoredSession> result;
     QSqlQuery query(m_database);
     if (!query.exec(QStringLiteral("SELECT id, title, backend_id, model, created_at, "
-                                   "last_activity_at, draft, pinned, deleted_at, topic_id FROM "
+                                   "last_activity_at, draft, pinned, deleted_at, topic_id, "
+                                   "title_user_set FROM "
                                    "sessions "
                                    "ORDER BY last_activity_at DESC, created_at DESC"))) {
         m_lastError = query.lastError().text();
@@ -443,6 +455,7 @@ QVector<StoredSession> ChatDatabase::loadSessions() const {
         if (deletedAt > 0)
             session.deletedAt = QDateTime::fromSecsSinceEpoch(deletedAt);
         session.topicId = query.value(9).toString();
+        session.titleUserSet = query.value(10).toInt() != 0;
         result.push_back(std::move(session));
     }
     return result;
@@ -457,15 +470,16 @@ bool ChatDatabase::insertSession(const ChatSession &session) {
                                     : createdAt;
     return execute(QStringLiteral("INSERT INTO sessions (id, title, backend_id, model, "
                                   "created_at, last_activity_at, draft, pinned, deleted_at, "
-                                  "topic_id) "
-                                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                                  "topic_id, title_user_set) "
+                                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                                   "ON CONFLICT (id) DO UPDATE SET title = excluded.title, "
                                   "backend_id = excluded.backend_id, model = excluded.model, "
                                   "created_at = excluded.created_at, "
                                   "last_activity_at = excluded.last_activity_at, "
                                   "draft = excluded.draft, pinned = excluded.pinned, "
                                   "deleted_at = excluded.deleted_at, "
-                                  "topic_id = excluded.topic_id"),
+                                  "topic_id = excluded.topic_id, "
+                                  "title_user_set = excluded.title_user_set"),
                    {
                        session.id().toString(QUuid::WithoutBraces),
                        session.title(),
@@ -477,13 +491,14 @@ bool ChatDatabase::insertSession(const ChatSession &session) {
                        session.pinned() ? 1 : 0,
                        session.deletedAt().isValid() ? session.deletedAt().toSecsSinceEpoch() : 0,
                        session.topicId(),
+                       session.titleUserSet() ? 1 : 0,
                    });
 }
 
 bool ChatDatabase::updateSession(const ChatSession &session) {
     return execute(QStringLiteral("UPDATE sessions SET title = ?, backend_id = ?, model = ?, "
                                   "last_activity_at = ?, draft = ?, pinned = ?, deleted_at = ?, "
-                                  "topic_id = ? "
+                                  "topic_id = ?, title_user_set = ? "
                                   "WHERE id = ?"),
                    {
                        session.title(),
@@ -496,6 +511,7 @@ bool ChatDatabase::updateSession(const ChatSession &session) {
                        session.pinned() ? 1 : 0,
                        session.deletedAt().isValid() ? session.deletedAt().toSecsSinceEpoch() : 0,
                        session.topicId(),
+                       session.titleUserSet() ? 1 : 0,
                        session.id().toString(QUuid::WithoutBraces),
                    });
 }

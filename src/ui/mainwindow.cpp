@@ -6,6 +6,7 @@
 #include "core/attachmentopener.h"
 #include "core/audiorecorder.h"
 #include "core/chatsession.h"
+#include "core/chattitlegenerator.h"
 #include "core/tooldebug.h"
 #include "core/ttsplayer.h"
 #include "storage/chatdatabase.h"
@@ -802,11 +803,56 @@ void MainWindow::renameSession(const QUuid &id, const QString &title) {
     ChatSession *session = sessionForTest(id);
     if (!session || title.isEmpty())
         return;
-    session->setTitle(title);
+    // A title the user typed is final: the cheap-default model never
+    // overwrites it afterwards.
+    session->setUserTitle(title);
     // Loaded sessions do not have the titleChanged->sync connection, so
     // persist explicitly here.
     syncSessionToDatabase(session);
     refreshSidebar();
+}
+
+void MainWindow::maybeGenerateChatTitle(ChatSession *session) {
+    if (!session || session->titleUserSet())
+        return;
+    const ModelDefault cheap = m_modelDefaults.cheapDefault();
+    if (!cheap.isSet())
+        return;
+    if (!ChatTitleGenerator::isTitleTurn(
+            ChatTitleGenerator::assistantReplyCount(session->messages())))
+        return;
+    BackendConfig *config = m_registry.find(cheap.backendId);
+    if (!config || !config->enabled)
+        return;
+    ChatTitleGenerator *generator = m_titleGenerators.value(session->id());
+    if (!generator) {
+        generator = new ChatTitleGenerator(this);
+        if (m_titleBackendFactory)
+            generator->setBackendFactory(m_titleBackendFactory);
+        m_titleGenerators.insert(session->id(), generator);
+        connect(generator, &ChatTitleGenerator::titleReady, this,
+                [this, sessionId = session->id()](const QString &title) {
+                    applyGeneratedChatTitle(sessionId, title);
+                });
+    }
+    generator->generate(*config, cheap.model, session->messages());
+}
+
+void MainWindow::applyGeneratedChatTitle(const QUuid &sessionId, const QString &title) {
+    ChatSession *session = sessionForTest(sessionId);
+    if (!session || title.isEmpty() || session->titleUserSet())
+        return;
+    // setTitle() (not setUserTitle()): the title was generated, so a later
+    // turn may replace it again.
+    session->setTitle(title);
+    // Loaded sessions do not have the titleChanged->sync connection.
+    syncSessionToDatabase(session);
+    refreshSidebar();
+}
+
+void MainWindow::cancelChatTitle(const QUuid &sessionId) {
+    if (ChatTitleGenerator *generator = m_titleGenerators.value(sessionId))
+        generator->cancel();
 }
 
 void MainWindow::onSessionMoveToTopicRequested(const QUuid &id, const QString &topicId) {
@@ -947,6 +993,7 @@ void MainWindow::selectFallbackSession() {
 }
 
 void MainWindow::deleteSession(const QUuid &id) {
+    cancelChatTitle(id);
     for (auto it = m_sessions.begin(); it != m_sessions.end(); ++it) {
         if ((*it)->id() == id) {
             // A running turn of the deleted chat is cancelled with it.
@@ -1105,6 +1152,17 @@ void MainWindow::simulateStreamErrorForTest(const QString &error, int httpStatus
 void MainWindow::simulateLateStreamFinishForTest() {
     if (StreamContext *context = contextFor(m_currentSession))
         onStreamFinished(context, context->streamedMessageId);
+}
+
+void MainWindow::simulateFinishedAssistantTurnForTest(const QString &answer) {
+    if (!m_currentSession)
+        return;
+    StreamContext *context = ensureContextForTest(m_currentSession);
+    const QUuid id = m_currentSession->appendMessage(Role::Assistant, {}, true).id;
+    context->streamedMessageId = id;
+    context->streaming = true;
+    onTokenReceived(context, id, answer);
+    onStreamFinished(context, id);
 }
 
 void MainWindow::reapplyShortcuts() {
@@ -1407,6 +1465,7 @@ bool MainWindow::openDatabase() {
         session->setPinned(stored.pinned);
         session->setDeletedAt(stored.deletedAt);
         session->setTopicId(stored.topicId);
+        session->setTitleUserSet(stored.titleUserSet);
         session->setProperty("okapi_loadedCount", 0);
         session->setProperty("okapi_messagesLoaded", false);
         session->setProperty("okapi_persisted", true);
@@ -2179,6 +2238,9 @@ void MainWindow::onStreamFinished(StreamContext *context, const QUuid &messageId
     // "finished" emission of backends ending a tool-call round).
     if (context->runningTools)
         return;
+    // The turn is complete: the configured cheap default model may name the
+    // chat now (after the first and the third assistant answer).
+    maybeGenerateChatTitle(context->session);
     finalizeContext(context, tr("Ready"));
 }
 

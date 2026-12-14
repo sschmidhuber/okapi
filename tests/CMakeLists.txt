@@ -7,6 +7,7 @@ set(OKAPI_TESTS
     tst_filepreview
     tst_chatsession
     tst_chatsession_tools
+    tst_chattitlegenerator
     tst_sessiongrouper
     tst_backendregistry
     tst_backendfactory

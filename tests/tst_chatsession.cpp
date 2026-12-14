@@ -25,6 +25,7 @@ private slots:
     void truncateFromRemovesMessageAndTail();
     void failMessageIgnoresUnknownId();
     void setTitleEmitsOnlyOnChange();
+    void userTitleMarksTheTitleAsUserSet();
     void clearRemovesAllMessages();
     void prependMessagesSplicesInOlderHistory();
     void prependMessagesWithAlreadyPresentIdsDuplicatesIds();
@@ -254,6 +255,26 @@ void TestChatSession::setTitleEmitsOnlyOnChange() {
     QCOMPARE(session.title(), QStringLiteral("renamed"));
     QCOMPARE(titleSpy.count(), 1);
     QCOMPARE(titleSpy.takeFirst().at(0).toString(), QStringLiteral("renamed"));
+}
+
+void TestChatSession::userTitleMarksTheTitleAsUserSet() {
+    ChatSession session;
+    QVERIFY(!session.titleUserSet());
+    // A generated title (setTitle) leaves the chat open for later generated
+    // titles.
+    session.setTitle(QStringLiteral("Generated title"));
+    QVERIFY(!session.titleUserSet());
+
+    QSignalSpy titleSpy(&session, &ChatSession::titleChanged);
+    session.setUserTitle(QStringLiteral("My own title"));
+    QVERIFY(session.titleUserSet());
+    QCOMPARE(session.title(), QStringLiteral("My own title"));
+    QCOMPARE(titleSpy.count(), 1);
+
+    // Renaming again keeps the marker.
+    session.setUserTitle(QStringLiteral("Second title"));
+    QVERIFY(session.titleUserSet());
+    QCOMPARE(session.title(), QStringLiteral("Second title"));
 }
 
 void TestChatSession::clearRemovesAllMessages() {

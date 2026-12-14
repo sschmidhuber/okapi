@@ -35,6 +35,7 @@
 #include <QToolBar>
 #include <QToolButton>
 #include <QVector>
+#include <functional>
 #include <memory>
 
 namespace Ui {
@@ -44,6 +45,7 @@ class MainWindow;
 namespace okapi {
 
 class ChatSession;
+class ChatTitleGenerator;
 class WebChatView;
 class Composer;
 class IBackend;
@@ -115,6 +117,16 @@ public:
         showTransientStatus(message, timeoutMs);
     }
     void sendTextForTest(const QString &text) { onSend(text, {}, {}); }
+    // Answers the current chat's last turn like a backend stream that
+    // finished normally, so the cheap-default title generation runs without
+    // network.
+    void simulateFinishedAssistantTurnForTest(const QString &answer);
+    // Backend factory of the cheap-default title requests; tests inject a
+    // stub here so no request leaves the process.
+    void setTitleBackendFactoryForTest(
+        std::function<std::unique_ptr<IBackend>(const BackendConfig &)> factory) {
+        m_titleBackendFactory = std::move(factory);
+    }
     void startEditMessageForTest(const QUuid &id) {
         startEditMessage(id.toString(QUuid::WithoutBraces));
     }
@@ -179,6 +191,15 @@ private slots:
     // Renames one chat: asks for the new title (context menu "Rename") and
     // applies it.
     void onSessionRenameRequested(const QUuid &id);
+    // Regenerates the chat title with the configured "cheap default" model
+    // after the first and the third assistant answer; a title the user set is
+    // never touched (see ChatTitleGenerator).
+    void maybeGenerateChatTitle(ChatSession *session);
+    // Applies a generated title to the chat, unless the user renamed it while
+    // the request was running.
+    void applyGeneratedChatTitle(const QUuid &sessionId, const QString &title);
+    // Drops a running title request of the chat (the chat is deleted).
+    void cancelChatTitle(const QUuid &sessionId);
     // Moves one chat into a topic ("Move to topic" submenu) or out of its
     // topic (empty topicId, "Remove from topic").
     void onSessionMoveToTopicRequested(const QUuid &id, const QString &topicId);
@@ -408,6 +429,11 @@ private:
     QHash<QString, QString> m_detectionSignatures;
     // Last model selected per backend id, loaded from/saved to okapi.conf.
     QHash<QString, QString> m_lastModels;
+    // One title generator per chat, so the cheap-default titles of parallel
+    // chats are requested independently.
+    QHash<QUuid, ChatTitleGenerator *> m_titleGenerators;
+    // Creates the backend of a title request; empty means createBackend().
+    std::function<std::unique_ptr<IBackend>(const BackendConfig &)> m_titleBackendFactory;
     QString m_dictatedText;
     // Messages typed while a turn was still running; sent in order once the
     // current turn finishes (the composer stays editable while streaming).
