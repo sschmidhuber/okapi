@@ -28,6 +28,10 @@ finish-args:
   - --device=dri
   - --share=network
   - --filesystem=xdg-data/sschmidhuber:create
+  # Local stdio MCP servers run on the host: okapi starts programs that the
+  # sandbox does not provide (julia, npx, python from the distribution, ...)
+  # through `flatpak-spawn --host`, which needs the Flatpak portal.
+  - --talk-name=org.freedesktop.Flatpak
 
 modules:
   # poppler-cpp and tesseract are not part of org.kde.Sdk; build them so

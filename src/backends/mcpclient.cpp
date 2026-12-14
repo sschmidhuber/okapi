@@ -1,6 +1,7 @@
 #include "backends/mcpclient.h"
 
 #include "backends/sseparser.h"
+#include "core/mcplaunch.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -108,6 +109,7 @@ void McpClient::stopTransport() {
     m_stdioBuffer.clear();
     m_stderrBuffer.clear();
     m_stderrTail.clear();
+    m_launchViaHost = false;
     m_sseSessionId.clear();
     const auto pending = m_pending;
     m_pending.clear();
@@ -124,7 +126,18 @@ void McpClient::startStdio() {
         fail(tr("No command configured for stdio server \"%1\".").arg(m_config.name));
         return;
     }
+    const StdioLaunchPlan launch = planStdioLaunch(m_config.command, m_config.arguments);
+    if (!launch.error.isEmpty()) {
+        fail(launch.error);
+        return;
+    }
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    for (const auto &entry : launch.environment) {
+        const qsizetype equals = entry.indexOf(QLatin1Char('='));
+        if (equals > 0)
+            environment.insert(entry.left(static_cast<int>(equals)),
+                               entry.mid(static_cast<int>(equals) + 1));
+    }
     QStringList invalidEntries;
     for (const auto &entry : m_config.environment) {
         const qsizetype equals = entry.indexOf(QLatin1Char('='));
@@ -139,10 +152,11 @@ void McpClient::startStdio() {
                  .arg(m_config.name, invalidEntries.join(QStringLiteral(", "))));
         return;
     }
+    m_launchViaHost = launch.viaHost;
     m_process = new QProcess(this);
     m_process->setProcessEnvironment(environment);
-    m_process->setProgram(m_config.command);
-    m_process->setArguments(m_config.arguments);
+    m_process->setProgram(launch.program);
+    m_process->setArguments(launch.arguments);
     connect(m_process, &QProcess::readyReadStandardOutput, this, &McpClient::onProcessReadyRead);
     // stdio MCP servers usually carry their own log output on stderr; echo it
     // to the console and keep the last lines around for error messages.
@@ -241,9 +255,16 @@ void McpClient::onProcessReadyRead() {
 }
 
 void McpClient::onProcessErrorOccurred(QProcess::ProcessError error) {
-    if (error == QProcess::FailedToStart && m_state == State::Connecting)
-        fail(tr("Failed to start MCP server process \"%1\": %2")
-                 .arg(m_config.command, m_process ? m_process->errorString() : QString()));
+    if (error != QProcess::FailedToStart || m_state != State::Connecting)
+        return;
+    QString message = tr("Failed to start MCP server process \"%1\": %2")
+                          .arg(m_config.command, m_process ? m_process->errorString() : QString());
+    if (m_launchViaHost)
+        message += QStringLiteral("\n") +
+                   tr("The server is started on the host through flatpak-spawn: check that the "
+                      "program exists on the host under this name or configure its absolute path, "
+                      "and that okapi may talk to org.freedesktop.Flatpak.");
+    fail(message);
 }
 
 void McpClient::onProcessFinished(int exitCode, QProcess::ExitStatus status) {
