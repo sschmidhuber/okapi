@@ -84,6 +84,13 @@ data for the 20 most spoken languages, tessdata_fast 4.1.0) are built as
 manifest modules so PDF/OCR attachment text extraction also works inside
 the sandbox; libarchive comes from the SDK.
 
+Local **stdio MCP servers** run on the host: the manifest grants
+`--talk-name=org.freedesktop.Flatpak`, so okapi starts a configured command
+that the sandbox does not provide (julia, npx, a distribution Python, ...)
+through `flatpak-spawn --host`. Commands the runtime ships keep running
+inside the sandbox, and a program that the host does not find under its name
+has to be configured with its absolute host path.
+
 ### RPM and DEB: distribution vs. bundled
 
 Both Linux formats are built in two flavours:

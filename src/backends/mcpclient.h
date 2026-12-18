@@ -156,7 +156,8 @@ private:
     QTimer *m_connectTimer = nullptr;
     QByteArray m_stdioBuffer;
     QByteArray m_stderrBuffer;
-    QStringList m_stderrTail; // last stderr lines of the stdio process
+    QStringList m_stderrTail;     // last stderr lines of the stdio process
+    bool m_launchViaHost = false; // stdio server runs on the host (flatpak-spawn)
     int m_connectTimeoutMs = kDefaultConnectTimeoutMs;
     QString m_sseSessionId;
 

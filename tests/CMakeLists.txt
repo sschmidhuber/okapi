@@ -18,6 +18,7 @@ set(OKAPI_TESTS
     tst_chatdatabase
     tst_textextractor
     tst_mcpprotocol
+    tst_mcplaunch
     tst_mcpserverconfig
     tst_mcpregistry
     tst_mcpserverdatabase

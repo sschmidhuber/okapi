@@ -104,6 +104,8 @@ set(OKAPI_CORE_SOURCES
     core/shortcutregistry.h
     core/shortcutregistry.cpp
     core/mcpprotocol.h
+    core/mcplaunch.h
+    core/mcplaunch.cpp
     core/mcpserverconfig.h
     core/mcpserverconfig.cpp
     core/mcpregistry.h

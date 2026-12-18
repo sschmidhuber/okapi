@@ -89,6 +89,31 @@ their **tools**, **resources** and **prompts** available to the model. Open
   are shown in the chat; ocapi then feeds the result back to the model and
   continues the conversation automatically.
 
+### Local servers in the Flatpak build
+
+A Flatpak sandbox only contains the runtime's filesystem, so a host program
+such as `julia`, `npx` or a Python installed by the distribution does not
+exist where okapi looks for it. okapi therefore starts a stdio server whose
+command is not available inside the sandbox through `flatpak-spawn --host`,
+which runs it on the host with its own environment and forwards stdin,
+stdout, stderr and the exit status:
+
+- Commands the runtime provides (for example its bundled `python3`) still run
+  as direct children of okapi.
+- A command that is not found on the host either fails with the message of
+  `flatpak-spawn`; configure the program's absolute path on the host
+  (`/home/<user>/.juliaup/bin/julia`) in that case, since okapi cannot know
+  the host's `PATH`. The default search path used for host commands is
+  `~/.local/bin`, `~/bin`, `/usr/local/bin`, `/usr/bin`, `/bin` and the
+  `sbin` directories; a `PATH=…` entry in the server's environment
+  variables overrides it.
+- The environment variables configured for the server are part of the
+  environment flatpak-spawn hands to the host process, and the server reads
+  and writes the host's files.
+- The manifest grants `--talk-name=org.freedesktop.Flatpak` for this, so
+  builds from `packaging/flatpak/` can start host processes. A Flatpak
+  installed from another manifest needs the same permission.
+
 MCP works with any backend that supports OpenAI-style function calling
 (OpenAI-compatible servers such as Ollama, llama.cpp and vLLM). The MCP
 client speaks the full protocol: tools, resources (list/read/templates),
