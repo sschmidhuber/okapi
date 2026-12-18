@@ -21,9 +21,10 @@ enum class FileCategory {
 
 // Renders a small PNG preview (thumbnail) of a supported file. PDFs render
 // their first page via Poppler; office documents use the preview embedded
-// in the package; text files render their content onto an A4-shaped page
-// (word-wrapped, syntax highlighted); archives and e-mails get a generic
-// icon tile. Returns an empty QImage when no preview can be produced.
+// in the package or render their extracted text as a fallback; text files
+// render their content onto an A4-shaped page (word-wrapped, syntax
+// highlighted); archives and e-mails get a generic icon tile. Returns an
+// empty QImage when no preview can be produced.
 class FilePreview {
 public:
     // Category of a file, derived from its extension (lower-cased suffix).

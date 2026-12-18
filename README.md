@@ -143,7 +143,8 @@ Attached files are rendered as thumbnail chips in the composer and in the
 chat history: PDFs show a preview of their first page (rendered with
 Poppler), office documents show the first-page preview embedded in the
 package (docProps/thumbnail.jpeg for OOXML, Thumbnails/thumbnail.png for
-ODF), and text files show an A4-shaped page with their word-wrapped,
+ODF) or, when no preview is embedded, an A4-shaped page with their extracted
+text, and text files show an A4-shaped page with their word-wrapped,
 syntax-highlighted content (per-language highlighting via
 KSyntaxHighlighting when available, otherwise a built-in fallback
 highlighter). Archives and e-mails show a colored icon tile with a type

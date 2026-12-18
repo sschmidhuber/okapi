@@ -21,7 +21,9 @@ private slots:
     void thumbnailForTextFileSyntaxHighlighting();
     void thumbnailForOfficeWithEmbeddedPreview();
     void thumbnailForOdfWithEmbeddedPreview();
-    void thumbnailForOfficeWithoutEmbeddedPreviewFallsBackToIcon();
+    void thumbnailForOfficeWithoutTextOrEmbeddedPreviewFallsBackToIcon();
+    void thumbnailForOfficeWithoutEmbeddedPreviewRendersContent_data();
+    void thumbnailForOfficeWithoutEmbeddedPreviewRendersContent();
     void thumbnailForArchiveFileIsValidPng();
     void thumbnailForEmailFileIsValidPng();
     void thumbnailForGenericFileIsValidPng();
@@ -259,7 +261,7 @@ void TestFilePreview::thumbnailForOdfWithEmbeddedPreview() {
     QVERIFY(!decodePng(thumbnail).isNull());
 }
 
-void TestFilePreview::thumbnailForOfficeWithoutEmbeddedPreviewFallsBackToIcon() {
+void TestFilePreview::thumbnailForOfficeWithoutTextOrEmbeddedPreviewFallsBackToIcon() {
     if (!TextExtractor::hasLibArchive())
         QSKIP("libarchive not available in this build");
     QTemporaryDir dir;
@@ -271,6 +273,37 @@ void TestFilePreview::thumbnailForOfficeWithoutEmbeddedPreviewFallsBackToIcon() 
     const QByteArray thumbnail = FilePreview::thumbnailForFile(path, 64);
     QVERIFY(!thumbnail.isEmpty());
     QVERIFY(!decodePng(thumbnail).isNull());
+}
+
+void TestFilePreview::thumbnailForOfficeWithoutEmbeddedPreviewRendersContent_data() {
+    QTest::addColumn<QString>("path");
+    QTest::newRow("DOCX") << QFINDTESTDATA("fixtures/der-letzte-bahnhof.docx");
+    QTest::newRow("ODT") << QFINDTESTDATA("fixtures/das-alte-buch.odt");
+}
+
+void TestFilePreview::thumbnailForOfficeWithoutEmbeddedPreviewRendersContent() {
+    if (!TextExtractor::hasLibArchive())
+        QSKIP("libarchive not available in this build");
+    QFETCH(QString, path);
+    QVERIFY(!path.isEmpty());
+
+    const QByteArray thumbnail = FilePreview::thumbnailForFile(path, 96);
+    QVERIFY(!thumbnail.isEmpty());
+    const QImage image = decodePng(thumbnail);
+    QVERIFY(!image.isNull());
+    QCOMPARE(image.height(), 96);
+    QVERIFY(image.height() > image.width());
+
+    int darkPixels = 0;
+    for (int y = 0; y < image.height(); ++y) {
+        for (int x = 0; x < image.width(); ++x) {
+            const QColor color = image.pixelColor(x, y);
+            if (color.alpha() > 200 && color.red() < 160 && color.green() < 160 &&
+                color.blue() < 160)
+                ++darkPixels;
+        }
+    }
+    QVERIFY(darkPixels > 10);
 }
 
 void TestFilePreview::thumbnailForArchiveFileIsValidPng() {
