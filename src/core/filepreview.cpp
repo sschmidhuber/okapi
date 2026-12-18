@@ -374,14 +374,12 @@ void attachHighlighter(QTextDocument *doc, const QString &path) {
     new GenericHighlighter(QFileInfo(path).suffix(), doc);
 }
 
-// Renders the content of a text file onto an A4-shaped page — the same page
-// representation PDF thumbnails use: a white portrait page whose longest
-// edge is maxEdge. The text is laid out with QTextDocument, so it wraps at
-// the page margins and never overflows the page, and it is syntax
-// highlighted. Returns a null image when the file has no extractable text.
-QImage renderTextPage(const QString &path, int maxEdge) {
-    QString error;
-    QString text = TextExtractor::extractFromTextFile(path, &error);
+// Renders text onto an A4-shaped page — the same page representation PDF
+// thumbnails use: a white portrait page whose longest edge is maxEdge. The
+// text is laid out with QTextDocument, so it wraps at the page margins and
+// never overflows the page. A non-empty path enables syntax highlighting.
+// Returns a null image when the text is empty.
+QImage renderTextPage(QString text, const QString &path, int maxEdge) {
     if (text.isEmpty())
         return {};
     // Only the beginning of the file is visible on the page anyway; cap the
@@ -415,7 +413,8 @@ QImage renderTextPage(const QString &path, int maxEdge) {
     textOption.setTabStopDistance(4.0 * QFontMetrics(font).horizontalAdvance(QLatin1Char(' ')));
     doc.setDefaultTextOption(textOption);
     doc.setTextWidth(pageWidth - (2 * margin));
-    attachHighlighter(&doc, path);
+    if (!path.isEmpty())
+        attachHighlighter(&doc, path);
     doc.setPlainText(text);
 
     QPainter painter(&page);
@@ -524,9 +523,15 @@ QByteArray FilePreview::thumbnailForFile(const QString &path, int maxEdge) {
                category == FileCategory::Presentation) {
 #if OKAPI_HAVE_LIBARCHIVE
         preview = embeddedPreviewFromOffice(path);
+        if (preview.isNull()) {
+            QString error;
+            preview =
+                renderTextPage(TextExtractor::extractFromOffice(path, &error), QString(), maxEdge);
+        }
 #endif
     } else if (category == FileCategory::Text) {
-        preview = renderTextPage(path, maxEdge);
+        QString error;
+        preview = renderTextPage(TextExtractor::extractFromTextFile(path, &error), path, maxEdge);
     }
     if (preview.isNull()) {
         if (category == FileCategory::Text)
