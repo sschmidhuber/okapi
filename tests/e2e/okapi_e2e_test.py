@@ -403,7 +403,7 @@ class OkapiE2E(unittest.TestCase):
             folder.clear()
             folder.send_keys(download_dir)
             self.assertEqual(folder.text, download_dir)
-            self._press_key("\ue006")
+            self._press_key("\ue004")
             self.wait_for("//dialog[@name='Settings']//*[@name='Close']").click()
 
             config_home = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
