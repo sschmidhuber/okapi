@@ -18,11 +18,12 @@ private slots:
 void TestBuiltinSettings::defaults() {
     BuiltinSettings settings;
     QVERIFY(!settings.assistantEnabled());
-    QVERIFY(!settings.browserVisible());
     QVERIFY(settings.openUrlsEnabled());
     QVERIFY(settings.clickingEnabled());
     QVERIFY(settings.formsEnabled());
     QVERIFY(settings.downloadsEnabled());
+    QVERIFY(settings.tabManagementEnabled());
+    QVERIFY(settings.showBrowserEnabled());
     QVERIFY(!settings.downloadDirectory().isEmpty());
 }
 
@@ -36,22 +37,24 @@ void TestBuiltinSettings::roundtrip() {
         settings.load(file);
     }
     settings.setAssistantEnabled(true);
-    settings.setBrowserVisible(true);
     settings.setOpenUrlsEnabled(false);
     settings.setClickingEnabled(false);
     settings.setFormsEnabled(false);
     settings.setDownloadsEnabled(false);
+    settings.setTabManagementEnabled(false);
+    settings.setShowBrowserEnabled(false);
     settings.setDownloadDirectory(dir.filePath(QStringLiteral("files")));
 
     BuiltinSettings loaded;
     QSettings file(path, QSettings::IniFormat);
     loaded.load(file);
     QVERIFY(loaded.assistantEnabled());
-    QVERIFY(loaded.browserVisible());
     QVERIFY(!loaded.openUrlsEnabled());
     QVERIFY(!loaded.clickingEnabled());
     QVERIFY(!loaded.formsEnabled());
     QVERIFY(!loaded.downloadsEnabled());
+    QVERIFY(!loaded.tabManagementEnabled());
+    QVERIFY(!loaded.showBrowserEnabled());
     QCOMPARE(loaded.downloadDirectory(), dir.filePath(QStringLiteral("files")));
 }
 

@@ -7,15 +7,20 @@
 #include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QLineEdit>
 #include <QMetaObject>
 #include <QPointer>
+#include <QSignalBlocker>
 #include <QStyle>
+#include <QTabWidget>
 #include <QTimer>
 #include <QToolButton>
+#include <QUuid>
 #include <QVBoxLayout>
 #include <QVariantMap>
 #include <QWebEngineDownloadRequest>
+#include <QWebEngineHistory>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
 #include <QWebEngineSettings>
@@ -127,29 +132,22 @@ BrowserView::BrowserView(BuiltinSettings *settings, QWidget *parent)
     m_profile->setPersistentPermissionsPolicy(
         QWebEngineProfile::PersistentPermissionsPolicy::StoreInMemory);
     m_profile->setDownloadPath(m_settings->downloadDirectory());
-    m_page = new BrowserPage(m_profile, this);
-    m_page->settings()->setAttribute(QWebEngineSettings::JavascriptEnabled, true);
-    m_page->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
-    m_view = new QWebEngineView(this);
-    m_view->setObjectName(QStringLiteral("browserWebView"));
-    m_view->setAccessibleName(tr("Built-in browser"));
-    m_view->setPage(m_page);
 
-    auto *backButton = new QToolButton(this);
-    backButton->setObjectName(QStringLiteral("browserBackButton"));
-    backButton->setIcon(style()->standardIcon(QStyle::SP_ArrowBack));
-    backButton->setToolTip(tr("Back"));
-    backButton->setAutoRaise(true);
-    auto *forwardButton = new QToolButton(this);
-    forwardButton->setObjectName(QStringLiteral("browserForwardButton"));
-    forwardButton->setIcon(style()->standardIcon(QStyle::SP_ArrowForward));
-    forwardButton->setToolTip(tr("Forward"));
-    forwardButton->setAutoRaise(true);
-    auto *reloadButton = new QToolButton(this);
-    reloadButton->setObjectName(QStringLiteral("browserReloadButton"));
-    reloadButton->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
-    reloadButton->setToolTip(tr("Reload"));
-    reloadButton->setAutoRaise(true);
+    m_backButton = new QToolButton(this);
+    m_backButton->setObjectName(QStringLiteral("browserBackButton"));
+    m_backButton->setIcon(style()->standardIcon(QStyle::SP_ArrowBack));
+    m_backButton->setToolTip(tr("Back"));
+    m_backButton->setAutoRaise(true);
+    m_forwardButton = new QToolButton(this);
+    m_forwardButton->setObjectName(QStringLiteral("browserForwardButton"));
+    m_forwardButton->setIcon(style()->standardIcon(QStyle::SP_ArrowForward));
+    m_forwardButton->setToolTip(tr("Forward"));
+    m_forwardButton->setAutoRaise(true);
+    m_reloadButton = new QToolButton(this);
+    m_reloadButton->setObjectName(QStringLiteral("browserReloadButton"));
+    m_reloadButton->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+    m_reloadButton->setToolTip(tr("Reload"));
+    m_reloadButton->setAutoRaise(true);
     m_urlEdit = new QLineEdit(this);
     m_urlEdit->setObjectName(QStringLiteral("browserUrlEdit"));
     m_urlEdit->setAccessibleName(tr("Browser address"));
@@ -164,42 +162,212 @@ BrowserView::BrowserView(BuiltinSettings *settings, QWidget *parent)
     auto *toolbar = new QHBoxLayout();
     toolbar->setContentsMargins(4, 4, 4, 4);
     toolbar->setSpacing(4);
-    toolbar->addWidget(backButton);
-    toolbar->addWidget(forwardButton);
-    toolbar->addWidget(reloadButton);
+    toolbar->addWidget(m_backButton);
+    toolbar->addWidget(m_forwardButton);
+    toolbar->addWidget(m_reloadButton);
     toolbar->addWidget(m_urlEdit, 1);
     toolbar->addWidget(closeButton);
+
+    m_tabWidget = new QTabWidget(this);
+    m_tabWidget->setObjectName(QStringLiteral("browserTabs"));
+    m_tabWidget->setDocumentMode(true);
+    m_tabWidget->setTabsClosable(true);
+    auto *addButton = new QToolButton(m_tabWidget);
+    addButton->setObjectName(QStringLiteral("browserNewTabButton"));
+    addButton->setText(QStringLiteral("+"));
+    addButton->setToolTip(tr("New tab"));
+    addButton->setAutoRaise(true);
+    m_tabWidget->setCornerWidget(addButton, Qt::TopRightCorner);
+
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addLayout(toolbar);
-    layout->addWidget(m_view, 1);
+    layout->addWidget(m_tabWidget, 1);
 
-    connect(backButton, &QToolButton::clicked, m_view, &QWebEngineView::back);
-    connect(forwardButton, &QToolButton::clicked, m_view, &QWebEngineView::forward);
-    connect(reloadButton, &QToolButton::clicked, m_view, &QWebEngineView::reload);
+    connect(m_backButton, &QToolButton::clicked, this, [this] {
+        if (auto *view = webView())
+            view->back();
+    });
+    connect(m_forwardButton, &QToolButton::clicked, this, [this] {
+        if (auto *view = webView())
+            view->forward();
+    });
+    connect(m_reloadButton, &QToolButton::clicked, this, [this] {
+        if (auto *view = webView())
+            view->reload();
+    });
     connect(closeButton, &QToolButton::clicked, this, &BrowserView::closeRequested);
+    connect(addButton, &QToolButton::clicked, this, [this] { createTab(); });
     connect(m_urlEdit, &QLineEdit::returnPressed, this, &BrowserView::navigateUserUrl);
-    connect(m_view, &QWebEngineView::urlChanged, this,
-            [this](const QUrl &url) { m_urlEdit->setText(url.toString()); });
-    connect(m_view, &QWebEngineView::loadStarted, this,
-            [this] { emit statusMessage(tr("Loading %1…").arg(m_view->url().toString())); });
-    connect(m_view, &QWebEngineView::loadFinished, this, [this](bool ok) {
-        emit statusMessage(ok ? tr("Loaded %1").arg(m_view->url().toString())
-                              : tr("Failed to load %1").arg(m_view->url().toString()));
+    connect(m_tabWidget, &QTabWidget::currentChanged, this, [this](int) {
+        if (const auto *tab = findTab(QString()))
+            m_urlEdit->setText(tab->view->url().toString());
+        else
+            m_urlEdit->clear();
+        updateToolbar();
+    });
+    connect(m_tabWidget, &QTabWidget::tabCloseRequested, this, [this](int index) {
+        if (index >= 0 && index < m_tabs.size())
+            removeTab(m_tabs.at(index).id);
     });
     connect(m_profile, &QWebEngineProfile::downloadRequested, this,
             &BrowserView::onDownloadRequested);
     connect(m_settings, &BuiltinSettings::changed, this,
             [this] { m_profile->setDownloadPath(m_settings->downloadDirectory()); });
+
+    createTab();
 }
 
 BrowserView::~BrowserView() {
     m_destroyed = true;
-    m_view->stop();
-    delete m_page;
-    delete m_view;
+    for (const auto &tab : m_tabs)
+        tab.view->stop();
+    delete m_tabWidget;
+    for (const auto &tab : m_tabs)
+        delete tab.page;
     delete m_profile;
+}
+
+BrowserView::Tab *BrowserView::findTab(const QString &tabId) {
+    if (tabId.isEmpty()) {
+        const int index = m_tabWidget->currentIndex();
+        if (index < 0 || index >= m_tabs.size())
+            return nullptr;
+        return &*(m_tabs.begin() + index);
+    }
+    for (auto &tab : m_tabs) {
+        if (tab.id == tabId)
+            return &tab;
+    }
+    return nullptr;
+}
+
+const BrowserView::Tab *BrowserView::findTab(const QString &tabId) const {
+    if (tabId.isEmpty()) {
+        const int index = m_tabWidget->currentIndex();
+        return index >= 0 && index < m_tabs.size() ? &m_tabs.at(index) : nullptr;
+    }
+    for (const auto &tab : m_tabs) {
+        if (tab.id == tabId)
+            return &tab;
+    }
+    return nullptr;
+}
+
+int BrowserView::tabIndex(const QString &tabId) const {
+    for (qsizetype i = 0; i < m_tabs.size(); ++i) {
+        if (m_tabs.at(i).id == tabId)
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
+QWebEngineView *BrowserView::webView() const {
+    const auto *tab = findTab(QString());
+    return tab ? tab->view : nullptr;
+}
+
+QWebEnginePage *BrowserView::page() const {
+    const auto *tab = findTab(QString());
+    return tab ? tab->page : nullptr;
+}
+
+QString BrowserView::currentTabId() const {
+    const auto *tab = findTab(QString());
+    return tab ? tab->id : QString();
+}
+
+QString BrowserView::createTab() {
+    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    auto *page = new BrowserPage(m_profile, this);
+    page->settings()->setAttribute(QWebEngineSettings::JavascriptEnabled, true);
+    page->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
+    auto *view = new QWebEngineView();
+    view->setObjectName(QStringLiteral("browserWebView"));
+    view->setAccessibleName(tr("Built-in browser"));
+    view->setPage(page);
+
+    connect(view, &QWebEngineView::titleChanged, this, [this, id](const QString &title) {
+        const int index = tabIndex(id);
+        if (index >= 0)
+            m_tabWidget->setTabText(index, title.isEmpty() ? tr("New tab") : title);
+    });
+    connect(view, &QWebEngineView::urlChanged, this, [this, id](const QUrl &url) {
+        const int index = tabIndex(id);
+        if (index >= 0)
+            m_tabWidget->setTabToolTip(index, url.toString());
+        if (currentTabId() == id)
+            m_urlEdit->setText(url.toString());
+        updateToolbar();
+    });
+    connect(view, &QWebEngineView::loadStarted, this, [this, id] {
+        if (currentTabId() == id) {
+            const auto *tab = findTab(id);
+            if (tab)
+                emit statusMessage(tr("Loading %1…").arg(tab->view->url().toString()));
+        }
+    });
+    connect(view, &QWebEngineView::loadFinished, this, [this, id](bool ok) {
+        updateToolbar();
+        if (currentTabId() != id)
+            return;
+        const auto *tab = findTab(id);
+        if (!tab)
+            return;
+        emit statusMessage(ok ? tr("Loaded %1").arg(tab->view->url().toString())
+                              : tr("Failed to load %1").arg(tab->view->url().toString()));
+    });
+
+    const QSignalBlocker blocker(m_tabWidget);
+    m_tabs.append(Tab{.id = id, .page = page, .view = view});
+    const int index = m_tabWidget->addTab(view, tr("New tab"));
+    m_tabWidget->setTabToolTip(index, id);
+    m_tabWidget->setCurrentIndex(index);
+    view->setUrl(QUrl(QStringLiteral("about:blank")));
+    updateToolbar();
+    return id;
+}
+
+bool BrowserView::removeTab(const QString &tabId) {
+    const int index = tabIndex(tabId);
+    if (index < 0)
+        return false;
+    Tab removed;
+    {
+        const QSignalBlocker blocker(m_tabWidget);
+        m_tabWidget->removeTab(index);
+        removed = m_tabs.takeAt(index);
+    }
+    delete removed.view;
+    delete removed.page;
+    if (const auto *tab = findTab(QString()))
+        m_urlEdit->setText(tab->view->url().toString());
+    else
+        m_urlEdit->clear();
+    updateToolbar();
+    return true;
+}
+
+void BrowserView::updateToolbar() {
+    const auto *tab = findTab(QString());
+    const bool enabled = tab != nullptr;
+    m_backButton->setEnabled(enabled && tab->view->history()->canGoBack());
+    m_forwardButton->setEnabled(enabled && tab->view->history()->canGoForward());
+    m_reloadButton->setEnabled(enabled);
+    m_urlEdit->setEnabled(enabled);
+}
+
+void BrowserView::navigateUserUrl() {
+    const auto *tab = findTab(QString());
+    if (!tab)
+        return;
+    const QUrl url = QUrl::fromUserInput(m_urlEdit->text().trimmed());
+    if (!isWebUrl(url)) {
+        emit statusMessage(tr("Enter a valid HTTP(S) URL."));
+        return;
+    }
+    tab->view->load(url);
 }
 
 bool BrowserView::isWebUrl(const QUrl &url) {
@@ -215,28 +383,49 @@ QString BrowserView::safeFileName(const QString &fileName) {
     return name == QLatin1String(".") || name == QLatin1String("..") ? QString() : name;
 }
 
-void BrowserView::navigateUserUrl() {
-    const QUrl url = QUrl::fromUserInput(m_urlEdit->text().trimmed());
-    if (!isWebUrl(url)) {
-        emit statusMessage(tr("Enter a valid HTTP(S) URL."));
-        return;
-    }
-    m_view->load(url);
-}
-
-void BrowserView::openUrl(const QUrl &url, ResultCallback callback) {
+void BrowserView::openUrl(const QUrl &url, ResultCallback callback, const QString &tabId) {
     if (!isWebUrl(url)) {
         callback(browserError(tr("Only valid HTTP(S) URLs can be opened.")));
         return;
     }
-    emit automationRequested();
+    QString id = tabId;
+    if (m_tabs.isEmpty() && tabId.isEmpty())
+        id = createTab();
+    const auto *tab = findTab(id);
+    if (!tab) {
+        callback(browserError(tr("The requested browser tab does not exist.")));
+        return;
+    }
+    loadUrl(tab->id, url, std::move(callback));
+}
+
+void BrowserView::newTab(const QUrl &url, ResultCallback callback) {
+    if (!url.isEmpty() && !isWebUrl(url)) {
+        callback(browserError(tr("Only valid HTTP(S) URLs can be opened.")));
+        return;
+    }
+    const QString id = createTab();
+    if (url.isEmpty()) {
+        callback(browserSuccess(tabsJson()));
+        return;
+    }
+    loadUrl(id, url, std::move(callback));
+}
+
+void BrowserView::loadUrl(const QString &tabId, const QUrl &url, ResultCallback callback) {
+    const auto *tab = findTab(tabId);
+    if (!tab) {
+        callback(browserError(tr("The requested browser tab does not exist.")));
+        return;
+    }
+    QPointer<QWebEngineView> guardedView(tab->view);
+    QPointer<BrowserView> guardedSelf(this);
     auto done = std::make_shared<bool>(false);
     auto connection = std::make_shared<QMetaObject::Connection>();
     auto *timer = new QTimer(this);
     timer->setSingleShot(true);
-    QPointer<BrowserView> guardedSelf(this);
-    auto finish = [guardedSelf, callback = std::move(callback), done, connection,
-                   timer](const BrowserResult &result) {
+    auto finish = [guardedSelf, guardedView, tabId, callback = std::move(callback), done,
+                   connection, timer](const BrowserResult &result) {
         if (!guardedSelf || guardedSelf->m_destroyed || *done)
             return;
         *done = true;
@@ -244,71 +433,101 @@ void BrowserView::openUrl(const QUrl &url, ResultCallback callback) {
             QObject::disconnect(*connection);
         timer->stop();
         timer->deleteLater();
-        callback(result);
+        if (!guardedView || !guardedSelf->findTab(tabId))
+            callback(browserError(tr("The browser tab was closed before the page loaded.")));
+        else
+            callback(result);
     };
-    *connection = connect(m_view, &QWebEngineView::loadFinished, this,
-                          [this, finish, done, connection](bool ok) {
-                              if (m_destroyed || *done)
+    *connection = connect(guardedView.data(), &QWebEngineView::loadFinished, this,
+                          [guardedSelf, guardedView, tabId, finish, done, connection](bool ok) {
+                              if (!guardedView) {
+                                  finish(browserError(tr("The browser tab was closed.")));
                                   return;
-                              if (*connection) {
-                                  disconnect(*connection);
-                                  *connection = QMetaObject::Connection();
                               }
+                              if (*done)
+                                  return;
+                              disconnect(*connection);
+                              *connection = QMetaObject::Connection();
                               if (!ok) {
                                   finish(browserError(tr("The page could not be loaded.")));
                                   return;
                               }
-                              captureSnapshot([finish, done](const BrowserResult &result) {
-                                  if (!*done)
-                                      finish(result);
-                              });
+                              guardedSelf->captureSnapshot(
+                                  [finish, done](const BrowserResult &result) {
+                                      if (!*done)
+                                          finish(result);
+                                  },
+                                  tabId);
                           });
-    connect(timer, &QTimer::timeout, this, [this, finish, done] {
-        if (m_destroyed || *done)
+    connect(timer, &QTimer::timeout, this, [guardedView, finish, done] {
+        if (*done)
             return;
-        m_view->stop();
+        if (guardedView)
+            guardedView->stop();
         finish(browserError(tr("Timed out while loading the page.")));
     });
     timer->start(45000);
-    m_view->load(url);
+    guardedView->load(url);
 }
 
-void BrowserView::captureSnapshot(ResultCallback callback) {
+void BrowserView::captureSnapshot(ResultCallback callback, const QString &tabId) {
+    const auto *tab = findTab(tabId);
+    if (!tab) {
+        callback(browserError(tr("The requested browser tab does not exist.")));
+        return;
+    }
     QPointer<BrowserView> guardedSelf(this);
-    m_page->runJavaScript(
-        snapshotScript(), [guardedSelf, callback = std::move(callback)](const QVariant &value) {
+    QPointer<QWebEnginePage> guardedPage(tab->page);
+    const QString id = tab->id;
+    guardedPage->runJavaScript(
+        snapshotScript(),
+        [guardedSelf, guardedPage, id, callback = std::move(callback)](const QVariant &value) {
             if (!guardedSelf || guardedSelf->m_destroyed)
                 return;
+            if (!guardedPage || !guardedSelf->findTab(id)) {
+                callback(browserError(tr("The browser tab was closed.")));
+                return;
+            }
             const QString snapshot = value.toString();
             if (snapshot.isEmpty())
                 callback(browserError(tr("The page did not return any readable content.")));
             else
-                callback(browserSuccess(snapshot));
+                callback(browserSuccess(tr("Tab ID: %1\n%2").arg(id, snapshot).left(40000)));
         });
 }
 
-void BrowserView::evaluate(const QString &script, ResultCallback callback) {
+void BrowserView::evaluate(const QString &script, ResultCallback callback, const QString &tabId) {
+    const auto *tab = findTab(tabId);
+    if (!tab) {
+        callback(browserError(tr("The requested browser tab does not exist.")));
+        return;
+    }
     QPointer<BrowserView> guardedSelf(this);
-    m_page->runJavaScript(
-        script, [guardedSelf, callback = std::move(callback)](const QVariant &value) {
-            if (!guardedSelf || guardedSelf->m_destroyed)
-                return;
-            const QVariantMap result = value.toMap();
-            if (result.value(QStringLiteral("ok")).toBool()) {
-                callback(browserSuccess(result.value(QStringLiteral("text")).toString()));
-                return;
-            }
-            const QString error = result.value(QStringLiteral("error")).toString();
-            callback(browserError(error.isEmpty() ? tr("The browser script failed.") : error));
-        });
+    QPointer<QWebEnginePage> guardedPage(tab->page);
+    const QString id = tab->id;
+    guardedPage->runJavaScript(script, [guardedSelf, guardedPage, id,
+                                        callback = std::move(callback)](const QVariant &value) {
+        if (!guardedSelf || guardedSelf->m_destroyed)
+            return;
+        if (!guardedPage || !guardedSelf->findTab(id)) {
+            callback(browserError(tr("The browser tab was closed.")));
+            return;
+        }
+        const QVariantMap result = value.toMap();
+        if (result.value(QStringLiteral("ok")).toBool()) {
+            callback(browserSuccess(result.value(QStringLiteral("text")).toString()));
+            return;
+        }
+        const QString error = result.value(QStringLiteral("error")).toString();
+        callback(browserError(error.isEmpty() ? tr("The browser script failed.") : error));
+    });
 }
 
-void BrowserView::click(const QString &selector, ResultCallback callback) {
+void BrowserView::click(const QString &selector, ResultCallback callback, const QString &tabId) {
     if (selector.trimmed().isEmpty() || selector.size() > 4096) {
         callback(browserError(tr("A valid CSS selector is required.")));
         return;
     }
-    emit automationRequested();
     const QString script = QString::fromUtf8(R"JS((() => {
   let element;
   try {
@@ -324,17 +543,16 @@ void BrowserView::click(const QString &selector, ResultCallback callback) {
   return {ok: true, text: 'Clicked ' + element.tagName.toLowerCase() + (text ? ': ' + text.slice(0, 500) : '')};
 })())JS")
                                .arg(javaScriptString(selector));
-    evaluate(script, std::move(callback));
+    evaluate(script, std::move(callback), tabId);
 }
 
-void BrowserView::enterData(const QString &selector, const QString &value,
-                            ResultCallback callback) {
+void BrowserView::enterData(const QString &selector, const QString &value, ResultCallback callback,
+                            const QString &tabId) {
     if (selector.trimmed().isEmpty() || selector.size() > 4096 || value.size() > 100000) {
         callback(browserError(
             tr("A valid CSS selector and a value of at most 100000 characters are required.")));
         return;
     }
-    emit automationRequested();
     const QString script = QString::fromUtf8(R"JS((() => {
   let element;
   try {
@@ -366,15 +584,20 @@ void BrowserView::enterData(const QString &selector, const QString &value,
   return {ok: true, text: 'Entered data into ' + tag + (element.name ? ' "' + element.name + '"' : '')};
 })())JS")
                                .arg(javaScriptString(selector), javaScriptString(value));
-    evaluate(script, std::move(callback));
+    evaluate(script, std::move(callback), tabId);
 }
 
-void BrowserView::download(const QUrl &url, const QString &fileName, ResultCallback callback) {
+void BrowserView::download(const QUrl &url, const QString &fileName, ResultCallback callback,
+                           const QString &tabId) {
     if (!isWebUrl(url)) {
         callback(browserError(tr("Only valid HTTP(S) URLs can be downloaded.")));
         return;
     }
-    emit automationRequested();
+    const auto *tab = findTab(tabId);
+    if (!tab) {
+        callback(browserError(tr("The requested browser tab does not exist.")));
+        return;
+    }
     const quint64 id = m_nextDownloadId++;
     m_pendingDownloads.append(PendingDownload{
         .id = id,
@@ -393,7 +616,60 @@ void BrowserView::download(const QUrl &url, const QString &fileName, ResultCallb
             return;
         }
     });
-    m_page->download(url, safeFileName(fileName));
+    tab->page->download(url, safeFileName(fileName));
+}
+
+QString BrowserView::tabsJson() const {
+    QJsonArray tabs;
+    const QString activeId = currentTabId();
+    for (const auto &tab : m_tabs) {
+        tabs.append(QJsonObject{
+            {QStringLiteral("id"), tab.id},
+            {QStringLiteral("title"), tab.view->title()},
+            {QStringLiteral("url"), tab.view->url().toString()},
+            {QStringLiteral("active"), tab.id == activeId},
+        });
+    }
+    return QString::fromUtf8(QJsonDocument(tabs).toJson(QJsonDocument::Compact));
+}
+
+void BrowserView::listTabs(const ResultCallback &callback) const {
+    callback(browserSuccess(tabsJson()));
+}
+
+void BrowserView::closeTab(const QString &tabId, const ResultCallback &callback) {
+    const QString id = tabId.isEmpty() ? currentTabId() : tabId;
+    if (id.isEmpty() || !removeTab(id)) {
+        callback(browserError(tr("The requested browser tab does not exist.")));
+        return;
+    }
+    callback(browserSuccess(tabsJson()));
+}
+
+void BrowserView::selectTab(const QString &tabId, ResultCallback callback) {
+    const int index = tabIndex(tabId);
+    if (index < 0) {
+        callback(browserError(tr("The requested browser tab does not exist.")));
+        return;
+    }
+    m_tabWidget->setCurrentIndex(index);
+    captureSnapshot(std::move(callback), tabId);
+}
+
+void BrowserView::showBrowser(const QString &tabId, const ResultCallback &callback) {
+    QString id = tabId;
+    if (m_tabs.isEmpty() && tabId.isEmpty())
+        id = createTab();
+    if (id.isEmpty())
+        id = currentTabId();
+    const int index = tabIndex(id);
+    if (index < 0) {
+        callback(browserError(tr("The requested browser tab does not exist.")));
+        return;
+    }
+    m_tabWidget->setCurrentIndex(index);
+    emit showRequested();
+    callback(browserSuccess(tr("Browser is visible for user input. Tab ID: %1").arg(id)));
 }
 
 std::optional<BrowserView::PendingDownload>

@@ -73,18 +73,24 @@ responses aloud**; the 🔊 button in the chat footer toggles it per session.
 
 ## Built-in browser tools
 
-**Settings → Tools → Built-in** configures okapi's built-in browser. Assistant
-access is off by default; when enabled, the selected capabilities run without
-confirmation prompts and may open HTTP(S) URLs on the public web, localhost, or
-private networks. The individual switches control page opening, clicking,
-form input, and downloads. Downloads go to the chosen folder.
+**Settings → Tools → Built-in** lists the available built-in tools, starting
+with **Browser**. Assistant access is off by default; when enabled, the selected
+capabilities run without confirmation prompts and may open HTTP(S) URLs on the
+public web, localhost, or private networks. The switches control page opening,
+clicking, form input, downloads, tab management, and displaying the browser for
+user input. Downloads go to the chosen folder.
 
-The **Browser** toolbar button opens a closable split view to the right of the
-chat. You and the assistant share the same off-the-record browser profile for
-the session, and assistant actions reveal the panel automatically. Page opening
-returns a bounded Markdown snapshot with text, links, form controls, and CSS
-selectors for subsequent click and form actions. Browser operations are
-serialized so parallel model requests cannot mix page state or results.
+Each chat has its own off-the-record browser profile and independent tabs. The
+assistant can create, list, select, and close tabs using their stable IDs.
+Page opening returns a bounded Markdown snapshot with text, links, form
+controls, and CSS selectors. Operations are serialized per chat so parallel
+model requests cannot mix page state or results.
+
+Browser tools work without showing the panel. The explicit **show browser**
+tool reveals the chat's browser when the assistant needs user input, such as
+credentials. The **Browser** toolbar button toggles the split view for the
+current chat, and switching chats restores that chat's own browser and
+visibility.
 
 ## MCP servers (Model Context Protocol)
 

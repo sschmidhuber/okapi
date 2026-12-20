@@ -5,6 +5,7 @@
 #include "core/chatsession.h"
 #include "core/modeldefaults.h"
 #include "storage/chatdatabase.h"
+#include "ui/browserview.h"
 #include "ui/composer.h"
 #include "ui/mainwindow.h"
 #include "ui/settingsdialog.h"
@@ -653,26 +654,50 @@ void TestMainWindow::browserToggleControlsSplitViewAndCloseButton() {
     QVERIFY(QTest::qWaitForWindowExposed(&window));
     auto *host = window.findChild<QWidget *>(QStringLiteral("browserHost"));
     auto *action = window.toggleBrowserButtonForTest();
-    auto *close = window.findChild<QToolButton *>(QStringLiteral("browserCloseButton"));
-    QVERIFY(host && action && close);
+    QVERIFY(host && action);
     QVERIFY(host->isHidden());
     QVERIFY(!action->isChecked());
 
+    ChatSession *firstSession = window.currentSession();
     action->trigger();
     QVERIFY(!host->isHidden());
     QVERIFY(action->isChecked());
-    QVERIFY(window.builtinSettingsForTest().browserVisible());
-
-    close->click();
+    auto *firstBrowser = window.browserViewForTest();
+    QVERIFY(firstBrowser);
+    auto *firstClose = firstBrowser->findChild<QToolButton *>(QStringLiteral("browserCloseButton"));
+    QVERIFY(firstClose);
+    firstClose->click();
     QVERIFY(host->isHidden());
     QVERIFY(!action->isChecked());
-    QVERIFY(!window.builtinSettingsForTest().browserVisible());
 
     action->trigger();
     QVERIFY(!host->isHidden());
-    window.builtinSettingsForTest().setBrowserVisible(false);
+    window.startNewChat();
+    ChatSession *secondSession = window.currentSession();
+    QVERIFY(secondSession != firstSession);
     QVERIFY(host->isHidden());
     QVERIFY(!action->isChecked());
+    auto *secondBrowser = window.browserViewForTest();
+    QVERIFY(secondBrowser);
+    QVERIFY(secondBrowser != firstBrowser);
+    QVERIFY(secondBrowser->profile() != firstBrowser->profile());
+    QVERIFY(host->isHidden());
+
+    window.selectSessionForTest(firstSession->id());
+    QVERIFY(!host->isHidden());
+    QVERIFY(window.browserViewForTest() == firstBrowser);
+    window.selectSessionForTest(secondSession->id());
+    QVERIFY(host->isHidden());
+    QVERIFY(window.browserViewForTest() == secondBrowser);
+
+    window.builtinSettingsForTest().setAssistantEnabled(true);
+    ToolCall show;
+    show.id = QStringLiteral("call-show-first");
+    show.name = QStringLiteral("builtin__browser_show");
+    QVERIFY(window.builtinManagerForTest().executeToolCall(firstSession, show));
+    QCOMPARE(window.currentSession(), firstSession);
+    QVERIFY(!host->isHidden());
+    QCOMPARE(firstSession->messages().constLast().role, Role::Tool);
 }
 
 // Ctrl+Tab / Ctrl+Shift+Tab switch to the next / previous chat of the

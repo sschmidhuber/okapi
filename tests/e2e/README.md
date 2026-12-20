@@ -48,9 +48,10 @@ the Linux accessibility API, never through pixel comparison.
    that the regulation title was extracted and sent.
 10. **Built-in browser tools** — *Settings → Tools → Built-in* enables
     assistant browser access and sets a download folder. The mock backend
-    drives a complete open → form input → click → download sequence against a
-    loopback page. The test verifies the final answer, the split browser panel,
-    the persisted settings, and the downloaded file contents.
+    drives a complete open → form input → click → download → show sequence
+    against a loopback page. The test verifies the final answer, the browser
+    panel revealed by the explicit show tool, the persisted settings, and the
+    downloaded file contents.
 
 Popup menus (Settings… → Model backends, the model picker menu) cannot be driven with this stack:
 Qt excludes `Qt::Popup` windows such as `QMenu` from the AT-SPI

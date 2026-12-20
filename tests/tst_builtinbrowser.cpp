@@ -7,6 +7,8 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -92,8 +94,11 @@ private slots:
     void clickAndEnterDataOperateOnPage();
     void nativeFormControlsOperateOnPage();
     void downloadUsesConfiguredDirectory();
+    void headlessToolsOnlyShowOnRequest();
+    void multipleTabsCanBeManagedIndependently();
     void managerControlsSchemasAndErrors();
     void managerAppendsBrowserResults();
+    void managerKeepsChatBrowsersIndependent();
 
 private:
     template <typename Operation>
@@ -399,6 +404,7 @@ void TestBuiltinBrowser::downloadUsesConfiguredDirectory() {
     BuiltinSettings settings;
     settings.setDownloadDirectory(dir.path());
     BrowserView view(&settings);
+    QSignalSpy showSpy(&view, &BrowserView::showRequested);
     const BrowserResult result = awaitResult([&](BrowserView::ResultCallback callback) {
         view.download(url(QStringLiteral("/file.txt")), QStringLiteral("../escaped.txt"),
                       std::move(callback));
@@ -409,6 +415,104 @@ void TestBuiltinBrowser::downloadUsesConfiguredDirectory() {
     QVERIFY(file.open(QIODevice::ReadOnly));
     QCOMPARE(file.readAll(), QByteArray("download payload"));
     QVERIFY(result.text.contains(file.fileName()));
+    QCOMPARE(showSpy.count(), 0);
+}
+
+void TestBuiltinBrowser::headlessToolsOnlyShowOnRequest() {
+    if (!httpRenderingAvailable())
+        QSKIP("Plain Qt WebEngine cannot render loopback HTTP in this environment");
+    BuiltinSettings settings;
+    BrowserView view(&settings);
+    QSignalSpy showSpy(&view, &BrowserView::showRequested);
+    BrowserResult result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.openUrl(url(QStringLiteral("/")), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QCOMPARE(showSpy.count(), 0);
+
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.enterData(QStringLiteral("#editable"), QStringLiteral("Ada"), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.click(QStringLiteral("#submitButton"), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    result =
+        awaitResult([&](const BrowserView::ResultCallback &callback) { view.listTabs(callback); });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QCOMPARE(showSpy.count(), 0);
+    QVERIFY(view.isHidden());
+
+    result = awaitResult([&](const BrowserView::ResultCallback &callback) {
+        view.showBrowser(QString(), callback);
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QVERIFY(result.text.contains(view.currentTabId()));
+    QCOMPARE(showSpy.count(), 1);
+}
+
+void TestBuiltinBrowser::multipleTabsCanBeManagedIndependently() {
+    if (!httpRenderingAvailable())
+        QSKIP("Plain Qt WebEngine cannot render loopback HTTP in this environment");
+    BuiltinSettings settings;
+    BrowserView view(&settings);
+    QSignalSpy showSpy(&view, &BrowserView::showRequested);
+    BrowserResult result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.openUrl(url(QStringLiteral("/")), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    const QString firstId = view.currentTabId();
+    auto *firstPage = view.page();
+
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.newTab(url(QStringLiteral("/target")), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QVERIFY(result.text.contains(QStringLiteral("Target page reached")));
+    const QString secondId = view.currentTabId();
+    auto *secondPage = view.page();
+    QVERIFY(firstId != secondId);
+    QCOMPARE(view.tabCount(), 2);
+
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.enterData(QStringLiteral("#editable"), QStringLiteral("Ada"), std::move(callback),
+                       firstId);
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QCOMPARE(evalJs(firstPage, QStringLiteral("document.querySelector('#editable').textContent"))
+                 .toString(),
+             QStringLiteral("Ada"));
+    QCOMPARE(
+        evalJs(secondPage, QStringLiteral("document.querySelector('#editable') === null")).toBool(),
+        true);
+
+    result =
+        awaitResult([&](const BrowserView::ResultCallback &callback) { view.listTabs(callback); });
+    QVERIFY2(result.success, qPrintable(result.error));
+    const QJsonArray tabs = QJsonDocument::fromJson(result.text.toUtf8()).array();
+    QCOMPARE(tabs.size(), 2);
+    QCOMPARE(tabs.at(0).toObject().value(QStringLiteral("id")).toString(), firstId);
+    QCOMPARE(tabs.at(1).toObject().value(QStringLiteral("id")).toString(), secondId);
+    QCOMPARE(tabs.at(1).toObject().value(QStringLiteral("active")).toBool(), true);
+
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.selectTab(firstId, std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QVERIFY(result.text.contains(QStringLiteral("Browser fixture")));
+    QCOMPARE(view.currentTabId(), firstId);
+    result = awaitResult(
+        [&](const BrowserView::ResultCallback &callback) { view.closeTab(secondId, callback); });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QCOMPARE(view.tabCount(), 1);
+    QCOMPARE(view.currentTabId(), firstId);
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.openUrl(url(QStringLiteral("/")), std::move(callback), secondId);
+    });
+    QVERIFY(!result.success);
+    QCOMPARE(view.tabCount(), 1);
+    QCOMPARE(showSpy.count(), 0);
 }
 
 void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
@@ -428,7 +532,7 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
 
     settings.setAssistantEnabled(true);
     const QJsonArray tools = manager.availableTools();
-    QCOMPARE(tools.size(), 4);
+    QCOMPARE(tools.size(), 9);
     QSet<QString> names;
     for (const auto &value : tools)
         names.insert(value.toObject()
@@ -440,6 +544,11 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     QVERIFY(names.contains(QStringLiteral("builtin__browser_click")));
     QVERIFY(names.contains(QStringLiteral("builtin__browser_enter_data")));
     QVERIFY(names.contains(QStringLiteral("builtin__browser_download")));
+    QVERIFY(names.contains(QStringLiteral("builtin__browser_new_tab")));
+    QVERIFY(names.contains(QStringLiteral("builtin__browser_close_tab")));
+    QVERIFY(names.contains(QStringLiteral("builtin__browser_select_tab")));
+    QVERIFY(names.contains(QStringLiteral("builtin__browser_list_tabs")));
+    QVERIFY(names.contains(QStringLiteral("builtin__browser_show")));
 
     call.id = QStringLiteral("call-invalid-url");
     call.arguments =
@@ -462,11 +571,15 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     QCOMPARE(session.messages().size(), 3);
 
     settings.setOpenUrlsEnabled(false);
-    QCOMPARE(manager.availableTools().size(), 3);
+    QCOMPARE(manager.availableTools().size(), 8);
     call.id = QStringLiteral("call-disabled-capability");
     QVERIFY(manager.executeToolCall(&session, call));
     QCOMPARE(session.messages().size(), 4);
     QVERIFY(session.messages().constLast().content.contains(QStringLiteral("disabled")));
+    settings.setTabManagementEnabled(false);
+    QCOMPARE(manager.availableTools().size(), 4);
+    settings.setShowBrowserEnabled(false);
+    QCOMPARE(manager.availableTools().size(), 3);
 }
 
 void TestBuiltinBrowser::managerAppendsBrowserResults() {
@@ -494,8 +607,68 @@ void TestBuiltinBrowser::managerAppendsBrowserResults() {
     QVERIFY(session.messages().at(0).content.contains(QStringLiteral("Browser fixture")));
     QCOMPARE(session.messages().at(1).toolCallId, target.id);
     QVERIFY(session.messages().at(1).content.contains(QStringLiteral("Target page reached")));
-    QCOMPARE(resultSpy.first().at(2).toBool(), false);
-    QCOMPARE(resultSpy.last().at(2).toBool(), false);
+    QCOMPARE(resultSpy.first().at(0).toUuid(), session.id());
+    QCOMPARE(resultSpy.first().at(3).toBool(), false);
+    QCOMPARE(resultSpy.last().at(3).toBool(), false);
+}
+
+void TestBuiltinBrowser::managerKeepsChatBrowsersIndependent() {
+    if (!httpRenderingAvailable())
+        QSKIP("Plain Qt WebEngine cannot render loopback HTTP in this environment");
+    BuiltinSettings settings;
+    settings.setAssistantEnabled(true);
+    BuiltinManager manager(&settings);
+    ChatSession first;
+    ChatSession second;
+    QSignalSpy resultSpy(&manager, &BuiltinManager::toolResultReady);
+    QSignalSpy showSpy(&manager, &BuiltinManager::showBrowserRequested);
+
+    ToolCall openFirst;
+    openFirst.id = QStringLiteral("call-first-open");
+    openFirst.name = QStringLiteral("builtin__browser_open");
+    openFirst.arguments = QJsonObject{{QStringLiteral("url"), url(QStringLiteral("/")).toString()}};
+    ToolCall openSecond = openFirst;
+    openSecond.id = QStringLiteral("call-second-open");
+    openSecond.arguments =
+        QJsonObject{{QStringLiteral("url"), url(QStringLiteral("/target")).toString()}};
+    QVERIFY(manager.executeToolCall(&first, openFirst));
+    QVERIFY(manager.executeToolCall(&second, openSecond));
+    QTRY_VERIFY_WITH_TIMEOUT(resultSpy.count() == 2, 20000);
+
+    auto *firstView = manager.browserView(&first);
+    auto *secondView = manager.browserView(&second);
+    QVERIFY(firstView);
+    QVERIFY(secondView);
+    QVERIFY(firstView != secondView);
+    QVERIFY(firstView->profile());
+    QVERIFY(secondView->profile());
+    QVERIFY(firstView->profile() != secondView->profile());
+    QVERIFY(firstView->page());
+    QVERIFY(secondView->page());
+    QCOMPARE(firstView->page()->url().path(), QStringLiteral("/"));
+    QCOMPARE(secondView->page()->url().path(), QStringLiteral("/target"));
+    QCOMPARE(first.messages().size(), 1);
+    QCOMPARE(second.messages().size(), 1);
+    QCOMPARE(showSpy.count(), 0);
+
+    ToolCall list;
+    list.id = QStringLiteral("call-first-list");
+    list.name = QStringLiteral("builtin__browser_list_tabs");
+    QVERIFY(manager.executeToolCall(&first, list));
+    QTRY_VERIFY_WITH_TIMEOUT(resultSpy.count() == 3, 5000);
+    QCOMPARE(first.messages().size(), 2);
+    QCOMPARE(second.messages().size(), 1);
+    QVERIFY(first.messages().constLast().content.contains(firstView->currentTabId()));
+
+    ToolCall show;
+    show.id = QStringLiteral("call-second-show");
+    show.name = QStringLiteral("builtin__browser_show");
+    QVERIFY(manager.executeToolCall(&second, show));
+    QCOMPARE(resultSpy.count(), 4);
+    QCOMPARE(showSpy.count(), 1);
+    QCOMPARE(showSpy.first().at(0).toUuid(), second.id());
+    QCOMPARE(second.messages().size(), 2);
+    QCOMPARE(first.messages().size(), 2);
 }
 
 int main(int argc, char *argv[]) {

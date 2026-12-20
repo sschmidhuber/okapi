@@ -84,7 +84,9 @@ public:
     [[nodiscard]] QAction *toggleBrowserButtonForTest() const { return m_toggleBrowserButton; }
     [[nodiscard]] BuiltinSettings &builtinSettingsForTest() { return m_builtinSettings; }
     [[nodiscard]] BuiltinManager &builtinManagerForTest() { return m_builtinManager; }
-    [[nodiscard]] BrowserView *browserViewForTest() const { return m_builtinManager.browserView(); }
+    [[nodiscard]] BrowserView *browserViewForTest() {
+        return m_builtinManager.browserView(m_currentSession);
+    }
     // Feeds a detection result for one backend directly, without network.
     void simulateModelsDetectedForTest(const QString &backendId, const QStringList &models) {
         onModelsDetected(backendId, models);
@@ -236,6 +238,8 @@ private slots:
                               const QVector<ToolCall> &toolCalls);
     // Marks the matching tool call finished and persists its status/result.
     void onToolResultReady(const QString &toolName, const QString &resultText, bool isError);
+    void onBuiltinToolResultReady(const QUuid &sessionId, const QString &toolName,
+                                  const QString &resultText, bool isError);
     void onMcpPermissionRequested(const QString &callKey, const QString &serverName,
                                   const QString &toolName, const QJsonObject &arguments);
     void onMcpToolsChanged();
@@ -247,10 +251,12 @@ private:
     // okapi.conf) and keeps the toolbar button's checked state in sync.
     void setSidebarVisible(bool visible);
     void setBrowserVisible(bool visible);
+    void syncBrowserToCurrentSession();
     [[nodiscard]] QJsonArray availableTools() const;
     // Turns the toolbar's promptTemplateButton action into a dropdown
     // button with the template menu (icon, popup mode, menu wiring).
     void setupPromptTemplateButton();
+    void setupBrowserConnections();
     void setupConnections();
     // Creates the window-level QShortcut objects from the sequences in the
     // shortcut registry; reapplyShortcuts() re-creates them after changes.
@@ -422,6 +428,7 @@ private:
     // topics table.
     QVector<StoredTopic> m_topics;
     ChatSession *m_currentSession = nullptr;
+    QHash<QUuid, bool> m_browserVisibility;
     // One in-flight model turn per chat, keyed by session id: chats run in
     // parallel and switching chats never interrupts a running one.
     QHash<QUuid, StreamContext *> m_streams;

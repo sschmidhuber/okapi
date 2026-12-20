@@ -28,7 +28,7 @@
 #      message show its output token throughput ("N t/s") next to the copy
 #      button
 #   7. Settings > Tools > Built-in enables a complete browser tool round-trip:
-#      open, form input, click and download against a loopback page
+#      open, form input, click, download and explicit show against a loopback page
 #
 # Note on menus: Qt excludes Qt::Popup windows (QMenu) from the AT-SPI
 # application tree (QAccessibleApplication::topLevelObjects), so popup

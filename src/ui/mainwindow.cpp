@@ -11,7 +11,6 @@
 #include "core/tooldebug.h"
 #include "core/ttsplayer.h"
 #include "storage/chatdatabase.h"
-#include "ui/browserview.h"
 #include "ui/composer.h"
 #include "ui/settingsdialog.h"
 #include "ui/sidebar.h"
@@ -50,6 +49,7 @@ using okapi::WebChatView;
 #include <QShortcut>
 #include <QSize>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyleHints>
@@ -222,7 +222,7 @@ void MainWindow::setupUi() {
     m_cancelEditButton = m_ui->cancelEditButton;
     m_speakButton = m_ui->speakButton;
 
-    m_ui->browserHostLayout->addWidget(m_builtinManager.browserView());
+    m_ui->browserHostLayout->addWidget(m_builtinManager.browserStack());
     m_ui->contentSplitter->setStretchFactor(0, 1);
     m_ui->contentSplitter->setStretchFactor(1, 1);
     m_ui->contentSplitter->setSizes({700, 500});
@@ -260,7 +260,7 @@ void MainWindow::setupUi() {
     setStatusBase(tr("Ready"));
     // Restore the sidebar visibility persisted across restarts.
     setSidebarVisible(m_uiSettings.sidebarVisible());
-    setBrowserVisible(m_builtinSettings.browserVisible());
+    syncBrowserToCurrentSession();
 }
 
 QJsonArray MainWindow::availableTools() const {
@@ -272,12 +272,24 @@ QJsonArray MainWindow::availableTools() const {
 }
 
 void MainWindow::setBrowserVisible(bool visible) {
+    if (!m_currentSession) {
+        m_ui->browserHost->hide();
+        m_toggleBrowserButton->setChecked(false);
+        return;
+    }
+    m_browserVisibility.insert(m_currentSession->id(), visible);
+    syncBrowserToCurrentSession();
+    if (visible && m_ui->contentSplitter->sizes().constLast() == 0)
+        m_ui->contentSplitter->setSizes({700, 500});
+}
+
+void MainWindow::syncBrowserToCurrentSession() {
+    const QUuid id = m_currentSession ? m_currentSession->id() : QUuid();
+    const bool visible = !id.isNull() && m_browserVisibility.value(id, false);
+    m_builtinManager.setCurrentSession(m_currentSession, visible);
     m_ui->browserHost->setVisible(visible);
     if (m_toggleBrowserButton->isChecked() != visible)
         m_toggleBrowserButton->setChecked(visible);
-    m_builtinSettings.setBrowserVisible(visible);
-    if (visible && m_ui->contentSplitter->sizes().constLast() == 0)
-        m_ui->contentSplitter->setSizes({700, 500});
 }
 
 void MainWindow::toggleSidebar() {
@@ -381,22 +393,34 @@ void MainWindow::onPromptTemplateMenuTriggered(QAction *action) {
     m_composer->focusInput();
 }
 
+void MainWindow::setupBrowserConnections() {
+    connect(m_toggleBrowserButton, &QAction::triggered, this,
+            [this](bool checked) { setBrowserVisible(checked); });
+    connect(&m_builtinManager, &BuiltinManager::closeBrowserRequested, this,
+            [this](const QUuid &id) {
+                m_browserVisibility.insert(id, false);
+                if (m_currentSession && m_currentSession->id() == id)
+                    setBrowserVisible(false);
+            });
+    connect(&m_builtinManager, &BuiltinManager::showBrowserRequested, this,
+            [this](const QUuid &id) {
+                auto *session = sessionForTest(id);
+                if (!session)
+                    return;
+                if (m_currentSession != session)
+                    onSessionSelected(id);
+                setBrowserVisible(true);
+            });
+    connect(&m_builtinManager, &BuiltinManager::statusMessage, this,
+            [this](const QString &message) { showTransientStatus(message, 5000); });
+    connect(&m_builtinManager, &BuiltinManager::toolResultReady, this,
+            &MainWindow::onBuiltinToolResultReady);
+}
+
 void MainWindow::setupConnections() {
     connect(m_newChatButton, &QAction::triggered, this, &MainWindow::onNewChat);
     connect(m_toggleSidebarButton, &QAction::triggered, this, &MainWindow::toggleSidebar);
-    connect(m_toggleBrowserButton, &QAction::triggered, this,
-            [this](bool checked) { setBrowserVisible(checked); });
-    connect(m_builtinManager.browserView(), &BrowserView::closeRequested, this,
-            [this] { setBrowserVisible(false); });
-    connect(&m_builtinManager, &BuiltinManager::automationRequested, this,
-            [this] { setBrowserVisible(true); });
-    connect(m_builtinManager.browserView(), &BrowserView::statusMessage, this,
-            [this](const QString &message) { showTransientStatus(message, 5000); });
-    connect(&m_builtinSettings, &BuiltinSettings::changed, this, [this] {
-        const bool visible = !m_ui->browserHost->isHidden();
-        if (visible != m_builtinSettings.browserVisible())
-            setBrowserVisible(m_builtinSettings.browserVisible());
-    });
+    setupBrowserConnections();
     createWindowShortcuts();
     m_composer->setDictateSequence(m_shortcuts.sequence(QStringLiteral("dictate")));
     m_composer->setPromptTriggerSequence(m_shortcuts.sequence(QStringLiteral("promptTemplates")));
@@ -570,8 +594,6 @@ void MainWindow::setupConnections() {
                                     5000);
                 onMcpToolsChanged();
             });
-    connect(&m_builtinManager, &BuiltinManager::toolResultReady, this,
-            &MainWindow::onToolResultReady);
     connect(&m_mcpManager, &McpManager::toolResultReady, this, &MainWindow::onToolResultReady);
     connect(&m_mcpManager, &McpManager::toolCallFailed, this,
             [this](const QString &toolName, const QString &error) {
@@ -618,6 +640,8 @@ void MainWindow::createSession(const QString &backendId, const QString &model) {
         effectiveModel = lastModelForBackend(effectiveBackendId);
 
     auto *session = new ChatSession(tr("New chat"), effectiveBackendId, this);
+    connect(session, &QObject::destroyed, this,
+            [this, id = session->id()] { m_browserVisibility.remove(id); });
     if (!effectiveModel.isEmpty())
         session->setModel(effectiveModel);
     // The session starts empty and every message is persisted live, so the
@@ -673,6 +697,7 @@ void MainWindow::onSessionSelected(const QUuid &id) {
     if (m_currentSession)
         loadInitialMessages(m_currentSession);
     m_chatView->setSession(m_currentSession);
+    syncBrowserToCurrentSession();
     m_sidebar->selectSession(id);
     // The composer now shows the newly selected chat's unsent draft.
     loadDraftIntoComposer();
@@ -1509,6 +1534,7 @@ bool MainWindow::openDatabase() {
         if (id.isNull())
             continue;
         auto *session = new ChatSession(id, stored.title, stored.backendId, this);
+        connect(session, &QObject::destroyed, this, [this, id] { m_browserVisibility.remove(id); });
         session->setModel(stored.model);
         session->setCreatedAt(stored.createdAt);
         session->setLastActivityAt(stored.lastActivityAt);
@@ -2560,6 +2586,16 @@ void MainWindow::onToolResultReady(const QString &toolName, const QString &resul
     // Mark the matching tool call finished on the assistant message that
     // requested it; the chat repaints the element without the spinner.
     if (markRunningToolCallResult(toolName, resultText, isError))
+        return;
+    showTransientStatus(isError ? tr("Tool \"%1\" failed.").arg(toolName)
+                                : tr("Tool \"%1\" finished.").arg(toolName),
+                        5000);
+}
+
+void MainWindow::onBuiltinToolResultReady(const QUuid &sessionId, const QString &toolName,
+                                          const QString &resultText, bool isError) {
+    if (auto *session = sessionForTest(sessionId);
+        session && markRunningToolCallResultIn(session, toolName, resultText, isError))
         return;
     showTransientStatus(isError ? tr("Tool \"%1\" failed.").arg(toolName)
                                 : tr("Tool \"%1\" finished.").arg(toolName),

@@ -46,6 +46,7 @@ BROWSER_OPEN_TOOL = "builtin__browser_open"
 BROWSER_ENTER_TOOL = "builtin__browser_enter_data"
 BROWSER_CLICK_TOOL = "builtin__browser_click"
 BROWSER_DOWNLOAD_TOOL = "builtin__browser_download"
+BROWSER_SHOW_TOOL = "builtin__browser_show"
 BROWSER_TRIGGER = "use the browser"
 TOOL_NAME = "Mock MCP__echo"
 TOOL_TRIGGER = "use the tool"
@@ -377,7 +378,11 @@ function runBrowserAction() {
                 return "failed"
             url = f"http://127.0.0.1:{self.server.server_address[1]}/browser-file.txt"
             return BROWSER_DOWNLOAD_TOOL, {"url": url, "filename": "e2e-download.txt"}
-        if "Downloaded to" in latest and "e2e-download.txt" in latest:
+        if count == 4:
+            if "Downloaded to" in latest and "e2e-download.txt" in latest:
+                return BROWSER_SHOW_TOOL, {}
+            return "failed"
+        if count == 5 and "Browser is visible for user input" in latest:
             return "final"
         return "failed"
 

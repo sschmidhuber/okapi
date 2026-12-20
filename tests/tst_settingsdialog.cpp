@@ -257,10 +257,14 @@ void TestSettingsDialog::builtinPageConfiguresBrowser() {
     QVERIFY(page);
     auto *assistant = page->findChild<QCheckBox *>(QStringLiteral("assistantEnabledBox"));
     auto *openUrls = page->findChild<QCheckBox *>(QStringLiteral("openUrlsBox"));
-    auto *visible = page->findChild<QCheckBox *>(QStringLiteral("browserVisibleBox"));
+    auto *tabs = page->findChild<QCheckBox *>(QStringLiteral("tabManagementBox"));
+    auto *show = page->findChild<QCheckBox *>(QStringLiteral("showBrowserBox"));
     auto *capabilities = page->findChild<QGroupBox *>(QStringLiteral("capabilitiesGroup"));
     auto *directory = page->findChild<QLineEdit *>(QStringLiteral("downloadDirectoryEdit"));
-    QVERIFY(assistant && openUrls && visible && capabilities && directory);
+    auto *toolList = page->findChild<QListWidget *>(QStringLiteral("toolsList"));
+    QVERIFY(assistant && openUrls && tabs && show && capabilities && directory && toolList);
+    QCOMPARE(toolList->count(), 1);
+    QCOMPARE(toolList->item(0)->text(), QStringLiteral("Browser"));
     QVERIFY(!assistant->isChecked());
     QVERIFY(!capabilities->isEnabled());
 
@@ -269,8 +273,10 @@ void TestSettingsDialog::builtinPageConfiguresBrowser() {
     QVERIFY(capabilities->isEnabled());
     openUrls->setChecked(false);
     QVERIFY(!m_builtinSettings.openUrlsEnabled());
-    visible->setChecked(true);
-    QVERIFY(m_builtinSettings.browserVisible());
+    tabs->setChecked(false);
+    QVERIFY(!m_builtinSettings.tabManagementEnabled());
+    show->setChecked(false);
+    QVERIFY(!m_builtinSettings.showBrowserEnabled());
 
     QTemporaryDir dir;
     QVERIFY(dir.isValid());

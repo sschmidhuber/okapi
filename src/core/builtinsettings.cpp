@@ -8,11 +8,12 @@ namespace okapi {
 namespace {
 
 constexpr auto kAssistantEnabledKey = "builtin/assistantEnabled";
-constexpr auto kBrowserVisibleKey = "builtin/browserVisible";
 constexpr auto kOpenUrlsEnabledKey = "builtin/openUrlsEnabled";
 constexpr auto kClickingEnabledKey = "builtin/clickingEnabled";
 constexpr auto kFormsEnabledKey = "builtin/formsEnabled";
 constexpr auto kDownloadsEnabledKey = "builtin/downloadsEnabled";
+constexpr auto kTabManagementEnabledKey = "builtin/tabManagementEnabled";
+constexpr auto kShowBrowserEnabledKey = "builtin/showBrowserEnabled";
 constexpr auto kDownloadDirectoryKey = "builtin/downloadDirectory";
 
 QString defaultDownloadDirectory() {
@@ -29,14 +30,6 @@ void BuiltinSettings::setAssistantEnabled(bool enabled) {
     if (m_assistantEnabled == enabled)
         return;
     m_assistantEnabled = enabled;
-    save();
-    emit changed();
-}
-
-void BuiltinSettings::setBrowserVisible(bool visible) {
-    if (m_browserVisible == visible)
-        return;
-    m_browserVisible = visible;
     save();
     emit changed();
 }
@@ -73,6 +66,22 @@ void BuiltinSettings::setDownloadsEnabled(bool enabled) {
     emit changed();
 }
 
+void BuiltinSettings::setTabManagementEnabled(bool enabled) {
+    if (m_tabManagementEnabled == enabled)
+        return;
+    m_tabManagementEnabled = enabled;
+    save();
+    emit changed();
+}
+
+void BuiltinSettings::setShowBrowserEnabled(bool enabled) {
+    if (m_showBrowserEnabled == enabled)
+        return;
+    m_showBrowserEnabled = enabled;
+    save();
+    emit changed();
+}
+
 void BuiltinSettings::setDownloadDirectory(const QString &directory) {
     const QString cleaned = directory.trimmed().isEmpty() ? defaultDownloadDirectory()
                                                           : QDir::cleanPath(directory.trimmed());
@@ -85,11 +94,14 @@ void BuiltinSettings::setDownloadDirectory(const QString &directory) {
 
 void BuiltinSettings::load(QSettings &settings) {
     m_assistantEnabled = settings.value(QString::fromLatin1(kAssistantEnabledKey), false).toBool();
-    m_browserVisible = settings.value(QString::fromLatin1(kBrowserVisibleKey), false).toBool();
     m_openUrlsEnabled = settings.value(QString::fromLatin1(kOpenUrlsEnabledKey), true).toBool();
     m_clickingEnabled = settings.value(QString::fromLatin1(kClickingEnabledKey), true).toBool();
     m_formsEnabled = settings.value(QString::fromLatin1(kFormsEnabledKey), true).toBool();
     m_downloadsEnabled = settings.value(QString::fromLatin1(kDownloadsEnabledKey), true).toBool();
+    m_tabManagementEnabled =
+        settings.value(QString::fromLatin1(kTabManagementEnabledKey), true).toBool();
+    m_showBrowserEnabled =
+        settings.value(QString::fromLatin1(kShowBrowserEnabledKey), true).toBool();
     m_downloadDirectory =
         settings.value(QString::fromLatin1(kDownloadDirectoryKey), defaultDownloadDirectory())
             .toString();
@@ -100,11 +112,12 @@ void BuiltinSettings::load(QSettings &settings) {
 
 void BuiltinSettings::save(QSettings &settings) const {
     settings.setValue(QString::fromLatin1(kAssistantEnabledKey), m_assistantEnabled);
-    settings.setValue(QString::fromLatin1(kBrowserVisibleKey), m_browserVisible);
     settings.setValue(QString::fromLatin1(kOpenUrlsEnabledKey), m_openUrlsEnabled);
     settings.setValue(QString::fromLatin1(kClickingEnabledKey), m_clickingEnabled);
     settings.setValue(QString::fromLatin1(kFormsEnabledKey), m_formsEnabled);
     settings.setValue(QString::fromLatin1(kDownloadsEnabledKey), m_downloadsEnabled);
+    settings.setValue(QString::fromLatin1(kTabManagementEnabledKey), m_tabManagementEnabled);
+    settings.setValue(QString::fromLatin1(kShowBrowserEnabledKey), m_showBrowserEnabled);
     settings.setValue(QString::fromLatin1(kDownloadDirectoryKey), m_downloadDirectory);
 }
 
