@@ -1008,7 +1008,7 @@ void CliRunner::onFinished(const QUuid &messageId) {
     m_session->setReasoningStreaming(messageId, false);
     if (m_runningTools) {
         persistStreamResult(messageId, content, -1.0);
-        if (m_format != CliFormat::Json && !content.isEmpty() &&
+        if (m_format != CliFormat::Json && m_streamedLength > 0 &&
             !content.endsWith(QLatin1Char('\n'))) {
             *m_out << QLatin1Char('\n');
             m_out->flush();
@@ -1216,6 +1216,12 @@ void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) 
                 break;
             }
         }
+        m_out->flush();
+        return;
+    }
+    if (content.isEmpty()) {
+        if (terminalMarkdown())
+            finishMarkdownStream();
         m_out->flush();
         return;
     }
