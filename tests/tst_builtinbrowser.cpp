@@ -97,6 +97,7 @@ private slots:
     void headlessToolsOnlyShowOnRequest();
     void multipleTabsCanBeManagedIndependently();
     void managerControlsSchemasAndErrors();
+    void managerHeadlessModeOmitsBrowserPanel();
     void managerAppendsBrowserResults();
     void managerKeepsChatBrowsersIndependent();
 
@@ -580,6 +581,37 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     QCOMPARE(manager.availableTools().size(), 4);
     settings.setShowBrowserEnabled(false);
     QCOMPARE(manager.availableTools().size(), 3);
+}
+
+void TestBuiltinBrowser::managerHeadlessModeOmitsBrowserPanel() {
+    BuiltinSettings settings;
+    settings.setAssistantEnabled(true);
+    BuiltinManager manager(&settings);
+    manager.setHeadless(true);
+
+    const QJsonArray tools = manager.availableTools();
+    QCOMPARE(tools.size(), 8);
+    for (const auto &value : tools) {
+        const QString name = value.toObject()
+                                 .value(QStringLiteral("function"))
+                                 .toObject()
+                                 .value(QStringLiteral("name"))
+                                 .toString();
+        QVERIFY(name != QLatin1String("builtin__browser_show"));
+    }
+
+    ChatSession session;
+    ToolCall show;
+    show.id = QStringLiteral("call-show-headless");
+    show.name = QStringLiteral("builtin__browser_show");
+    QSignalSpy resultSpy(&manager, &BuiltinManager::toolResultReady);
+    QSignalSpy showSpy(&manager, &BuiltinManager::showBrowserRequested);
+    QVERIFY(manager.executeToolCall(&session, show));
+    QCOMPARE(session.messages().size(), 1);
+    QVERIFY(session.messages().constLast().content.contains(QStringLiteral("GUI mode")));
+    QCOMPARE(resultSpy.count(), 1);
+    QVERIFY(resultSpy.first().at(3).toBool());
+    QCOMPARE(showSpy.count(), 0);
 }
 
 void TestBuiltinBrowser::managerAppendsBrowserResults() {

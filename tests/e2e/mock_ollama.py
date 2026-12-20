@@ -380,7 +380,11 @@ function runBrowserAction() {
             return BROWSER_DOWNLOAD_TOOL, {"url": url, "filename": "e2e-download.txt"}
         if count == 4:
             if "Downloaded to" in latest and "e2e-download.txt" in latest:
-                return BROWSER_SHOW_TOOL, {}
+                show_offered = any(
+                    (tool.get("function") or {}).get("name") == BROWSER_SHOW_TOOL
+                    for tool in request.get("tools") or []
+                )
+                return (BROWSER_SHOW_TOOL, {}) if show_offered else "final"
             return "failed"
         if count == 5 and "Browser is visible for user input" in latest:
             return "final"

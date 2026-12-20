@@ -86,6 +86,7 @@ set(OKAPI_CORE_SOURCES
     core/uisettings.cpp
     core/builtinsettings.h
     core/builtinsettings.cpp
+    core/builtinprovider.h
     core/sentencesplitter.h
     core/sentencesplitter.cpp
     core/tooldebug.h

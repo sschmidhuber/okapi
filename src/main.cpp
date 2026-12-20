@@ -4,12 +4,13 @@
 #include "core/apppaths.h"
 #include "core/backendconfig.h"
 #include "core/backendregistry.h"
+#include "core/builtinsettings.h"
 #include "core/mcpregistry.h"
 #include "core/mcpserverconfig.h"
 #include "storage/chatdatabase.h"
+#include "ui/builtinmanager.h"
 
 #include <QApplication>
-#include <QCoreApplication>
 #include <QDir>
 #include <QSettings>
 #include <QStandardPaths>
@@ -105,17 +106,24 @@ int main(int argc, char *argv[]) {
     // or a command like "ls"); without arguments it opens the main window.
     // Both modes share the same application/organization name, so the CLI
     // reads and writes the same database and config as the GUI.
-    if (argc > 1) {
-        QCoreApplication app(argc, argv);
-        QCoreApplication::setApplicationName(QStringLiteral("okapi"));
-        QCoreApplication::setOrganizationName(QStringLiteral("sschmidhuber"));
-        QCoreApplication::setApplicationVersion(QStringLiteral(OKAPI_VERSION));
-        return okapi::runCli();
-    }
+    const bool cliMode = argc > 1;
+    if (cliMode && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
 
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("okapi"));
     QApplication::setOrganizationName(QStringLiteral("sschmidhuber"));
+    QApplication::setApplicationVersion(QStringLiteral(OKAPI_VERSION));
+    if (qEnvironmentVariableIsSet("OKAPI_E2E_MOCK_BACKEND"))
+        seedE2eMockBackend();
+    if (cliMode) {
+        okapi::BuiltinSettings builtinSettings;
+        QSettings settings(okapi::defaultConfigPath(), QSettings::IniFormat);
+        builtinSettings.load(settings);
+        okapi::BuiltinManager builtinManager(&builtinSettings);
+        builtinManager.setHeadless(true);
+        return okapi::runCli(&builtinManager);
+    }
     // The display name is what Qt appends to the window title when the title
     // does not already end with it (QPlatformWindow); keep it in sync with
     // the title "Okapi" so the title bar shows just "Okapi", not
@@ -125,9 +133,6 @@ int main(int argc, char *argv[]) {
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/resources/icons/okapi.png")));
 
     applyDesktopStyle(app);
-
-    if (qEnvironmentVariableIsSet("OKAPI_E2E_MOCK_BACKEND"))
-        seedE2eMockBackend();
 
     okapi::MainWindow window;
     window.show();

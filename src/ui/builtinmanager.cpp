@@ -66,7 +66,7 @@ bool isKnownTool(const QString &name) {
 } // namespace
 
 BuiltinManager::BuiltinManager(BuiltinSettings *settings, QObject *parent)
-    : QObject(parent), m_settings(settings), m_browserStack(new QStackedWidget()) {
+    : BuiltinToolProvider(parent), m_settings(settings), m_browserStack(new QStackedWidget()) {
     m_browserStack->setObjectName(QStringLiteral("browserSessionStack"));
     connect(m_settings, &BuiltinSettings::changed, this, &BuiltinManager::toolsChanged);
 }
@@ -230,7 +230,7 @@ QJsonArray BuiltinManager::availableTools() const {
                "the active tab, without showing the panel."),
             QJsonObject{}, QJsonArray{}));
     }
-    if (m_settings->showBrowserEnabled()) {
+    if (!m_headless && m_settings->showBrowserEnabled()) {
         tools.append(toolSchema(
             QString::fromLatin1(kShowTool),
             tr("Show this chat's browser panel so the user can interact with it, for example to "
@@ -257,7 +257,7 @@ bool BuiltinManager::capabilityEnabled(const QString &toolName) const {
     if (isTabManagementTool(toolName))
         return m_settings->tabManagementEnabled();
     if (toolName == QLatin1String(kShowTool))
-        return m_settings->showBrowserEnabled();
+        return !m_headless && m_settings->showBrowserEnabled();
     return false;
 }
 
@@ -268,6 +268,11 @@ bool BuiltinManager::executeToolCall(ChatSession *session, const ToolCall &call)
         return false;
     if (!isKnownTool(call.name)) {
         appendResult(session, call, tr("Unknown built-in tool \"%1\".").arg(call.name), true);
+        return true;
+    }
+    if (m_headless && call.name == QLatin1String(kShowTool)) {
+        appendResult(session, call, tr("Showing the browser panel is only available in GUI mode."),
+                     true);
         return true;
     }
     if (!capabilityEnabled(call.name)) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/builtinprovider.h"
 #include "core/message.h"
 
 #include <QHash>
@@ -17,7 +18,7 @@ class BrowserView;
 class BuiltinSettings;
 class ChatSession;
 
-class BuiltinManager : public QObject {
+class BuiltinManager : public BuiltinToolProvider {
     Q_OBJECT
 
 public:
@@ -27,17 +28,16 @@ public:
     [[nodiscard]] QStackedWidget *browserStack() const { return m_browserStack; }
     [[nodiscard]] BrowserView *browserView(ChatSession *session);
     void setCurrentSession(ChatSession *session, bool create = false);
-    [[nodiscard]] QJsonArray availableTools() const;
+    void setHeadless(bool headless) { m_headless = headless; }
+    [[nodiscard]] QJsonArray availableTools() const override;
     [[nodiscard]] static bool handlesToolCall(const QString &name);
-    bool executeToolCall(ChatSession *session, const ToolCall &call);
+    bool executeToolCall(ChatSession *session, const ToolCall &call) override;
 
 signals:
     void toolsChanged();
     void showBrowserRequested(const QUuid &sessionId);
     void closeBrowserRequested(const QUuid &sessionId);
     void statusMessage(const QString &message);
-    void toolResultReady(const QUuid &sessionId, const QString &toolName, const QString &resultText,
-                         bool isError);
 
 private:
     struct PendingOperation {
@@ -63,6 +63,7 @@ private:
     QStackedWidget *m_browserStack;
     QHash<QUuid, SessionState *> m_sessions;
     QUuid m_currentSessionId;
+    bool m_headless = false;
     bool m_destroyed = false;
 };
 

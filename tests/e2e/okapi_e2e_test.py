@@ -38,6 +38,7 @@
 
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 import urllib.request
@@ -430,6 +431,35 @@ class OkapiE2E(unittest.TestCase):
 
             downloaded = os.path.join(download_dir, "e2e-download.txt")
             WebDriverWait(self.driver, 10).until(lambda d: os.path.exists(downloaded))
+            with open(downloaded, "rb") as download_file:
+                self.assertEqual(download_file.read(), b"browser download payload")
+
+            os.remove(downloaded)
+            env = os.environ.copy()
+            env["QT_QPA_PLATFORM"] = "offscreen"
+            env.pop("OKAPI_E2E_MOCK_BACKEND", None)
+            env.pop("OKAPI_E2E_MOCK_MCP", None)
+            cli = subprocess.run(
+                [
+                    os.environ["OKAPI_E2E_APP"],
+                    "-n",
+                    "-m",
+                    "mock-model",
+                    "Please use the browser for me.",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=180,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(
+                cli.returncode,
+                0,
+                msg=f"CLI stdout:\n{cli.stdout}\nCLI stderr:\n{cli.stderr}",
+            )
+            self.assertIn(BROWSER_REPLY_TEXT, cli.stdout)
+            self.assertNotIn(BROWSER_FAILURE_TEXT, cli.stdout)
             with open(downloaded, "rb") as download_file:
                 self.assertEqual(download_file.read(), b"browser download payload")
 

@@ -249,6 +249,11 @@ the window. It uses the same backends, system prompt and chat database as the
 GUI, so chats started on the command line show up in the sidebar and vice
 versa.
 
+Built-in tools enabled under **Settings → Tools → Built-in** are also available
+to models in CLI mode. The browser runs headlessly with the same per-chat tool
+settings and download folder; the tool that displays the browser panel for user
+input is only offered in the GUI. MCP tools remain GUI-only.
+
 ```bash
 okapi [options] <user message>   # send a message, print the answer
 okapi [options] chats            # list all chats with their session IDs
