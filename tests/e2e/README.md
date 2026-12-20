@@ -39,6 +39,13 @@ the Linux accessibility API, never through pixel comparison.
    "Show throughput (t/s)". The change persists to `okapi.conf` (`[ui]`
    group) and the finished assistant message immediately shows its output
    throughput ("N t/s") next to the copy button.
+8. **Office attachments** — the real file dialog attaches `das-alte-buch.odt`,
+   `der-letzte-bahnhof.docx` and `Zeitungsartikel.odt` from `tests/fixtures`.
+   Their chips remain visible after sending, and the mock backend verifies a
+   distinctive extracted-text marker from each document.
+9. **PDF attachments** — `EU AI Act.pdf` is attached through the same dialog.
+   Its filename remains visible in the chat and the mock backend verifies
+   that the regulation title was extracted and sent.
 
 Popup menus (Settings… → Model backends, the model picker menu) cannot be driven with this stack:
 Qt excludes `Qt::Popup` windows such as `QMenu` from the AT-SPI
@@ -71,6 +78,7 @@ Prerequisites (Debian/Ubuntu package names):
 
 ```
 sudo apt install at-spi2-core xvfb dbus-x11 python3-pip python3-venv \
+     libpoppler-cpp-dev libarchive-dev \
      gir1.2-atspi-2.0 gir1.2-gtk-3.0 python3-gi python3-pyatspi
 ```
 
