@@ -906,8 +906,11 @@ int CliRunner::streamTurn() {
     QEventLoop loop;
     m_loop = &loop;
     m_exitCode = -1;
-    if (terminalMarkdown())
-        resetMarkdownStream();
+    if (terminalMarkdown()) {
+        m_mdStream = std::make_unique<TerminalMarkdownStream>(colorOutput);
+        m_mdRendered.clear();
+        m_mdEmitted = 0;
+    }
     connect(backend.get(), &IBackend::tokenReceived, this, &CliRunner::onTokenReceived);
     connect(backend.get(), &IBackend::reasoningReceived, this, &CliRunner::onReasoningReceived);
     connect(backend.get(), &IBackend::finished, this, &CliRunner::onFinished);
@@ -939,8 +942,11 @@ void CliRunner::sendBackendRound(const QUuid &continueMessageId) {
     m_backend->sendMessage(m_session, m_model, continueMessageId);
     if (m_session->messages().size() > countBefore) {
         const Message &assistant = m_session->messages().constLast();
-        if (assistant.role == Role::Assistant)
+        if (assistant.role == Role::Assistant) {
+            if (assistant.id != m_streamedMessageId)
+                m_streamedLength = 0;
             m_streamedMessageId = assistant.id;
+        }
     }
 }
 
@@ -964,19 +970,17 @@ void CliRunner::onTokenReceived(const QUuid &messageId, const QString &accumulat
     }
     if (m_format == CliFormat::Json)
         return;
-    beginAssistantMessageOutput(messageId);
     if (accumulated.size() < m_streamedLength)
         m_streamedLength = 0;
     const QString delta = accumulated.mid(m_streamedLength);
     m_streamedLength = accumulated.size();
-    if (!accumulated.isEmpty())
-        m_outputNeedsNewline = !accumulated.endsWith(QLatin1Char('\n'));
     if (terminalMarkdown()) {
         // Rendered markdown streams line by line.
         feedMarkdownDelta(delta);
         return;
     }
-    writeAssistantOutput(delta);
+    *m_out << delta;
+    m_out->flush();
 }
 
 void CliRunner::onReasoningReceived(const QUuid &messageId, const QString &accumulated) {
@@ -1004,6 +1008,11 @@ void CliRunner::onFinished(const QUuid &messageId) {
     m_session->setReasoningStreaming(messageId, false);
     if (m_runningTools) {
         persistStreamResult(messageId, content, -1.0);
+        if (m_format != CliFormat::Json && !content.isEmpty() &&
+            !content.endsWith(QLatin1Char('\n'))) {
+            *m_out << QLatin1Char('\n');
+            m_out->flush();
+        }
         return;
     }
     double tokensPerSecond = -1.0;
@@ -1172,35 +1181,6 @@ void CliRunner::printDocument(const QByteArray &document) {
     m_out->flush();
 }
 
-void CliRunner::beginAssistantMessageOutput(const QUuid &messageId) {
-    if (m_outputMessageId == messageId)
-        return;
-    if (!m_outputMessageId.isNull()) {
-        if (terminalMarkdown())
-            finishMarkdownStream();
-        if (m_outputNeedsNewline)
-            writeAssistantOutput(QStringLiteral("\n"));
-    }
-    m_outputMessageId = messageId;
-    m_streamedLength = 0;
-    m_outputNeedsNewline = false;
-    if (terminalMarkdown())
-        resetMarkdownStream();
-}
-
-void CliRunner::writeAssistantOutput(const QString &text) {
-    if (text.isEmpty())
-        return;
-    *m_out << text;
-    m_out->flush();
-}
-
-void CliRunner::resetMarkdownStream() {
-    m_mdStream = std::make_unique<TerminalMarkdownStream>(colorOutput);
-    m_mdRendered.clear();
-    m_mdEmitted = 0;
-}
-
 void CliRunner::feedMarkdownDelta(const QString &delta) {
     if (!m_mdStream || delta.isEmpty())
         return;
@@ -1219,12 +1199,12 @@ void CliRunner::finishMarkdownStream() {
 void CliRunner::writeNewRendered() {
     if (m_mdEmitted >= m_mdRendered.size())
         return;
-    writeAssistantOutput(m_mdRendered.mid(m_mdEmitted));
+    *m_out << m_mdRendered.mid(m_mdEmitted);
     m_mdEmitted = m_mdRendered.size();
+    m_out->flush();
 }
 
 void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) {
-    beginAssistantMessageOutput(messageId);
     if (m_format == CliFormat::Json) {
         for (const auto &message : m_session->messages()) {
             if (message.id == messageId) {
@@ -1247,13 +1227,10 @@ void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) 
     }
     if (m_streamedLength == 0) {
         // The backend finished without emitting tokens: print the content.
-        writeAssistantOutput(content);
-        m_outputNeedsNewline = !content.isEmpty() && !content.endsWith(QLatin1Char('\n'));
+        *m_out << content;
     }
-    if (!content.endsWith(QLatin1Char('\n'))) {
-        writeAssistantOutput(QStringLiteral("\n"));
-        m_outputNeedsNewline = false;
-    }
+    if (!content.endsWith(QLatin1Char('\n')))
+        *m_out << QLatin1Char('\n');
     m_out->flush();
 }
 

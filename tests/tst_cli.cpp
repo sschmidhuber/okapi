@@ -36,6 +36,8 @@ struct FakeState {
     QJsonArray offeredTools;
     int sendCount = 0;
     bool newMessagePerRound = false;
+    const QString *output = nullptr;
+    QString outputAtSecondRound;
     bool chunked = false;
     QStringList models = {QStringLiteral("fake-model"), QStringLiteral("fake-model-2")};
     // Optional per-backend model lists, keyed by backend id (with braces).
@@ -56,6 +58,8 @@ public:
     void sendMessage(ChatSession *session, const QString &model,
                      const QUuid &continueMessageId = {}) override {
         const int round = ++m_state->sendCount;
+        if (round == 2 && m_state->output)
+            m_state->outputAtSecondRound = *m_state->output;
         m_state->lastHistorySize = static_cast<int>(session->messages().size());
         m_state->lastModel = model;
         QString accumulated;
@@ -243,7 +247,7 @@ private slots:
     void attachmentsMissingFile();
     void runnerSendsMessageAndPersists();
     void runnerBuiltinToolRoundTrip();
-    void runnerStartsEachAssistantMessageOnNewLine();
+    void runnerAddsNewlineAfterEachAssistantMessage();
     void runnerJsonFormat();
     void runnerReasoningExcludedFromOutput();
     void runnerContinuesLastActiveSession();
@@ -666,7 +670,7 @@ void TestCli::runnerBuiltinToolRoundTrip() {
     QCOMPARE(messages.at(3).role, QStringLiteral("tool"));
 }
 
-void TestCli::runnerStartsEachAssistantMessageOnNewLine() {
+void TestCli::runnerAddsNewlineAfterEachAssistantMessage() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
@@ -685,6 +689,7 @@ void TestCli::runnerStartsEachAssistantMessageOnNewLine() {
     FakeBuiltinProvider provider;
 
     QString outString;
+    state.output = &outString;
     QString errString;
     QTextStream out(&outString);
     QTextStream err(&errString);
@@ -696,6 +701,7 @@ void TestCli::runnerStartsEachAssistantMessageOnNewLine() {
 
     QCOMPARE(runner.run(), 0);
     QCOMPARE(outString, QStringLiteral("First answer\nSecond answer\n"));
+    QCOMPARE(state.outputAtSecondRound, QStringLiteral("First answer\n"));
     QCOMPARE(state.sendCount, 2);
     QCOMPARE(provider.calls.size(), 1);
 
