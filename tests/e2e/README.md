@@ -46,6 +46,11 @@ the Linux accessibility API, never through pixel comparison.
 9. **PDF attachments** — `EU AI Act.pdf` is attached through the same dialog.
    Its filename remains visible in the chat and the mock backend verifies
    that the regulation title was extracted and sent.
+10. **Built-in browser tools** — *Settings → Tools → Built-in* enables
+    assistant browser access and sets a download folder. The mock backend
+    drives a complete open → form input → click → download sequence against a
+    loopback page. The test verifies the final answer, the split browser panel,
+    the persisted settings, and the downloaded file contents.
 
 Popup menus (Settings… → Model backends, the model picker menu) cannot be driven with this stack:
 Qt excludes `Qt::Popup` windows such as `QMenu` from the AT-SPI
@@ -62,9 +67,11 @@ the Ollama API okapi uses:
 - `GET /api/tags` — reports a single `mock-model`
 - `POST /api/chat` — streams a fixed reply as Server-Sent Events; when the
   last user message contains the trigger words, it simulates tool calling
-  ("use the tool") or a reasoning model's wire format ("reasoning":
-  thinking parts, then a content-part array for the first visible token,
-  then plain strings)
+  ("use the tool"), a reasoning model's wire format ("reasoning": thinking
+  parts, then a content-part array for the first visible token, then plain
+  strings), or the built-in browser sequence ("use the browser")
+- `GET /browser` and `GET /browser-file.txt` — serve the loopback browser
+  fixture and download used by the built-in tool E2E flow
 
 The test run sets `OKAPI_E2E_MOCK_BACKEND=1`, which makes okapi pre-seed a
 "Mock backend" entry pointing at the mock server

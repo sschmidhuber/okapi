@@ -1,0 +1,118 @@
+<ui version="4.0">
+ <class>BuiltinPage</class>
+ <widget class="QWidget" name="BuiltinPage">
+  <layout class="QVBoxLayout" name="layout">
+   <item>
+    <widget class="QLabel" name="descriptionLabel">
+     <property name="text">
+      <string>Built-in tools run inside Okapi. Assistant access is off by default. Enabled capabilities run without confirmation and may access local and private HTTP(S) services.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="assistantEnabledBox">
+     <property name="text">
+      <string>Allow the Okapi assistant to use the browser</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QGroupBox" name="capabilitiesGroup">
+     <property name="title">
+      <string>Assistant capabilities</string>
+     </property>
+     <layout class="QVBoxLayout" name="capabilitiesLayout">
+      <item>
+       <widget class="QCheckBox" name="openUrlsBox">
+        <property name="text">
+         <string>Open URLs and read page content</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="clickingBox">
+        <property name="text">
+         <string>Click page elements</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="formsBox">
+        <property name="text">
+         <string>Enter data in form elements</string>
+        </property>
+       </widget>
+      </item>
+      <item>
+       <widget class="QCheckBox" name="downloadsBox">
+        <property name="text">
+         <string>Download files</string>
+        </property>
+       </widget>
+      </item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="downloadLayout">
+     <item>
+      <widget class="QLabel" name="downloadDirectoryLabel">
+       <property name="text">
+        <string>Download folder:</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QLineEdit" name="downloadDirectoryEdit">
+       <property name="accessibleName">
+        <string>Download folder</string>
+       </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="browseDownloadButton">
+       <property name="text">
+        <string>Choose…</string>
+       </property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
+    <widget class="QCheckBox" name="browserVisibleBox">
+     <property name="text">
+      <string>Show the browser panel next to the chat</string>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="profileLabel">
+     <property name="text">
+      <string>The browser uses an off-the-record profile shared by you and the assistant during this session.</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <spacer name="verticalSpacer">
+     <property name="orientation">
+      <enum>Qt::Vertical</enum>
+     </property>
+     <property name="sizeHint" stdset="0">
+      <size>
+       <width>20</width>
+       <height>40</height>
+      </size>
+     </property>
+    </spacer>
+   </item>
+  </layout>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

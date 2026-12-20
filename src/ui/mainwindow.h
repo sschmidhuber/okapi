@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/backendregistry.h"
+#include "core/builtinsettings.h"
 #include "core/imagemessage.h"
 #include "core/mcpmanager.h"
 #include "core/mcpregistry.h"
@@ -15,6 +16,7 @@
 #include "core/uisettings.h"
 #include "core/voiceinput.h"
 #include "storage/chatdatabase.h"
+#include "ui/builtinmanager.h"
 #include "ui/modelpickerbutton.h"
 #include <QDateTime>
 #include <QPair>
@@ -44,6 +46,7 @@ class MainWindow;
 
 namespace okapi {
 
+class BrowserView;
 class ChatSession;
 class ChatTitleGenerator;
 class WebChatView;
@@ -78,6 +81,10 @@ public:
     void rebuildPromptTemplateMenuForTest() { rebuildPromptTemplateMenu(); }
     [[nodiscard]] ModelPickerButton *modelPickerForTest() const { return m_modelPicker; }
     [[nodiscard]] QAction *toggleSidebarButtonForTest() const { return m_toggleSidebarButton; }
+    [[nodiscard]] QAction *toggleBrowserButtonForTest() const { return m_toggleBrowserButton; }
+    [[nodiscard]] BuiltinSettings &builtinSettingsForTest() { return m_builtinSettings; }
+    [[nodiscard]] BuiltinManager &builtinManagerForTest() { return m_builtinManager; }
+    [[nodiscard]] BrowserView *browserViewForTest() const { return m_builtinManager.browserView(); }
     // Feeds a detection result for one backend directly, without network.
     void simulateModelsDetectedForTest(const QString &backendId, const QStringList &models) {
         onModelsDetected(backendId, models);
@@ -239,6 +246,8 @@ private:
     // Applies and persists the sidebar visibility (ui/sidebarVisible in
     // okapi.conf) and keeps the toolbar button's checked state in sync.
     void setSidebarVisible(bool visible);
+    void setBrowserVisible(bool visible);
+    [[nodiscard]] QJsonArray availableTools() const;
     // Turns the toolbar's promptTemplateButton action into a dropdown
     // button with the template menu (icon, popup mode, menu wiring).
     void setupPromptTemplateButton();
@@ -310,6 +319,7 @@ private:
     void loadLastModels();
     void loadShortcuts();
     void loadUiSettings();
+    void loadBuiltinSettings();
     void loadPromptTemplates();
     // Moves the prompt-template popup to the composer's caret anchor
     // (below the trigger line, flipped above the composer near the screen
@@ -404,6 +414,8 @@ private:
     VoiceInput m_voiceInput;
     McpRegistry m_mcpRegistry;
     McpManager m_mcpManager;
+    BuiltinSettings m_builtinSettings;
+    BuiltinManager m_builtinManager;
     ChatDatabase m_database;
     QVector<ChatSession *> m_sessions;
     // User-created topics (sidebar "Topic" section), mirrored in the
@@ -475,6 +487,7 @@ private:
     // of a QToolBar on save); the toolbar instantiates the buttons for them.
     QAction *m_newChatButton = nullptr;
     QAction *m_toggleSidebarButton = nullptr;
+    QAction *m_toggleBrowserButton = nullptr;
     QAction *m_promptTemplateButton = nullptr;
     QAction *m_settingsButton = nullptr;
     // The toolbar instantiates a QToolButton for each action; the dropdown

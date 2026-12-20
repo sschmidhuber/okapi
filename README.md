@@ -71,6 +71,21 @@ responses aloud**; the 🔊 button in the chat footer toggles it per session.
 - **Test**: the settings page can synthesize a sample sentence to verify
   the connection, credentials and chosen voice.
 
+## Built-in browser tools
+
+**Settings → Tools → Built-in** configures okapi's built-in browser. Assistant
+access is off by default; when enabled, the selected capabilities run without
+confirmation prompts and may open HTTP(S) URLs on the public web, localhost, or
+private networks. The individual switches control page opening, clicking,
+form input, and downloads. Downloads go to the chosen folder.
+
+The **Browser** toolbar button opens a closable split view to the right of the
+chat. You and the assistant share the same off-the-record browser profile for
+the session, and assistant actions reveal the panel automatically. Page opening
+returns a bounded Markdown snapshot with text, links, form controls, and CSS
+selectors for subsequent click and form actions. Browser operations are
+serialized so parallel model requests cannot mix page state or results.
+
 ## MCP servers (Model Context Protocol)
 
 ocapi can connect to [MCP](https://modelcontextprotocol.io) servers and make

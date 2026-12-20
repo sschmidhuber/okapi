@@ -1,0 +1,510 @@
+#include "core/builtinsettings.h"
+#include "core/chatsession.h"
+#include "ui/browserview.h"
+#include "ui/builtinmanager.h"
+
+#include <QApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QProcess>
+#include <QSet>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <QWebEnginePage>
+#include <QWebEngineProfile>
+#include <QWebEngineView>
+#include <QtTest>
+
+#include <memory>
+#include <utility>
+
+using namespace okapi;
+
+namespace {
+
+constexpr auto kFixtureServer = R"PY(
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+PAGE = b'''<!doctype html><html><head><meta charset="utf-8"><title>Browser fixture</title></head><body>
+<h1>Browser fixture</h1><p>Visible fixture text</p>
+<a id="link" href="/target">Open target</a>
+<div id="editable" contenteditable="true" role="textbox" aria-label="User name"></div>
+<div id="submitButton" role="button">Submit</div>
+<div id="result"></div>
+</body></html>'''
+FORM = b'''<!doctype html><html><head><meta charset="utf-8"><title>Form fixture</title></head><body>
+<label for="nameInput">User name</label><input id="nameInput" name="username">
+<button id="submitButton" onclick="document.querySelector('#result').textContent='Clicked'">Submit</button>
+<div id="result"></div>
+</body></html>'''
+TARGET = b'''<!doctype html><html><head><title>Target fixture</title></head><body>
+<p>Target page reached</p></body></html>'''
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        path = self.path.split('?', 1)[0]
+        if path in ('/', '/index.html'):
+            status, body, content_type = 200, PAGE, 'text/html; charset=utf-8'
+        elif path == '/form':
+            status, body, content_type = 200, FORM, 'text/html; charset=utf-8'
+        elif path == '/target':
+            status, body, content_type = 200, TARGET, 'text/html; charset=utf-8'
+        elif path == '/file.txt':
+            status, body, content_type = 200, b'download payload', 'text/plain'
+        else:
+            status, body, content_type = 404, b'not found', 'text/plain'
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        if path == '/file.txt':
+            self.send_header('Content-Disposition', 'attachment; filename="fixture.txt"')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+server = HTTPServer(('127.0.0.1', 0), Handler)
+with open(sys.argv[1], 'w') as port_file:
+    port_file.write(str(server.server_address[1]))
+server.serve_forever()
+)PY";
+
+} // namespace
+
+class TestBuiltinBrowser : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase();
+    void cleanupTestCase();
+    void profileIsOffTheRecordAndRejectsNonWebUrls();
+    void openReturnsMarkdownSnapshot();
+    void snapshotClickAndEnterDataUsePageDom();
+    void clickAndEnterDataOperateOnPage();
+    void nativeFormControlsOperateOnPage();
+    void downloadUsesConfiguredDirectory();
+    void managerControlsSchemasAndErrors();
+    void managerAppendsBrowserResults();
+
+private:
+    template <typename Operation>
+    static BrowserResult awaitResult(Operation &&operation) {
+        struct State {
+            BrowserResult result{
+                .success = false,
+                .text = {},
+                .error = QStringLiteral("Test timed out"),
+            };
+            bool done = false;
+        };
+        auto state = std::make_shared<State>();
+        auto loop = std::make_shared<QEventLoop>();
+        auto timer = std::make_shared<QTimer>();
+        timer->setSingleShot(true);
+        QObject::connect(timer.get(), &QTimer::timeout, loop.get(), &QEventLoop::quit);
+        timer->start(20000);
+        std::forward<Operation>(operation)([state, loop](const BrowserResult &value) {
+            state->result = value;
+            state->done = true;
+            loop->quit();
+        });
+        if (!state->done)
+            loop->exec();
+        timer->stop();
+        return state->result;
+    }
+
+    static QVariant evalJs(QWebEnginePage *page, const QString &script, int timeoutMs = 10000) {
+        struct State {
+            QVariant result;
+            bool done = false;
+        };
+        auto state = std::make_shared<State>();
+        auto loop = std::make_shared<QEventLoop>();
+        auto timer = std::make_shared<QTimer>();
+        timer->setSingleShot(true);
+        QObject::connect(timer.get(), &QTimer::timeout, loop.get(), &QEventLoop::quit);
+        timer->start(timeoutMs);
+        page->runJavaScript(script, [state, loop](const QVariant &value) {
+            state->result = value;
+            state->done = true;
+            loop->quit();
+        });
+        if (!state->done)
+            loop->exec();
+        timer->stop();
+        return state->result;
+    }
+
+    [[nodiscard]] QUrl url(const QString &path) const { return {m_baseUrl + path}; }
+    [[nodiscard]] bool probePage(const QString &path, const QString &title);
+    [[nodiscard]] bool httpRenderingAvailable();
+    [[nodiscard]] bool nativeFormRenderingAvailable();
+
+    QProcess m_serverProcess;
+    QTemporaryDir m_serverDir;
+    QString m_baseUrl;
+    bool m_httpProbeDone = false;
+    bool m_httpRenderingAvailable = false;
+    bool m_nativeFormProbeDone = false;
+    bool m_nativeFormRenderingAvailable = false;
+};
+
+void TestBuiltinBrowser::initTestCase() {
+    QVERIFY(m_serverDir.isValid());
+    QProcess python;
+    python.start(QStringLiteral("python3"), {QStringLiteral("--version")});
+    if (!python.waitForFinished(5000) || python.exitCode() != 0)
+        QSKIP("python3 is required for the built-in browser tests");
+
+    const QString scriptPath = m_serverDir.filePath(QStringLiteral("server.py"));
+    QFile script(scriptPath);
+    QVERIFY(script.open(QIODevice::WriteOnly));
+    script.write(kFixtureServer);
+    script.close();
+    const QString portPath = m_serverDir.filePath(QStringLiteral("port"));
+    m_serverProcess.start(QStringLiteral("python3"), {scriptPath, portPath});
+    QTRY_VERIFY_WITH_TIMEOUT(([portPath]() {
+                                 QFile file(portPath);
+                                 return file.exists() && file.open(QIODevice::ReadOnly) &&
+                                        file.size() > 0;
+                             })(),
+                             10000);
+    QFile portFile(portPath);
+    QVERIFY(portFile.open(QIODevice::ReadOnly));
+    bool ok = false;
+    const quint16 port = QString::fromUtf8(portFile.readAll()).trimmed().toUShort(&ok);
+    QVERIFY(ok);
+    m_baseUrl = QStringLiteral("http://127.0.0.1:%1").arg(port);
+
+    QNetworkAccessManager network;
+    QNetworkReply *reply = network.get(QNetworkRequest(url(QStringLiteral("/"))));
+    QTRY_VERIFY_WITH_TIMEOUT(reply->isFinished(), 5000);
+    QCOMPARE(reply->error(), QNetworkReply::NoError);
+    QVERIFY(reply->readAll().contains("Browser fixture"));
+    reply->deleteLater();
+}
+
+bool TestBuiltinBrowser::probePage(const QString &path, const QString &title) {
+    QWidget host;
+    auto *layout = new QVBoxLayout(&host);
+    auto *view = new QWebEngineView(&host);
+    layout->addWidget(view);
+    host.show();
+    QTest::qWait(100);
+    view->setUrl(url(path));
+    QElapsedTimer elapsed;
+    elapsed.start();
+    while (elapsed.elapsed() < 10000) {
+        if (evalJs(view->page(), QStringLiteral("document.title"), 1000).toString() == title)
+            return true;
+        QTest::qWait(100);
+    }
+    return false;
+}
+
+bool TestBuiltinBrowser::httpRenderingAvailable() {
+    if (!m_httpProbeDone) {
+        m_httpProbeDone = true;
+        m_httpRenderingAvailable =
+            probePage(QStringLiteral("/"), QStringLiteral("Browser fixture"));
+    }
+    return m_httpRenderingAvailable;
+}
+
+bool TestBuiltinBrowser::nativeFormRenderingAvailable() {
+    if (!m_nativeFormProbeDone) {
+        m_nativeFormProbeDone = true;
+        m_nativeFormRenderingAvailable =
+            probePage(QStringLiteral("/form"), QStringLiteral("Form fixture"));
+    }
+    return m_nativeFormRenderingAvailable;
+}
+
+void TestBuiltinBrowser::cleanupTestCase() {
+    m_serverProcess.terminate();
+    if (!m_serverProcess.waitForFinished(2000)) {
+        m_serverProcess.kill();
+        m_serverProcess.waitForFinished();
+    }
+}
+
+void TestBuiltinBrowser::profileIsOffTheRecordAndRejectsNonWebUrls() {
+    BuiltinSettings settings;
+    BrowserView view(&settings);
+    QVERIFY(view.page()->profile()->isOffTheRecord());
+    const BrowserResult result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.openUrl(QUrl(QStringLiteral("file:///tmp/fixture.html")), std::move(callback));
+    });
+    QVERIFY(!result.success);
+    QVERIFY(result.error.contains(QStringLiteral("HTTP(S)")));
+}
+
+void TestBuiltinBrowser::openReturnsMarkdownSnapshot() {
+    if (!httpRenderingAvailable())
+        QSKIP("Plain Qt WebEngine cannot render loopback HTTP in this environment");
+    BuiltinSettings settings;
+    BrowserView view(&settings);
+    const BrowserResult result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.openUrl(url(QStringLiteral("/")), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QVERIFY(result.text.contains(QStringLiteral("# Browser fixture")));
+    QVERIFY(result.text.contains(QStringLiteral("## Page text")));
+    QVERIFY(result.text.contains(QStringLiteral("Visible fixture text")));
+    QVERIFY(result.text.contains(QStringLiteral("## Links")));
+    QVERIFY(result.text.contains(QStringLiteral("#link")));
+    QVERIFY(result.text.contains(QStringLiteral("Submit")));
+    QVERIFY(result.text.size() <= 40000);
+}
+
+void TestBuiltinBrowser::snapshotClickAndEnterDataUsePageDom() {
+    BuiltinSettings settings;
+    BrowserView view(&settings);
+    view.show();
+    QTest::qWait(100);
+    view.webView()->setUrl(QUrl(QStringLiteral("qrc:/resources/web/browser_fixture.html")));
+    QTest::qWait(500);
+    QCOMPARE(evalJs(view.page(), QStringLiteral("document.title")).toString(),
+             QStringLiteral("Browser fixture"));
+
+    BrowserResult result = awaitResult(
+        [&](BrowserView::ResultCallback callback) { view.captureSnapshot(std::move(callback)); });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QVERIFY(result.text.contains(QStringLiteral("# Browser fixture")));
+    QVERIFY2(result.text.contains(QStringLiteral("Visible fixture text")), qPrintable(result.text));
+    QVERIFY2(result.text.contains(QStringLiteral("#link")), qPrintable(result.text));
+    QVERIFY2(result.text.contains(QStringLiteral("Submit")), qPrintable(result.text));
+    QVERIFY2(result.text.contains(QStringLiteral("## Form controls")), qPrintable(result.text));
+    QVERIFY2(result.text.contains(QStringLiteral("#hiddenInput")), qPrintable(result.text));
+
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.enterData(QStringLiteral("#hiddenInput"), QStringLiteral("secret"),
+                       std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QCOMPARE(evalJs(view.page(), QStringLiteral("document.querySelector('#hiddenInput').value"))
+                 .toString(),
+             QStringLiteral("secret"));
+
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.enterData(QStringLiteral("#editable"), QStringLiteral("Ada"), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QCOMPARE(evalJs(view.page(), QStringLiteral("document.querySelector('#editable').textContent"))
+                 .toString(),
+             QStringLiteral("Ada"));
+    QCOMPARE(evalJs(view.page(),
+                    QStringLiteral(
+                        "document.querySelector('#submitButton').addEventListener('click', () => { "
+                        "document.querySelector('#result').textContent = 'Clicked'; }); true"))
+                 .toBool(),
+             true);
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.click(QStringLiteral("#submitButton"), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QCOMPARE(evalJs(view.page(), QStringLiteral("document.querySelector('#result').textContent"))
+                 .toString(),
+             QStringLiteral("Clicked"));
+}
+
+void TestBuiltinBrowser::clickAndEnterDataOperateOnPage() {
+    if (!httpRenderingAvailable())
+        QSKIP("Plain Qt WebEngine cannot render loopback HTTP in this environment");
+    BuiltinSettings settings;
+    BrowserView view(&settings);
+    BrowserResult result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.openUrl(url(QStringLiteral("/")), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.enterData(QStringLiteral("#editable"), QStringLiteral("Ada"), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QCOMPARE(evalJs(view.page(), QStringLiteral("document.querySelector('#editable').textContent"))
+                 .toString(),
+             QStringLiteral("Ada"));
+    QCOMPARE(evalJs(view.page(),
+                    QStringLiteral(
+                        "document.querySelector('#submitButton').addEventListener('click', () => { "
+                        "document.querySelector('#result').textContent = 'Clicked'; }); true"))
+                 .toBool(),
+             true);
+
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.click(QStringLiteral("#submitButton"), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QCOMPARE(evalJs(view.page(), QStringLiteral("document.querySelector('#result').textContent"))
+                 .toString(),
+             QStringLiteral("Clicked"));
+
+    QSignalSpy loadSpy(view.webView(), &QWebEngineView::loadFinished);
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.click(QStringLiteral("#link"), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QTRY_VERIFY_WITH_TIMEOUT(loadSpy.count() > 0, 10000);
+    QCOMPARE(view.page()->url().path(), QStringLiteral("/target"));
+    result = awaitResult(
+        [&](BrowserView::ResultCallback callback) { view.captureSnapshot(std::move(callback)); });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QVERIFY(result.text.contains(QStringLiteral("Target page reached")));
+}
+
+void TestBuiltinBrowser::nativeFormControlsOperateOnPage() {
+    if (!nativeFormRenderingAvailable())
+        QSKIP("Plain Qt WebEngine cannot render native form controls in this environment");
+    BuiltinSettings settings;
+    BrowserView view(&settings);
+    BrowserResult result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.openUrl(url(QStringLiteral("/form")), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QVERIFY(result.text.contains(QStringLiteral("## Form controls")));
+    QVERIFY(result.text.contains(QStringLiteral("#nameInput")));
+
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.enterData(QStringLiteral("#nameInput"), QStringLiteral("Ada"), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QCOMPARE(evalJs(view.page(), QStringLiteral("document.querySelector('#nameInput').value"))
+                 .toString(),
+             QStringLiteral("Ada"));
+    result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.click(QStringLiteral("#submitButton"), std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QCOMPARE(evalJs(view.page(), QStringLiteral("document.querySelector('#result').textContent"))
+                 .toString(),
+             QStringLiteral("Clicked"));
+}
+
+void TestBuiltinBrowser::downloadUsesConfiguredDirectory() {
+    if (!httpRenderingAvailable())
+        QSKIP("Plain Qt WebEngine cannot render loopback HTTP in this environment");
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    BuiltinSettings settings;
+    settings.setDownloadDirectory(dir.path());
+    BrowserView view(&settings);
+    const BrowserResult result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.download(url(QStringLiteral("/file.txt")), QStringLiteral("../escaped.txt"),
+                      std::move(callback));
+    });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QFile file(dir.filePath(QStringLiteral("escaped.txt")));
+    QVERIFY(file.exists());
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), QByteArray("download payload"));
+    QVERIFY(result.text.contains(file.fileName()));
+}
+
+void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
+    BuiltinSettings settings;
+    BuiltinManager manager(&settings);
+    ChatSession session;
+    QVERIFY(manager.availableTools().isEmpty());
+
+    ToolCall call;
+    call.id = QStringLiteral("call-disabled");
+    call.name = QStringLiteral("builtin__browser_open");
+    call.arguments = QJsonObject{{QStringLiteral("url"), url(QStringLiteral("/")).toString()}};
+    QVERIFY(manager.executeToolCall(&session, call));
+    QCOMPARE(session.messages().size(), 1);
+    QCOMPARE(session.messages().constLast().role, Role::Tool);
+    QVERIFY(session.messages().constLast().content.contains(QStringLiteral("disabled")));
+
+    settings.setAssistantEnabled(true);
+    const QJsonArray tools = manager.availableTools();
+    QCOMPARE(tools.size(), 4);
+    QSet<QString> names;
+    for (const auto &value : tools)
+        names.insert(value.toObject()
+                         .value(QStringLiteral("function"))
+                         .toObject()
+                         .value(QStringLiteral("name"))
+                         .toString());
+    QVERIFY(names.contains(QStringLiteral("builtin__browser_open")));
+    QVERIFY(names.contains(QStringLiteral("builtin__browser_click")));
+    QVERIFY(names.contains(QStringLiteral("builtin__browser_enter_data")));
+    QVERIFY(names.contains(QStringLiteral("builtin__browser_download")));
+
+    call.id = QStringLiteral("call-invalid-url");
+    call.arguments =
+        QJsonObject{{QStringLiteral("url"), QStringLiteral("file:///tmp/fixture.html")}};
+    QVERIFY(manager.executeToolCall(&session, call));
+    QCOMPARE(session.messages().size(), 2);
+    QVERIFY(session.messages().constLast().content.contains(QStringLiteral("HTTP(S)")));
+
+    ToolCall unknown;
+    unknown.id = QStringLiteral("call-unknown");
+    unknown.name = QStringLiteral("builtin__browser_unknown");
+    QVERIFY(manager.executeToolCall(&session, unknown));
+    QCOMPARE(session.messages().size(), 3);
+    QVERIFY(
+        session.messages().constLast().content.contains(QStringLiteral("Unknown built-in tool")));
+
+    ToolCall mcp;
+    mcp.name = QStringLiteral("server__tool");
+    QVERIFY(!manager.executeToolCall(&session, mcp));
+    QCOMPARE(session.messages().size(), 3);
+
+    settings.setOpenUrlsEnabled(false);
+    QCOMPARE(manager.availableTools().size(), 3);
+    call.id = QStringLiteral("call-disabled-capability");
+    QVERIFY(manager.executeToolCall(&session, call));
+    QCOMPARE(session.messages().size(), 4);
+    QVERIFY(session.messages().constLast().content.contains(QStringLiteral("disabled")));
+}
+
+void TestBuiltinBrowser::managerAppendsBrowserResults() {
+    if (!httpRenderingAvailable())
+        QSKIP("Plain Qt WebEngine cannot render loopback HTTP in this environment");
+    BuiltinSettings settings;
+    settings.setAssistantEnabled(true);
+    BuiltinManager manager(&settings);
+    ChatSession session;
+    ToolCall call;
+    call.id = QStringLiteral("call-open");
+    call.name = QStringLiteral("builtin__browser_open");
+    call.arguments = QJsonObject{{QStringLiteral("url"), url(QStringLiteral("/")).toString()}};
+    QSignalSpy resultSpy(&manager, &BuiltinManager::toolResultReady);
+    QVERIFY(manager.executeToolCall(&session, call));
+    ToolCall target = call;
+    target.id = QStringLiteral("call-target");
+    target.arguments =
+        QJsonObject{{QStringLiteral("url"), url(QStringLiteral("/target")).toString()}};
+    QVERIFY(manager.executeToolCall(&session, target));
+    QTRY_VERIFY_WITH_TIMEOUT(resultSpy.count() == 2, 20000);
+    QCOMPARE(session.messages().size(), 2);
+    QCOMPARE(session.messages().at(0).role, Role::Tool);
+    QCOMPARE(session.messages().at(0).toolCallId, call.id);
+    QVERIFY(session.messages().at(0).content.contains(QStringLiteral("Browser fixture")));
+    QCOMPARE(session.messages().at(1).toolCallId, target.id);
+    QVERIFY(session.messages().at(1).content.contains(QStringLiteral("Target page reached")));
+    QCOMPARE(resultSpy.first().at(2).toBool(), false);
+    QCOMPARE(resultSpy.last().at(2).toBool(), false);
+}
+
+int main(int argc, char *argv[]) {
+    if (qEnvironmentVariableIsEmpty("DISPLAY"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-gpu --disable-dev-shm-usage");
+    QApplication app(argc, argv);
+    TestBuiltinBrowser test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "tst_builtinbrowser.moc"

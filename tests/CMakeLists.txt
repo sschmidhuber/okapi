@@ -35,6 +35,7 @@ set(OKAPI_TESTS
     tst_ttsregistry
     tst_shortcutregistry
     tst_uisettings
+    tst_builtinsettings
     tst_prompttemplateregistry
     tst_sentencesplitter
     tst_audioformat
@@ -51,6 +52,18 @@ foreach(test_name ${OKAPI_TESTS})
     target_link_libraries(${test_name} PRIVATE okapi-core Qt6::Test)
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
+
+add_executable(tst_builtinbrowser tst_builtinbrowser.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/builtinmanager.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/browserview.cpp)
+target_include_directories(tst_builtinbrowser PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_builtinbrowser PRIVATE okapi-core Qt6::Test Qt6::Widgets Qt6::WebEngineWidgets)
+set_source_files_properties(${CMAKE_SOURCE_DIR}/tests/fixtures/browser.html
+    PROPERTIES QT_RESOURCE_ALIAS "resources/web/browser_fixture.html")
+qt_add_resources(tst_builtinbrowser "tst_builtinbrowser_resources"
+    PREFIX "/"
+    FILES ${CMAKE_SOURCE_DIR}/tests/fixtures/browser.html)
+add_test(NAME tst_builtinbrowser COMMAND tst_builtinbrowser)
 
 # tst_uifiles scans the .ui sources, so it needs the source dir at compile time.
 target_compile_definitions(tst_uifiles PRIVATE OKAPI_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -95,6 +108,8 @@ add_test(NAME tst_chatview COMMAND tst_chatview)
 add_executable(tst_settingsdialog tst_settingsdialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/settingsdialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/settingsdialog.ui
+    ${CMAKE_SOURCE_DIR}/src/ui/builtinpage.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/builtinpage.ui
     ${CMAKE_SOURCE_DIR}/src/ui/backendpage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/backendpage.ui
     ${CMAKE_SOURCE_DIR}/src/ui/defaultspage.cpp
@@ -134,6 +149,10 @@ qt_add_resources(tst_settingsdialog "tst_settingsdialog_web"
 # MainWindow lives in the application target; the test compiles it directly
 # like tst_settingsdialog and needs the UI sources it pulls in.
 add_executable(tst_mainwindow tst_mainwindow.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/builtinmanager.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/browserview.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/builtinpage.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/builtinpage.ui
     ${CMAKE_SOURCE_DIR}/src/ui/mainwindow.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/mainwindow.ui
     ${CMAKE_SOURCE_DIR}/src/ui/webchatview.cpp

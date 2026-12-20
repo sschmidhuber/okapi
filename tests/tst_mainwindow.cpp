@@ -171,6 +171,7 @@ private slots:
     void newChatFocusesInput();
     void f9TogglesSidebar();
     void sidebarToggleButtonPersistsVisibilityAcrossRestart();
+    void browserToggleControlsSplitViewAndCloseButton();
     void ctrlTabCyclesChats();
     void deleteSingleChatWithoutConfirmation();
     void deleteMultipleChatsWithoutConfirmation();
@@ -607,7 +608,7 @@ void TestMainWindow::sidebarToggleButtonPersistsVisibilityAcrossRestart() {
         auto *toolBar = window.findChild<QToolBar *>();
         QVERIFY(toolBar);
         const QList<QAction *> actions = toolBar->actions();
-        QCOMPARE(actions.size(), 4);
+        QCOMPARE(actions.size(), 5);
         QAction *toggle = actions.at(0);
         QCOMPARE(toggle, window.toggleSidebarButtonForTest());
         QVERIFY(toggle->isCheckable());
@@ -644,6 +645,34 @@ void TestMainWindow::sidebarToggleButtonPersistsVisibilityAcrossRestart() {
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QVERIFY(window.findChild<Sidebar *>()->isVisible());
     }
+}
+
+void TestMainWindow::browserToggleControlsSplitViewAndCloseButton() {
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *host = window.findChild<QWidget *>(QStringLiteral("browserHost"));
+    auto *action = window.toggleBrowserButtonForTest();
+    auto *close = window.findChild<QToolButton *>(QStringLiteral("browserCloseButton"));
+    QVERIFY(host && action && close);
+    QVERIFY(host->isHidden());
+    QVERIFY(!action->isChecked());
+
+    action->trigger();
+    QVERIFY(!host->isHidden());
+    QVERIFY(action->isChecked());
+    QVERIFY(window.builtinSettingsForTest().browserVisible());
+
+    close->click();
+    QVERIFY(host->isHidden());
+    QVERIFY(!action->isChecked());
+    QVERIFY(!window.builtinSettingsForTest().browserVisible());
+
+    action->trigger();
+    QVERIFY(!host->isHidden());
+    window.builtinSettingsForTest().setBrowserVisible(false);
+    QVERIFY(host->isHidden());
+    QVERIFY(!action->isChecked());
 }
 
 // Ctrl+Tab / Ctrl+Shift+Tab switch to the next / previous chat of the
@@ -1111,9 +1140,10 @@ void TestMainWindow::promptTemplateToolbarMenuListsRecentFirstAndInserts() {
     QCOMPARE(button->menu(), menu);
     // First the sidebar toggle, then "New", then this button before "Settings".
     const QList<QAction *> toolBarActions = toolBar->actions();
-    QCOMPARE(toolBarActions.size(), 4);
+    QCOMPARE(toolBarActions.size(), 5);
     QCOMPARE(toolBarActions.at(0), window.toggleSidebarButtonForTest());
     QCOMPARE(toolBarActions.at(2), button->defaultAction());
+    QCOMPARE(toolBarActions.at(3), window.toggleBrowserButtonForTest());
 
     window.rebuildPromptTemplateMenuForTest();
     const QList<QAction *> actions = menu->actions();

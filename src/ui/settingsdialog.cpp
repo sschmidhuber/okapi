@@ -3,6 +3,7 @@
 #include "ui_settingsdialog.h"
 
 #include "core/backendregistry.h"
+#include "core/builtinsettings.h"
 #include "core/mcpmanager.h"
 #include "core/mcpregistry.h"
 #include "core/modeldefaults.h"
@@ -13,6 +14,7 @@
 #include "core/ttsregistry.h"
 #include "core/uisettings.h"
 #include "ui/backendpage.h"
+#include "ui/builtinpage.h"
 #include "ui/defaultspage.h"
 #include "ui/mcppage.h"
 #include "ui/prompttemplatespage.h"
@@ -36,6 +38,7 @@ SettingsDialog::SettingsDialog(BackendRegistry *backendRegistry, McpRegistry *mc
                                McpManager *mcpManager, SttRegistry *sttRegistry,
                                TtsRegistry *ttsRegistry, SystemPrompt *systemPrompt,
                                ShortcutRegistry *shortcutRegistry, UiSettings *uiSettings,
+                               BuiltinSettings *builtinSettings,
                                PromptTemplateRegistry *promptTemplates,
                                ModelDefaults *modelDefaults,
                                const QHash<QString, QStringList> *detectedModels, QWidget *parent)
@@ -77,6 +80,8 @@ SettingsDialog::SettingsDialog(BackendRegistry *backendRegistry, McpRegistry *mc
 
     addCategory(tr("Tools"), QStringLiteral("tools"),
                 QStringLiteral(":/resources/icons/tools.svg"));
+    addTab(tr("Built-in"), QStringLiteral("builtin"),
+           [builtinSettings, stack = m_stack] { return new BuiltinPage(builtinSettings, stack); });
     addTab(tr("MCP"), QStringLiteral("mcp"), [mcpRegistry, mcpManager, stack = m_stack] {
         return new McpPage(mcpRegistry, mcpManager, stack);
     });

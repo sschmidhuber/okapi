@@ -70,6 +70,16 @@
          <number>0</number>
         </property>
         <item>
+         <widget class="QSplitter" name="contentSplitter">
+          <property name="orientation">
+           <enum>Qt::Orientation::Horizontal</enum>
+          </property>
+          <property name="handleWidth">
+           <number>1</number>
+          </property>
+          <property name="childrenCollapsible">
+           <bool>false</bool>
+          </property>
          <widget class="QSplitter" name="rightSplitter">
           <property name="orientation">
            <enum>Qt::Orientation::Vertical</enum>
@@ -236,6 +246,35 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
            </layout>
           </widget>
          </widget>
+         <widget class="QWidget" name="browserHost" native="true">
+          <property name="visible">
+           <bool>false</bool>
+          </property>
+          <property name="minimumSize">
+           <size>
+            <width>320</width>
+            <height>0</height>
+           </size>
+          </property>
+          <layout class="QVBoxLayout" name="browserHostLayout">
+           <property name="spacing">
+            <number>0</number>
+           </property>
+           <property name="leftMargin">
+            <number>0</number>
+           </property>
+           <property name="topMargin">
+            <number>0</number>
+           </property>
+           <property name="rightMargin">
+            <number>0</number>
+           </property>
+           <property name="bottomMargin">
+            <number>0</number>
+           </property>
+          </layout>
+         </widget>
+        </widget>
         </item>
        </layout>
       </widget>
@@ -271,6 +310,7 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
    <addaction name="toggleSidebarButton"/>
    <addaction name="newChatButton"/>
    <addaction name="promptTemplateButton"/>
+   <addaction name="toggleBrowserButton"/>
    <addaction name="settingsButton"/>
   </widget>
   <widget class="QStatusBar" name="statusbar">
@@ -320,6 +360,17 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
    </property>
    <property name="toolTip">
     <string>Insert a prompt template into the composer</string>
+   </property>
+  </action>
+  <action name="toggleBrowserButton">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>Browser</string>
+   </property>
+   <property name="toolTip">
+    <string>Show/hide the built-in browser next to the chat</string>
    </property>
   </action>
   <action name="settingsButton">

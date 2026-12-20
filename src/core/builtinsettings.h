@@ -1,0 +1,55 @@
+#pragma once
+
+#include <QObject>
+#include <QSettings>
+#include <QString>
+
+namespace okapi {
+
+class BuiltinSettings : public QObject {
+    Q_OBJECT
+
+public:
+    explicit BuiltinSettings(QObject *parent = nullptr);
+
+    [[nodiscard]] bool assistantEnabled() const { return m_assistantEnabled; }
+    void setAssistantEnabled(bool enabled);
+
+    [[nodiscard]] bool browserVisible() const { return m_browserVisible; }
+    void setBrowserVisible(bool visible);
+
+    [[nodiscard]] bool openUrlsEnabled() const { return m_openUrlsEnabled; }
+    void setOpenUrlsEnabled(bool enabled);
+
+    [[nodiscard]] bool clickingEnabled() const { return m_clickingEnabled; }
+    void setClickingEnabled(bool enabled);
+
+    [[nodiscard]] bool formsEnabled() const { return m_formsEnabled; }
+    void setFormsEnabled(bool enabled);
+
+    [[nodiscard]] bool downloadsEnabled() const { return m_downloadsEnabled; }
+    void setDownloadsEnabled(bool enabled);
+
+    [[nodiscard]] QString downloadDirectory() const { return m_downloadDirectory; }
+    void setDownloadDirectory(const QString &directory);
+
+    void load(QSettings &settings);
+    void save(QSettings &settings) const;
+    void save() const;
+
+signals:
+    void changed();
+
+private:
+    bool m_assistantEnabled = false;
+    bool m_browserVisible = false;
+    bool m_openUrlsEnabled = true;
+    bool m_clickingEnabled = true;
+    bool m_formsEnabled = true;
+    bool m_downloadsEnabled = true;
+    QString m_downloadDirectory;
+    QString m_persistPath;
+    QSettings::Format m_persistFormat = QSettings::IniFormat;
+};
+
+} // namespace okapi
