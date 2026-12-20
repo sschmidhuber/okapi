@@ -3,6 +3,8 @@
 #include "core/textextractor.h"
 
 #include <QGuiApplication>
+#include <QPainter>
+#include <QSvgRenderer>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -14,6 +16,8 @@ class TestFilePreview : public QObject {
 private slots:
     void categoryForFileMapsExtensions();
     void badgeForCategoryCoversCategories();
+    void fallbackIconsUseBreezeAssets_data();
+    void fallbackIconsUseBreezeAssets();
     void thumbnailForTextFileIsValidPng();
     void thumbnailForTextFileShowsContent();
     void thumbnailForTextFileHasPageShape();
@@ -21,6 +25,7 @@ private slots:
     void thumbnailForTextFileSyntaxHighlighting();
     void thumbnailForOfficeWithEmbeddedPreview();
     void thumbnailForOdfWithEmbeddedPreview();
+    void thumbnailForOdfFixturesPrefersEmbeddedPreview();
     void thumbnailForOfficeWithoutEmbeddedPreviewFallsBackToIcon();
     void thumbnailForArchiveFileIsValidPng();
     void thumbnailForEmailFileIsValidPng();
@@ -69,6 +74,19 @@ QImage decodePng(const QByteArray &bytes) {
     return QImage::fromData(bytes);
 }
 
+QImage renderSvg(const QString &path, int size) {
+    QSvgRenderer renderer(path);
+    if (!renderer.isValid())
+        return {};
+    QImage image(size, size, QImage::Format_ARGB32);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    renderer.render(&painter, QRectF(0.0, 0.0, size, size));
+    painter.end();
+    return image;
+}
+
 void writeFile(const QString &path, const QByteArray &content) {
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly))
@@ -113,6 +131,29 @@ QByteArray odtWithThumbnailZip() {
 // clang-format on
 
 } // namespace
+
+void TestFilePreview::fallbackIconsUseBreezeAssets_data() {
+    QTest::addColumn<QString>("path");
+    QTest::addColumn<QString>("iconPath");
+    QTest::newRow("word") << QStringLiteral("/nonexistent/file.docx")
+                          << QStringLiteral(":/resources/icons/x-office-document.svg");
+    QTest::newRow("spreadsheet") << QStringLiteral("/nonexistent/file.xlsx")
+                                 << QStringLiteral(":/resources/icons/x-office-spreadsheet.svg");
+    QTest::newRow("presentation") << QStringLiteral("/nonexistent/file.pptx")
+                                  << QStringLiteral(":/resources/icons/x-office-presentation.svg");
+    QTest::newRow("archive") << QStringLiteral("/nonexistent/file.zip")
+                             << QStringLiteral(":/resources/icons/application-x-gzip.svg");
+}
+
+void TestFilePreview::fallbackIconsUseBreezeAssets() {
+    QFETCH(QString, path);
+    QFETCH(QString, iconPath);
+    const QImage actual = decodePng(FilePreview::thumbnailForFile(path, 64));
+    const QImage expected = renderSvg(iconPath, 64);
+    QVERIFY(!actual.isNull());
+    QVERIFY(!expected.isNull());
+    QVERIFY(actual == expected);
+}
 
 void TestFilePreview::thumbnailForTextFileIsValidPng() {
     QTemporaryDir dir;
@@ -257,6 +298,23 @@ void TestFilePreview::thumbnailForOdfWithEmbeddedPreview() {
     const QByteArray thumbnail = FilePreview::thumbnailForFile(path, 64);
     QVERIFY(!thumbnail.isEmpty());
     QVERIFY(!decodePng(thumbnail).isNull());
+}
+
+void TestFilePreview::thumbnailForOdfFixturesPrefersEmbeddedPreview() {
+    if (!TextExtractor::hasLibArchive())
+        QSKIP("libarchive not available in this build");
+    const QString withPreview = QFINDTESTDATA("fixtures/Zeitungsartikel.odt");
+    const QString withoutPreview = QFINDTESTDATA("fixtures/das-alte-buch.odt");
+    QVERIFY(!withPreview.isEmpty());
+    QVERIFY(!withoutPreview.isEmpty());
+
+    const QImage preview = decodePng(FilePreview::thumbnailForFile(withPreview, 96));
+    const QImage fallback = decodePng(FilePreview::thumbnailForFile(withoutPreview, 96));
+    const QImage breeze = renderSvg(QStringLiteral(":/resources/icons/x-office-document.svg"), 96);
+    QVERIFY(!preview.isNull());
+    QCOMPARE(qMax(preview.width(), preview.height()), 96);
+    QVERIFY(fallback == breeze);
+    QVERIFY(preview != fallback);
 }
 
 void TestFilePreview::thumbnailForOfficeWithoutEmbeddedPreviewFallsBackToIcon() {
