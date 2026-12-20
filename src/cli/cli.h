@@ -186,6 +186,9 @@ private:
     // Prints a markdown document (chats/models/session output), rendered for
     // the terminal when terminalMarkdown() is true, raw otherwise.
     void printDocument(const QByteArray &document);
+    void beginAssistantMessageOutput(const QUuid &messageId);
+    void writeAssistantOutput(const QString &text);
+    void resetMarkdownStream();
     // Streaming markdown renderer output (terminalMarkdown() mode).
     void feedMarkdownDelta(const QString &delta);
     void finishMarkdownStream();
@@ -209,7 +212,9 @@ private:
     CliAttachments m_attachments;
     QString m_model;
     QUuid m_streamedMessageId;
+    QUuid m_outputMessageId;
     qsizetype m_streamedLength = 0;
+    bool m_outputNeedsNewline = false;
     int m_streamedTokens = 0;
     QDateTime m_firstToken;
     QEventLoop *m_loop = nullptr;
