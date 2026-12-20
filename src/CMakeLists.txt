@@ -151,7 +151,24 @@ set(OKAPI_CORE_SOURCES
 
 add_library(okapi-core STATIC ${OKAPI_CORE_SOURCES})
 target_include_directories(okapi-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(okapi-core PUBLIC Qt6::Core Qt6::Network Qt6::Sql Qt6::Gui Qt6::Multimedia Qt6::WebSockets)
+target_link_libraries(okapi-core PUBLIC Qt6::Core Qt6::Network Qt6::Sql Qt6::Gui Qt6::Multimedia Qt6::WebSockets Qt6::Svg)
+
+set(OKAPI_FILEPREVIEW_ICONS
+    application-x-gzip
+    x-office-document
+    x-office-presentation
+    x-office-spreadsheet)
+foreach(filepreview_icon ${OKAPI_FILEPREVIEW_ICONS})
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/resources/icons/${filepreview_icon}.svg
+        PROPERTIES QT_RESOURCE_ALIAS "resources/icons/${filepreview_icon}.svg")
+endforeach()
+qt_add_resources(okapi-core "okapi_filepreview_resources"
+    PREFIX "/"
+    FILES
+        ${CMAKE_SOURCE_DIR}/resources/icons/application-x-gzip.svg
+        ${CMAKE_SOURCE_DIR}/resources/icons/x-office-document.svg
+        ${CMAKE_SOURCE_DIR}/resources/icons/x-office-presentation.svg
+        ${CMAKE_SOURCE_DIR}/resources/icons/x-office-spreadsheet.svg)
 
 if(OKAPI_USE_POPPLER)
     target_compile_definitions(okapi-core PUBLIC OKAPI_HAVE_POPPLER=1)

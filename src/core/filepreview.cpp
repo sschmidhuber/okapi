@@ -10,6 +10,8 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
+#include <QResource>
+#include <QSvgRenderer>
 #include <QSyntaxHighlighter>
 #include <QTextCharFormat>
 #include <QTextDocument>
@@ -29,6 +31,10 @@
 #include <KSyntaxHighlighting/SyntaxHighlighter>
 #include <KSyntaxHighlighting/Theme>
 #endif
+
+static void initializeFilePreviewResources() {
+    Q_INIT_RESOURCE(okapi_filepreview_resources);
+}
 
 namespace okapi {
 
@@ -57,9 +63,51 @@ QColor tileColor(FileCategory category) {
     return {0x75, 0x75, 0x75};
 }
 
+QString breezeIconResource(FileCategory category) {
+    switch (category) {
+    case FileCategory::Word:
+        return QStringLiteral(":/resources/icons/x-office-document.svg");
+    case FileCategory::Spreadsheet:
+        return QStringLiteral(":/resources/icons/x-office-spreadsheet.svg");
+    case FileCategory::Presentation:
+        return QStringLiteral(":/resources/icons/x-office-presentation.svg");
+    case FileCategory::Archive:
+        return QStringLiteral(":/resources/icons/application-x-gzip.svg");
+    case FileCategory::Pdf:
+    case FileCategory::Email:
+    case FileCategory::Text:
+    case FileCategory::Generic:
+        return {};
+    }
+    return {};
+}
+
+QImage breezeIconTile(FileCategory category, int size) {
+    const QString resource = breezeIconResource(category);
+    if (resource.isEmpty())
+        return {};
+    static const bool resourcesInitialized = [] {
+        initializeFilePreviewResources();
+        return true;
+    }();
+    Q_UNUSED(resourcesInitialized);
+    QSvgRenderer renderer(resource);
+    if (!renderer.isValid())
+        return {};
+    QImage tile(size, size, QImage::Format_ARGB32);
+    tile.fill(Qt::transparent);
+    QPainter painter(&tile);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    renderer.render(&painter, QRectF(0.0, 0.0, size, size));
+    painter.end();
+    return tile;
+}
+
 // Draws a white page with a folded corner plus a colored badge with the
 // category letter, used for file types without a real page preview.
 QImage iconTile(FileCategory category, int size) {
+    if (QImage tile = breezeIconTile(category, size); !tile.isNull())
+        return tile;
     QImage tile(size, size, QImage::Format_ARGB32);
     tile.fill(Qt::transparent);
     QPainter painter(&tile);
