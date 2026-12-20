@@ -44,6 +44,12 @@ TOOL_NAME = "Mock MCP__echo"
 TOOL_TRIGGER = "use the tool"
 DOUBLE_TOOL_TRIGGER = "use two tools"
 REASONING_TRIGGER = "reasoning"
+ATTACHMENT_MARKERS = {
+    "das-alte-buch.odt": "Margarete",
+    "der-letzte-bahnhof.docx": "Der letzte Bahnhof",
+    "Zeitungsartikel.odt": "Dobrindt",
+    "EU AI Act.pdf": "REGULATION (EU) 2024/1689",
+}
 
 
 class OllamaMockHandler(BaseHTTPRequestHandler):
@@ -87,8 +93,11 @@ class OllamaMockHandler(BaseHTTPRequestHandler):
         # A tool result already in the conversation means the tool round is
         # done: answer with text. This must win over the trigger check, since
         # the triggering user message is still the last one.
+        attachment_reply = self._attachment_reply(request)
         if self._in_tool_round(request):
             reply = self._tool_round_reply(request)
+        elif attachment_reply is not None:
+            reply = attachment_reply
         elif self._wants_double_tool(request):
             # One round requesting the same tool twice: okapi must run both
             # calls, wait for BOTH results and only then continue the
@@ -211,6 +220,20 @@ class OllamaMockHandler(BaseHTTPRequestHandler):
             {"model": MODEL_NAME, "message": {"role": "assistant", "content": ""}, "done": True}
         )
         self.wfile.write(b"0\r\n\r\n")
+
+    @classmethod
+    def _attachment_reply(cls, request):
+        message = cls._last_user_message(request)
+        received = []
+        for filename, marker in ATTACHMENT_MARKERS.items():
+            if f"[Attached file: {filename}]" not in message:
+                continue
+            if marker not in message:
+                return f"Attachment extraction failed: {filename}"
+            received.append(filename)
+        if received:
+            return "Attachments received: " + ", ".join(received)
+        return None
 
     @staticmethod
     def _wants_reasoning(request):

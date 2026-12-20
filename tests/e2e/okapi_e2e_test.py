@@ -53,6 +53,11 @@ REASONING_REPLY_TEXT = "Hello from the reasoning mock! I thought about it first.
 THINKING_TEXT = "The user greets me, so I should greet back."
 TOOL_REPLY_TEXT = "The tool says: echo: Hello from the MCP tool!"
 DOUBLE_TOOL_REPLY_TEXT = "The tool says: echo: Hello from the MCP tool! And twice!"
+FIXTURES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "fixtures"))
+OFFICE_ATTACHMENT_REPLY = (
+    "Attachments received: das-alte-buch.odt, der-letzte-bahnhof.docx, Zeitungsartikel.odt"
+)
+PDF_ATTACHMENT_REPLY = "Attachments received: EU AI Act.pdf"
 
 
 class OkapiE2E(unittest.TestCase):
@@ -319,6 +324,56 @@ class OkapiE2E(unittest.TestCase):
         # The finished assistant message now shows its throughput ("N t/s")
         # next to the copy button.
         self.wait_for("//*[contains(@name, 't/s')]")
+
+    def attach_file(self, filename):
+        path = os.path.join(FIXTURES_DIR, filename)
+        self.find_by_xpath(
+            "//button[@description='Attach images, documents or text files']"
+        ).click()
+        dialog = "//dialog[@name='Attach files']"
+        self.wait_for(dialog)
+        self.wait_for(f"{dialog}//text[@name='File name:']").send_keys(path)
+        open_button = f"{dialog}//button[@name='Open' and contains(@states, 'enabled')]"
+        self.wait_for(open_button).click()
+        self.wait_for(f"//*[@name='{filename}' and contains(@states, 'showing')]", timeout=120)
+
+    def wait_for_attachment_reply(self, expected, timeout=120):
+        xpath = (
+            f"//*[contains(@name, '{expected}') or "
+            "contains(@name, 'Attachment extraction failed:')]"
+        )
+        reply = WebDriverWait(
+            self.driver, timeout, ignored_exceptions=(NoSuchElementException, WebDriverException)
+        ).until(lambda d: self._element_text_or_none(xpath))
+        self.assertIn(expected, reply)
+
+    def test_09_office_file_attachments(self):
+        filenames = (
+            "das-alte-buch.odt",
+            "der-letzte-bahnhof.docx",
+            "Zeitungsartikel.odt",
+        )
+        for filename in filenames:
+            self.attach_file(filename)
+
+        composer = self.find_by_name("Message input")
+        composer.send_keys("Please review the attached office files.")
+        self.find_by_name("Send").click()
+
+        self.wait_for_attachment_reply(OFFICE_ATTACHMENT_REPLY)
+        for filename in filenames:
+            self.wait_for(f"//section[@name='{filename}']")
+
+    def test_10_pdf_file_attachment(self):
+        filename = "EU AI Act.pdf"
+        self.attach_file(filename)
+
+        composer = self.find_by_name("Message input")
+        composer.send_keys("Please review the attached PDF.")
+        self.find_by_name("Send").click()
+
+        self.wait_for_attachment_reply(PDF_ATTACHMENT_REPLY)
+        self.wait_for(f"//section[@name='{filename}']")
 
 
 if __name__ == "__main__":
