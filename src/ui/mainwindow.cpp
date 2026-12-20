@@ -230,6 +230,7 @@ void MainWindow::setupUi() {
     // Icons need the current theme (re-set on theme changes as well).
     m_newChatButton->setIcon(
         themedIcon(QStringLiteral(":/resources/icons/contact-new-symbolic.svg")));
+    m_toggleBrowserButton->setIcon(themedIcon(QStringLiteral(":/resources/icons/globe.svg")));
     m_settingsButton->setIcon(
         themedIcon(QStringLiteral(":/resources/icons/settings-configure-symbolic.svg")));
     setupPromptTemplateButton();
@@ -448,6 +449,7 @@ void MainWindow::setupConnections() {
         // Re-theme the toolbar and composer icons (recolored on load).
         m_newChatButton->setIcon(
             themedIcon(QStringLiteral(":/resources/icons/contact-new-symbolic.svg")));
+        m_toggleBrowserButton->setIcon(themedIcon(QStringLiteral(":/resources/icons/globe.svg")));
         m_toggleSidebarButton->setIcon(sidebarToggleIcon());
         m_promptTemplateButton->setIcon(
             themedIcon(QStringLiteral(":/resources/icons/kmouth-phrase-new-symbolic.svg")));
@@ -461,6 +463,8 @@ void MainWindow::setupConnections() {
             m_chatView->setDarkMode(m_darkMode);
             m_newChatButton->setIcon(
                 themedIcon(QStringLiteral(":/resources/icons/contact-new-symbolic.svg")));
+            m_toggleBrowserButton->setIcon(
+                themedIcon(QStringLiteral(":/resources/icons/globe.svg")));
             m_toggleSidebarButton->setIcon(sidebarToggleIcon());
             m_promptTemplateButton->setIcon(
                 themedIcon(QStringLiteral(":/resources/icons/kmouth-phrase-new-symbolic.svg")));

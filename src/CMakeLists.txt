@@ -285,6 +285,7 @@ qt_add_resources(okapi "okapi_resources"
         ../resources/icons/configure-symbolic.svg
         ../resources/icons/kmouth-phrase-new-symbolic.svg
         ../resources/icons/contact-new-symbolic.svg
+        ../resources/icons/globe.svg
         ../resources/icons/edit-delete-symbolic.svg
         ../resources/icons/edit-entry-symbolic.svg
         ../resources/icons/pin-symbolic.svg

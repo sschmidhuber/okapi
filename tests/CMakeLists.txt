@@ -177,11 +177,10 @@ add_executable(tst_mainwindow tst_mainwindow.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/theme.cpp)
 target_include_directories(tst_mainwindow PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_mainwindow PRIVATE okapi-core Qt6::Test Qt6::Widgets Qt6::WebEngineWidgets Qt6::WebChannel Qt6::Svg)
-# The sidebar's badges and section icons use the bundled SVGs; embed them so
-# the icons are not null in the test binary.
-foreach(sidebar_icon edit-entry-symbolic pin-symbolic date-symbolic delete-symbolic-sidebar document-open-folder-symbolic edit-find-symbolic)
-    set_source_files_properties(${CMAKE_SOURCE_DIR}/resources/icons/${sidebar_icon}.svg
-        PROPERTIES QT_RESOURCE_ALIAS "resources/icons/${sidebar_icon}.svg")
+# MainWindow's bundled SVG icons must be embedded for icon assertions.
+foreach(mainwindow_icon edit-entry-symbolic pin-symbolic date-symbolic delete-symbolic-sidebar document-open-folder-symbolic edit-find-symbolic globe)
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/resources/icons/${mainwindow_icon}.svg
+        PROPERTIES QT_RESOURCE_ALIAS "resources/icons/${mainwindow_icon}.svg")
 endforeach()
 qt_add_resources(tst_mainwindow "tst_mainwindow_resources"
     PREFIX "/"
@@ -191,7 +190,8 @@ qt_add_resources(tst_mainwindow "tst_mainwindow_resources"
         ${CMAKE_SOURCE_DIR}/resources/icons/date-symbolic.svg
         ${CMAKE_SOURCE_DIR}/resources/icons/delete-symbolic-sidebar.svg
         ${CMAKE_SOURCE_DIR}/resources/icons/document-open-folder-symbolic.svg
-        ${CMAKE_SOURCE_DIR}/resources/icons/edit-find-symbolic.svg)
+        ${CMAKE_SOURCE_DIR}/resources/icons/edit-find-symbolic.svg
+        ${CMAKE_SOURCE_DIR}/resources/icons/globe.svg)
 add_test(NAME tst_mainwindow COMMAND tst_mainwindow)
 
 # The settings dialog shows themed icons with bundled SVGs from the app's

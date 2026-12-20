@@ -655,6 +655,7 @@ void TestMainWindow::browserToggleControlsSplitViewAndCloseButton() {
     auto *host = window.findChild<QWidget *>(QStringLiteral("browserHost"));
     auto *action = window.toggleBrowserButtonForTest();
     QVERIFY(host && action);
+    QVERIFY(!action->icon().isNull());
     QVERIFY(host->isHidden());
     QVERIFY(!action->isChecked());
 
