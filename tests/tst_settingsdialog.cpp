@@ -275,7 +275,8 @@ void TestSettingsDialog::builtinPageConfiguresBrowser() {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     directory->setText(dir.path());
-    QMetaObject::invokeMethod(directory, "editingFinished", Qt::DirectConnection);
+    directory->setFocus();
+    QTest::keyClick(directory, Qt::Key_Return);
     QCOMPARE(m_builtinSettings.downloadDirectory(), dir.path());
 }
 
