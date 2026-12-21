@@ -199,12 +199,12 @@ okapi_cache="$(find %{okapi_sourcedir} -maxdepth 2 -name CMakeCache.txt -print -
 %{okapi_prefix}/share/bundled-system-libraries.txt
 /usr/bin/okapi
 /usr/share/applications/dev.sschmidhuber.okapi.desktop
-/usr/share/icons/hicolor/*/apps/okapi.png
+/usr/share/icons/hicolor/*/apps/dev.sschmidhuber.okapi.png
 /usr/share/metainfo/dev.sschmidhuber.okapi.appdata.xml
 %else
 %{_bindir}/okapi
 %{_datadir}/applications/dev.sschmidhuber.okapi.desktop
-%{_datadir}/icons/hicolor/*/apps/okapi.png
+%{_datadir}/icons/hicolor/*/apps/dev.sschmidhuber.okapi.png
 %{_datadir}/metainfo/dev.sschmidhuber.okapi.appdata.xml
 %endif
 

@@ -130,6 +130,7 @@ int main(int argc, char *argv[]) {
     // "Okapi -- okapi". The application name stays lowercase: it determines
     // the config/data paths (okapi.conf, okapi.sqlite).
     QApplication::setApplicationDisplayName(QStringLiteral("Okapi"));
+    QApplication::setDesktopFileName(QStringLiteral("dev.sschmidhuber.okapi"));
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/resources/icons/okapi.png")));
 
     applyDesktopStyle(app);
