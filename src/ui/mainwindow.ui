@@ -334,6 +334,16 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
      </rect>
     </property>
    </widget>
+   <widget class="QLabel" name="builtinStatusLabel">
+    <property name="geometry">
+     <rect>
+      <x>0</x>
+      <y>0</y>
+      <width>100</width>
+      <height>30</height>
+     </rect>
+    </property>
+   </widget>
   </widget>
   <action name="newChatButton">
    <property name="text">

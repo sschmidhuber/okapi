@@ -159,6 +159,7 @@ MainWindow::MainWindow(QWidget *parent)
     configureTts();
 
     m_mcpManager.reload();
+    onBuiltinToolsChanged();
     onMcpToolsChanged();
 
     onBackendChanged();
@@ -256,6 +257,8 @@ void MainWindow::setupUi() {
     m_composer->adoptToolButtons(m_ui->attachButton, m_ui->micButton);
     m_statusLabel = m_ui->statusLabel;
     statusBar()->addPermanentWidget(m_statusLabel);
+    m_builtinStatusLabel = m_ui->builtinStatusLabel;
+    statusBar()->addPermanentWidget(m_builtinStatusLabel);
     m_mcpStatusLabel = m_ui->mcpStatusLabel;
     statusBar()->addPermanentWidget(m_mcpStatusLabel);
     setStatusBase(tr("Ready"));
@@ -395,6 +398,8 @@ void MainWindow::onPromptTemplateMenuTriggered(QAction *action) {
 }
 
 void MainWindow::setupBrowserConnections() {
+    connect(&m_builtinManager, &BuiltinManager::toolsChanged, this,
+            &MainWindow::onBuiltinToolsChanged);
     connect(m_toggleBrowserButton, &QAction::triggered, this,
             [this](bool checked) { setBrowserVisible(checked); });
     connect(&m_builtinManager, &BuiltinManager::closeBrowserRequested, this,
@@ -2747,6 +2752,14 @@ void MainWindow::onMcpPermissionRequested(const QString &callKey, const QString 
                 continueAfterToolResults(context);
         }
     }
+}
+
+void MainWindow::onBuiltinToolsChanged() {
+    const int toolCount = static_cast<int>(m_builtinManager.availableTools().size());
+    if (toolCount == 0)
+        m_builtinStatusLabel->setText(tr("Built-in: no tools"));
+    else
+        m_builtinStatusLabel->setText(tr("Built-in: %n tool(s)", nullptr, toolCount));
 }
 
 void MainWindow::onMcpToolsChanged() {

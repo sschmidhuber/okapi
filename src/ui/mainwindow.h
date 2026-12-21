@@ -242,6 +242,7 @@ private slots:
                                   const QString &resultText, bool isError);
     void onMcpPermissionRequested(const QString &callKey, const QString &serverName,
                                   const QString &toolName, const QJsonObject &arguments);
+    void onBuiltinToolsChanged();
     void onMcpToolsChanged();
     void onSpeakResponsesToggled();
 
@@ -510,6 +511,7 @@ private:
     QToolButton *m_speakButton = nullptr;
     QLabel *m_statusLabel = nullptr;
     QLabel *m_emptyLabel = nullptr;
+    QLabel *m_builtinStatusLabel = nullptr;
     QLabel *m_mcpStatusLabel = nullptr;
     // One finished background history prefetch, waiting to be applied.
     struct PrefetchResult {

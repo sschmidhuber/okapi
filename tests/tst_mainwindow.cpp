@@ -172,6 +172,7 @@ private slots:
     void newChatFocusesInput();
     void f9TogglesSidebar();
     void sidebarToggleButtonPersistsVisibilityAcrossRestart();
+    void builtinToolCountAppearsInStatusBar();
     void browserToggleControlsSplitViewAndCloseButton();
     void ctrlTabCyclesChats();
     void deleteSingleChatWithoutConfirmation();
@@ -646,6 +647,27 @@ void TestMainWindow::sidebarToggleButtonPersistsVisibilityAcrossRestart() {
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QVERIFY(window.findChild<Sidebar *>()->isVisible());
     }
+}
+
+void TestMainWindow::builtinToolCountAppearsInStatusBar() {
+    MainWindow window;
+    auto *label = window.findChild<QLabel *>(QStringLiteral("builtinStatusLabel"));
+    QVERIFY(label);
+    auto &settings = window.builtinSettingsForTest();
+    const bool assistantEnabled = settings.assistantEnabled();
+    const bool openUrlsEnabled = settings.openUrlsEnabled();
+
+    settings.setAssistantEnabled(false);
+    QCOMPARE(label->text(), QStringLiteral("Built-in: no tools"));
+    settings.setAssistantEnabled(true);
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 9 tool(s)"));
+    settings.setOpenUrlsEnabled(false);
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 8 tool(s)"));
+    settings.setAssistantEnabled(false);
+    QCOMPARE(label->text(), QStringLiteral("Built-in: no tools"));
+
+    settings.setOpenUrlsEnabled(openUrlsEnabled);
+    settings.setAssistantEnabled(assistantEnabled);
 }
 
 void TestMainWindow::browserToggleControlsSplitViewAndCloseButton() {
