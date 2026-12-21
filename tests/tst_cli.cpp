@@ -5,10 +5,12 @@
 #include "core/apppaths.h"
 #include "core/backendconfig.h"
 #include "core/backendregistry.h"
+#include "core/builtinprovider.h"
 #include "core/chatsession.h"
 #include "storage/chatdatabase.h"
 
 #include <QImage>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
@@ -29,6 +31,15 @@ struct FakeState {
     int failStatus = 0;
     QString reasoning;
     QString reply;
+    QString toolReply;
+    QVector<ToolCall> toolCalls;
+    QJsonArray offeredTools;
+    int sendCount = 0;
+    bool newMessagePerRound = false;
+    bool contentWithoutTokens = false;
+    bool suppressReply = false;
+    const QString *output = nullptr;
+    QString outputAtSecondRound;
     bool chunked = false;
     QStringList models = {QStringLiteral("fake-model"), QStringLiteral("fake-model-2")};
     // Optional per-backend model lists, keyed by backend id (with braces).
@@ -48,21 +59,42 @@ public:
 
     void sendMessage(ChatSession *session, const QString &model,
                      const QUuid &continueMessageId = {}) override {
+        const int round = ++m_state->sendCount;
+        if (round == 2 && m_state->output)
+            m_state->outputAtSecondRound = *m_state->output;
         m_state->lastHistorySize = static_cast<int>(session->messages().size());
         m_state->lastModel = model;
         QString accumulated;
         QString accumulatedReasoning;
+        QUuid continuation = continueMessageId;
+        if (m_state->newMessagePerRound)
+            continuation = {};
         const QUuid id =
-            beginAssistantMessage(session, continueMessageId, accumulated, accumulatedReasoning);
-        QTimer::singleShot(0, this, [this, id] {
+            beginAssistantMessage(session, continuation, accumulated, accumulatedReasoning);
+        QTimer::singleShot(0, this, [this, id, round, session] {
             if (!m_state->failWith.isEmpty()) {
                 emit failed(id, m_state->failWith, m_state->failStatus);
                 return;
             }
+            if (round == 1 && !m_state->toolCalls.isEmpty()) {
+                if (m_state->contentWithoutTokens)
+                    session->updateMessage(id, m_state->reply, false);
+                else if (!m_state->reply.isEmpty())
+                    emit tokenReceived(id, m_state->reply);
+                emit toolCallsRequested(id, m_state->toolCalls);
+                emit finished(id);
+                return;
+            }
             if (!m_state->reasoning.isEmpty())
                 emit reasoningReceived(id, m_state->reasoning);
-            const QString reply =
+            QString reply =
                 m_state->reply.isEmpty() ? QStringLiteral("Hello, world") : m_state->reply;
+            if (round > 1 && !m_state->toolReply.isEmpty())
+                reply = m_state->toolReply;
+            if (m_state->suppressReply) {
+                emit finished(id);
+                return;
+            }
             if (m_state->chunked && reply.size() > 1) {
                 emit tokenReceived(id, reply.left(reply.size() / 2));
                 emit tokenReceived(id, reply);
@@ -75,8 +107,32 @@ public:
 
     void cancel() override {}
 
+    [[nodiscard]] bool supportsTools() const override { return true; }
+
+    void setAvailableTools(const QJsonArray &tools) override { m_state->offeredTools = tools; }
+
 private:
     FakeState *m_state;
+};
+
+class FakeBuiltinProvider : public BuiltinToolProvider {
+public:
+    [[nodiscard]] QJsonArray availableTools() const override { return tools; }
+
+    bool executeToolCall(ChatSession *session, const ToolCall &call) override {
+        calls.append(call);
+        Message message;
+        message.role = Role::Tool;
+        message.toolCallId = call.id;
+        message.toolName = call.name;
+        message.content = QStringLiteral("Result for %1").arg(call.id);
+        session->appendMessage(message);
+        emit toolResultReady(session->id(), call.name, message.content, false);
+        return true;
+    }
+
+    QJsonArray tools;
+    QVector<ToolCall> calls;
 };
 
 // Adds one enabled backend to an existing chat database and returns its id.
@@ -198,6 +254,10 @@ private slots:
     void attachmentsFromImage();
     void attachmentsMissingFile();
     void runnerSendsMessageAndPersists();
+    void runnerBuiltinToolRoundTrip();
+    void runnerAddsNewlineAfterEachAssistantMessage();
+    void runnerMarkdownOmitsThinking();
+    void runnerMarkdownOmitsToolCallNewlines();
     void runnerJsonFormat();
     void runnerReasoningExcludedFromOutput();
     void runnerContinuesLastActiveSession();
@@ -562,6 +622,177 @@ void TestCli::runnerSendsMessageAndPersists() {
     QCOMPARE(messages.at(0).content, QStringLiteral("Hi there"));
     QCOMPARE(messages.at(1).role, QStringLiteral("assistant"));
     QCOMPARE(messages.at(1).content, QStringLiteral("Hello, world"));
+}
+
+void TestCli::runnerBuiltinToolRoundTrip() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+    setCliDefault(backendId, QStringLiteral("fake-model"));
+
+    ToolCall first;
+    first.id = QStringLiteral("call-first");
+    first.name = QStringLiteral("builtin__browser_open");
+    ToolCall second = first;
+    second.id = QStringLiteral("call-second");
+    second.name = QStringLiteral("builtin__browser_list_tabs");
+
+    FakeState state;
+    state.toolCalls = {first, second};
+    state.toolReply = QStringLiteral("Built-in answer");
+    FakeBuiltinProvider provider;
+    QJsonObject function;
+    function.insert(QStringLiteral("name"), QStringLiteral("builtin__browser_open"));
+    QJsonObject tool;
+    tool.insert(QStringLiteral("type"), QStringLiteral("function"));
+    tool.insert(QStringLiteral("function"), function);
+    provider.tools.append(tool);
+
+    QString outString;
+    QString errString;
+    QTextStream out(&outString);
+    QTextStream err(&errString);
+    CliRunner runner(messageOptions(QStringLiteral("Use the browser")), dbPath, &out, &err);
+    runner.setBuiltinToolProvider(&provider);
+    runner.backendFactory = [&state](const BackendConfig &config) {
+        return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+    };
+
+    QCOMPARE(runner.run(), 0);
+    QCOMPARE(outString, QStringLiteral("Built-in answer\n"));
+    QCOMPARE(state.sendCount, 2);
+    QCOMPARE(state.lastHistorySize, 5);
+    QCOMPARE(provider.calls.size(), 2);
+    QCOMPARE(provider.calls.at(0).id, first.id);
+    QCOMPARE(provider.calls.at(1).id, second.id);
+    QVERIFY(state.offeredTools == provider.tools);
+
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    const QVector<StoredMessage> messages = db.messagesForSession(db.loadSessions().first().id);
+    QCOMPARE(messages.size(), 4);
+    QCOMPARE(messages.at(1).toolCalls.size(), 2);
+    QCOMPARE(messages.at(1).toolCalls.at(0).status, ToolCallStatus::Done);
+    QCOMPARE(messages.at(1).toolCalls.at(1).status, ToolCallStatus::Done);
+    QCOMPARE(messages.at(2).role, QStringLiteral("tool"));
+    QCOMPARE(messages.at(3).role, QStringLiteral("tool"));
+}
+
+void TestCli::runnerAddsNewlineAfterEachAssistantMessage() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+    setCliDefault(backendId, QStringLiteral("fake-model"));
+
+    ToolCall call;
+    call.id = QStringLiteral("call-new-line");
+    call.name = QStringLiteral("builtin__browser_list_tabs");
+    FakeState state;
+    state.newMessagePerRound = true;
+    state.reply = QStringLiteral("First answer");
+    state.toolReply = QStringLiteral("Second answer");
+    state.toolCalls = {call};
+    FakeBuiltinProvider provider;
+
+    QString outString;
+    state.output = &outString;
+    QString errString;
+    QTextStream out(&outString);
+    QTextStream err(&errString);
+    CliRunner runner(messageOptions(QStringLiteral("Use the browser")), dbPath, &out, &err);
+    runner.setBuiltinToolProvider(&provider);
+    runner.backendFactory = [&state](const BackendConfig &config) {
+        return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+    };
+
+    QCOMPARE(runner.run(), 0);
+    QCOMPARE(outString, QStringLiteral("First answer\nSecond answer\n"));
+    QCOMPARE(state.outputAtSecondRound, QStringLiteral("First answer\n"));
+    QCOMPARE(state.sendCount, 2);
+    QCOMPARE(provider.calls.size(), 1);
+
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    const QVector<StoredMessage> messages = db.messagesForSession(db.loadSessions().first().id);
+    QCOMPARE(messages.size(), 4);
+    QCOMPARE(messages.at(1).content, QStringLiteral("First answer"));
+    QCOMPARE(messages.at(3).content, QStringLiteral("Second answer"));
+    QVERIFY(messages.at(1).id != messages.at(3).id);
+}
+
+void TestCli::runnerMarkdownOmitsThinking() {
+    for (bool terminal : {false, true}) {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+        const QString backendId = makeDatabaseWithBackend(dbPath);
+        QVERIFY(!backendId.isEmpty());
+        setCliDefault(backendId, QStringLiteral("fake-model"));
+
+        FakeState state;
+        state.reasoning = QStringLiteral("Hidden thinking");
+        state.suppressReply = true;
+        CliOptions options = messageOptions(QStringLiteral("Think"));
+        options.format = QStringLiteral("markdown");
+        QString outString;
+        QString errString;
+        QTextStream out(&outString);
+        QTextStream err(&errString);
+        CliRunner runner(options, dbPath, &out, &err);
+        runner.terminalOutput = terminal;
+        runner.backendFactory = [&state](const BackendConfig &config) {
+            return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+        };
+
+        QCOMPARE(runner.run(), 0);
+        QVERIFY2(outString.isEmpty(), qPrintable(outString));
+    }
+}
+
+void TestCli::runnerMarkdownOmitsToolCallNewlines() {
+    for (bool terminal : {false, true}) {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+        const QString backendId = makeDatabaseWithBackend(dbPath);
+        QVERIFY(!backendId.isEmpty());
+        setCliDefault(backendId, QStringLiteral("fake-model"));
+
+        ToolCall call;
+        call.id = QStringLiteral("call-markdown");
+        call.name = QStringLiteral("builtin__browser_list_tabs");
+        FakeState state;
+        state.newMessagePerRound = true;
+        state.contentWithoutTokens = true;
+        state.reply = QStringLiteral("Hidden tool call text");
+        state.toolReply = QStringLiteral("Visible answer");
+        state.toolCalls = {call};
+        FakeBuiltinProvider provider;
+        CliOptions options = messageOptions(QStringLiteral("Use the browser"));
+        options.format = QStringLiteral("markdown");
+        QString outString;
+        QString errString;
+        QTextStream out(&outString);
+        QTextStream err(&errString);
+        CliRunner runner(options, dbPath, &out, &err);
+        runner.setBuiltinToolProvider(&provider);
+        runner.terminalOutput = terminal;
+        runner.backendFactory = [&state](const BackendConfig &config) {
+            return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+        };
+
+        QCOMPARE(runner.run(), 0);
+        QVERIFY(!outString.startsWith(QLatin1Char('\n')));
+        QVERIFY(outString.contains(QStringLiteral("Visible answer")));
+        QVERIFY(!outString.contains(QStringLiteral("Hidden tool call text")));
+        QVERIFY(!outString.contains(QStringLiteral("builtin__browser")));
+        if (!terminal)
+            QCOMPARE(outString, QStringLiteral("Visible answer\n"));
+    }
 }
 
 void TestCli::runnerJsonFormat() {

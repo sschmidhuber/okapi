@@ -5,6 +5,7 @@
 #include "core/apppaths.h"
 #include "core/attachmentopener.h"
 #include "core/audiorecorder.h"
+#include "core/builtinsettings.h"
 #include "core/chatsession.h"
 #include "core/chattitlegenerator.h"
 #include "core/tooldebug.h"
@@ -48,6 +49,7 @@ using okapi::WebChatView;
 #include <QShortcut>
 #include <QSize>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QStyleHints>
@@ -124,7 +126,8 @@ struct StreamContext {
     QDateTime firstToken;
 };
 
-MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_mcpManager(&m_mcpRegistry) {
+MainWindow::MainWindow(QWidget *parent)
+    : QMainWindow(parent), m_mcpManager(&m_mcpRegistry), m_builtinManager(&m_builtinSettings) {
     setWindowTitle(tr("Okapi"));
     resize(1100, 720);
 
@@ -139,6 +142,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_mcpManager(&m_m
     loadLastModels();
     loadShortcuts();
     loadUiSettings();
+    loadBuiltinSettings();
     // Apply the theme before setupUi() creates any widgets, so icons created
     // in constructors (themedIcon) already use the correct palette.
     m_darkMode = applyTheme(m_uiSettings.theme());
@@ -155,6 +159,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent), m_mcpManager(&m_m
     configureTts();
 
     m_mcpManager.reload();
+    onBuiltinToolsChanged();
     onMcpToolsChanged();
 
     onBackendChanged();
@@ -203,6 +208,7 @@ void MainWindow::setupUi() {
     m_toolBar = m_ui->mainToolBar;
     m_newChatButton = m_ui->newChatButton;
     m_toggleSidebarButton = m_ui->toggleSidebarButton;
+    m_toggleBrowserButton = m_ui->toggleBrowserButton;
     m_promptTemplateButton = m_ui->promptTemplateButton;
     m_settingsButton = m_ui->settingsButton;
     m_sidebar = m_ui->sidebar;
@@ -217,9 +223,15 @@ void MainWindow::setupUi() {
     m_cancelEditButton = m_ui->cancelEditButton;
     m_speakButton = m_ui->speakButton;
 
+    m_ui->browserHostLayout->addWidget(m_builtinManager.browserStack());
+    m_ui->contentSplitter->setStretchFactor(0, 1);
+    m_ui->contentSplitter->setStretchFactor(1, 1);
+    m_ui->contentSplitter->setSizes({700, 500});
+
     // Icons need the current theme (re-set on theme changes as well).
     m_newChatButton->setIcon(
         themedIcon(QStringLiteral(":/resources/icons/contact-new-symbolic.svg")));
+    m_toggleBrowserButton->setIcon(themedIcon(QStringLiteral(":/resources/icons/globe.svg")));
     m_settingsButton->setIcon(
         themedIcon(QStringLiteral(":/resources/icons/settings-configure-symbolic.svg")));
     setupPromptTemplateButton();
@@ -245,11 +257,43 @@ void MainWindow::setupUi() {
     m_composer->adoptToolButtons(m_ui->attachButton, m_ui->micButton);
     m_statusLabel = m_ui->statusLabel;
     statusBar()->addPermanentWidget(m_statusLabel);
+    m_builtinStatusLabel = m_ui->builtinStatusLabel;
+    statusBar()->addPermanentWidget(m_builtinStatusLabel);
     m_mcpStatusLabel = m_ui->mcpStatusLabel;
     statusBar()->addPermanentWidget(m_mcpStatusLabel);
     setStatusBase(tr("Ready"));
     // Restore the sidebar visibility persisted across restarts.
     setSidebarVisible(m_uiSettings.sidebarVisible());
+    syncBrowserToCurrentSession();
+}
+
+QJsonArray MainWindow::availableTools() const {
+    QJsonArray tools = m_builtinManager.availableTools();
+    const QJsonArray mcpTools = m_mcpManager.availableTools();
+    for (const auto &tool : mcpTools)
+        tools.append(tool);
+    return tools;
+}
+
+void MainWindow::setBrowserVisible(bool visible) {
+    if (!m_currentSession) {
+        m_ui->browserHost->hide();
+        m_toggleBrowserButton->setChecked(false);
+        return;
+    }
+    m_browserVisibility.insert(m_currentSession->id(), visible);
+    syncBrowserToCurrentSession();
+    if (visible && m_ui->contentSplitter->sizes().constLast() == 0)
+        m_ui->contentSplitter->setSizes({700, 500});
+}
+
+void MainWindow::syncBrowserToCurrentSession() {
+    const QUuid id = m_currentSession ? m_currentSession->id() : QUuid();
+    const bool visible = !id.isNull() && m_browserVisibility.value(id, false);
+    m_builtinManager.setCurrentSession(m_currentSession, visible);
+    m_ui->browserHost->setVisible(visible);
+    if (m_toggleBrowserButton->isChecked() != visible)
+        m_toggleBrowserButton->setChecked(visible);
 }
 
 void MainWindow::toggleSidebar() {
@@ -353,9 +397,36 @@ void MainWindow::onPromptTemplateMenuTriggered(QAction *action) {
     m_composer->focusInput();
 }
 
+void MainWindow::setupBrowserConnections() {
+    connect(&m_builtinManager, &BuiltinManager::toolsChanged, this,
+            &MainWindow::onBuiltinToolsChanged);
+    connect(m_toggleBrowserButton, &QAction::triggered, this,
+            [this](bool checked) { setBrowserVisible(checked); });
+    connect(&m_builtinManager, &BuiltinManager::closeBrowserRequested, this,
+            [this](const QUuid &id) {
+                m_browserVisibility.insert(id, false);
+                if (m_currentSession && m_currentSession->id() == id)
+                    setBrowserVisible(false);
+            });
+    connect(&m_builtinManager, &BuiltinManager::showBrowserRequested, this,
+            [this](const QUuid &id) {
+                auto *session = sessionForTest(id);
+                if (!session)
+                    return;
+                if (m_currentSession != session)
+                    onSessionSelected(id);
+                setBrowserVisible(true);
+            });
+    connect(&m_builtinManager, &BuiltinManager::statusMessage, this,
+            [this](const QString &message) { showTransientStatus(message, 5000); });
+    connect(&m_builtinManager, &BuiltinManager::toolResultReady, this,
+            &MainWindow::onBuiltinToolResultReady);
+}
+
 void MainWindow::setupConnections() {
     connect(m_newChatButton, &QAction::triggered, this, &MainWindow::onNewChat);
     connect(m_toggleSidebarButton, &QAction::triggered, this, &MainWindow::toggleSidebar);
+    setupBrowserConnections();
     createWindowShortcuts();
     m_composer->setDictateSequence(m_shortcuts.sequence(QStringLiteral("dictate")));
     m_composer->setPromptTriggerSequence(m_shortcuts.sequence(QStringLiteral("promptTemplates")));
@@ -383,6 +454,7 @@ void MainWindow::setupConnections() {
         // Re-theme the toolbar and composer icons (recolored on load).
         m_newChatButton->setIcon(
             themedIcon(QStringLiteral(":/resources/icons/contact-new-symbolic.svg")));
+        m_toggleBrowserButton->setIcon(themedIcon(QStringLiteral(":/resources/icons/globe.svg")));
         m_toggleSidebarButton->setIcon(sidebarToggleIcon());
         m_promptTemplateButton->setIcon(
             themedIcon(QStringLiteral(":/resources/icons/kmouth-phrase-new-symbolic.svg")));
@@ -396,6 +468,8 @@ void MainWindow::setupConnections() {
             m_chatView->setDarkMode(m_darkMode);
             m_newChatButton->setIcon(
                 themedIcon(QStringLiteral(":/resources/icons/contact-new-symbolic.svg")));
+            m_toggleBrowserButton->setIcon(
+                themedIcon(QStringLiteral(":/resources/icons/globe.svg")));
             m_toggleSidebarButton->setIcon(sidebarToggleIcon());
             m_promptTemplateButton->setIcon(
                 themedIcon(QStringLiteral(":/resources/icons/kmouth-phrase-new-symbolic.svg")));
@@ -575,6 +649,8 @@ void MainWindow::createSession(const QString &backendId, const QString &model) {
         effectiveModel = lastModelForBackend(effectiveBackendId);
 
     auto *session = new ChatSession(tr("New chat"), effectiveBackendId, this);
+    connect(session, &QObject::destroyed, this,
+            [this, id = session->id()] { m_browserVisibility.remove(id); });
     if (!effectiveModel.isEmpty())
         session->setModel(effectiveModel);
     // The session starts empty and every message is persisted live, so the
@@ -630,6 +706,7 @@ void MainWindow::onSessionSelected(const QUuid &id) {
     if (m_currentSession)
         loadInitialMessages(m_currentSession);
     m_chatView->setSession(m_currentSession);
+    syncBrowserToCurrentSession();
     m_sidebar->selectSession(id);
     // The composer now shows the newly selected chat's unsent draft.
     loadDraftIntoComposer();
@@ -1185,7 +1262,8 @@ void MainWindow::reapplyShortcuts() {
 void MainWindow::openSettings(const QString &pageId) {
     SettingsDialog dialog(&m_registry, &m_mcpRegistry, &m_mcpManager, &m_sttRegistry,
                           &m_ttsRegistry, &m_systemPrompt, &m_shortcuts, &m_uiSettings,
-                          &m_promptTemplates, &m_modelDefaults, &m_detectedModels, this);
+                          &m_builtinSettings, &m_promptTemplates, &m_modelDefaults,
+                          &m_detectedModels, this);
     if (!pageId.isEmpty())
         dialog.selectPage(pageId);
     dialog.exec();
@@ -1366,6 +1444,13 @@ void MainWindow::loadUiSettings() {
     m_uiSettings.load(settings);
 }
 
+void MainWindow::loadBuiltinSettings() {
+    const QString configDir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    QDir().mkpath(configDir);
+    QSettings settings(configDir + QStringLiteral("/okapi.conf"), QSettings::IniFormat);
+    m_builtinSettings.load(settings);
+}
+
 void MainWindow::loadLastModels() {
     const QString configDir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
     QDir().mkpath(configDir);
@@ -1458,6 +1543,7 @@ bool MainWindow::openDatabase() {
         if (id.isNull())
             continue;
         auto *session = new ChatSession(id, stored.title, stored.backendId, this);
+        connect(session, &QObject::destroyed, this, [this, id] { m_browserVisibility.remove(id); });
         session->setModel(stored.model);
         session->setCreatedAt(stored.createdAt);
         session->setLastActivityAt(stored.lastActivityAt);
@@ -1986,7 +2072,7 @@ void MainWindow::onSend(const QString &text, const QVector<ImageAttachment> &ima
     StreamContext *context = ensureContext(m_currentSession);
     context->backend = createBackend(*config);
     if (context->backend->supportsTools())
-        context->backend->setAvailableTools(m_mcpManager.availableTools());
+        context->backend->setAvailableTools(availableTools());
     context->streamedTokens = 0;
     context->firstToken = QDateTime();
     connectContext(context);
@@ -2399,8 +2485,7 @@ void MainWindow::updateStreamingUi() {
     m_sendButton->setVisible(!busy);
     m_stopButton->setVisible(busy);
     if (busy)
-        setStatusBase(context->runningTools ? tr("Running MCP tools\u2026")
-                                            : tr("Generating\u2026"));
+        setStatusBase(context->runningTools ? tr("Running tools\u2026") : tr("Generating\u2026"));
     m_sidebar->setIndicators(runningSessionIds(), m_unreadSessions, draftSessionIds());
     updateEmptyState();
 }
@@ -2511,8 +2596,18 @@ void MainWindow::onToolResultReady(const QString &toolName, const QString &resul
     // requested it; the chat repaints the element without the spinner.
     if (markRunningToolCallResult(toolName, resultText, isError))
         return;
-    showTransientStatus(isError ? tr("MCP tool \"%1\" failed.").arg(toolName)
-                                : tr("MCP tool \"%1\" finished.").arg(toolName),
+    showTransientStatus(isError ? tr("Tool \"%1\" failed.").arg(toolName)
+                                : tr("Tool \"%1\" finished.").arg(toolName),
+                        5000);
+}
+
+void MainWindow::onBuiltinToolResultReady(const QUuid &sessionId, const QString &toolName,
+                                          const QString &resultText, bool isError) {
+    if (auto *session = sessionForTest(sessionId);
+        session && markRunningToolCallResultIn(session, toolName, resultText, isError))
+        return;
+    showTransientStatus(isError ? tr("Tool \"%1\" failed.").arg(toolName)
+                                : tr("Tool \"%1\" finished.").arg(toolName),
                         5000);
 }
 
@@ -2555,7 +2650,10 @@ void MainWindow::runToolCalls(StreamContext *context, const QUuid &assistantMess
         // disabled tool/server) append a Role::Tool message immediately, which
         // the watcher above picks up.
         m_toolContext = context;
-        m_mcpManager.executeToolCall(session, call);
+        if (BuiltinManager::handlesToolCall(call.name))
+            m_builtinManager.executeToolCall(session, call);
+        else
+            m_mcpManager.executeToolCall(session, call);
     }
     // When every call failed synchronously, the watcher already fired and the
     // loop continues via continueAfterToolResults. Calls that need a permission
@@ -2595,7 +2693,7 @@ void MainWindow::sendConversationAfterToolResults(StreamContext *context) {
         model = m_modelPicker->currentModel().trimmed();
     context->backend = createBackend(*config);
     if (context->backend->supportsTools())
-        context->backend->setAvailableTools(m_mcpManager.availableTools());
+        context->backend->setAvailableTools(availableTools());
     context->streamedTokens = 0;
     context->firstToken = QDateTime();
     connectContext(context);
@@ -2654,6 +2752,14 @@ void MainWindow::onMcpPermissionRequested(const QString &callKey, const QString 
                 continueAfterToolResults(context);
         }
     }
+}
+
+void MainWindow::onBuiltinToolsChanged() {
+    const int toolCount = static_cast<int>(m_builtinManager.availableTools().size());
+    if (toolCount == 0)
+        m_builtinStatusLabel->setText(tr("Built-in: no tools"));
+    else
+        m_builtinStatusLabel->setText(tr("Built-in: %n tool(s)", nullptr, toolCount));
 }
 
 void MainWindow::onMcpToolsChanged() {

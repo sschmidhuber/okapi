@@ -5,6 +5,7 @@
 #include "core/chatsession.h"
 #include "core/modeldefaults.h"
 #include "storage/chatdatabase.h"
+#include "ui/browserview.h"
 #include "ui/composer.h"
 #include "ui/mainwindow.h"
 #include "ui/settingsdialog.h"
@@ -171,6 +172,8 @@ private slots:
     void newChatFocusesInput();
     void f9TogglesSidebar();
     void sidebarToggleButtonPersistsVisibilityAcrossRestart();
+    void builtinToolCountAppearsInStatusBar();
+    void browserToggleControlsSplitViewAndCloseButton();
     void ctrlTabCyclesChats();
     void deleteSingleChatWithoutConfirmation();
     void deleteMultipleChatsWithoutConfirmation();
@@ -607,7 +610,7 @@ void TestMainWindow::sidebarToggleButtonPersistsVisibilityAcrossRestart() {
         auto *toolBar = window.findChild<QToolBar *>();
         QVERIFY(toolBar);
         const QList<QAction *> actions = toolBar->actions();
-        QCOMPARE(actions.size(), 4);
+        QCOMPARE(actions.size(), 5);
         QAction *toggle = actions.at(0);
         QCOMPARE(toggle, window.toggleSidebarButtonForTest());
         QVERIFY(toggle->isCheckable());
@@ -644,6 +647,80 @@ void TestMainWindow::sidebarToggleButtonPersistsVisibilityAcrossRestart() {
         QVERIFY(QTest::qWaitForWindowExposed(&window));
         QVERIFY(window.findChild<Sidebar *>()->isVisible());
     }
+}
+
+void TestMainWindow::builtinToolCountAppearsInStatusBar() {
+    MainWindow window;
+    auto *label = window.findChild<QLabel *>(QStringLiteral("builtinStatusLabel"));
+    QVERIFY(label);
+    auto &settings = window.builtinSettingsForTest();
+    const bool assistantEnabled = settings.assistantEnabled();
+    const bool openUrlsEnabled = settings.openUrlsEnabled();
+
+    settings.setAssistantEnabled(false);
+    QCOMPARE(label->text(), QStringLiteral("Built-in: no tools"));
+    settings.setAssistantEnabled(true);
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 9 tool(s)"));
+    settings.setOpenUrlsEnabled(false);
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 8 tool(s)"));
+    settings.setAssistantEnabled(false);
+    QCOMPARE(label->text(), QStringLiteral("Built-in: no tools"));
+
+    settings.setOpenUrlsEnabled(openUrlsEnabled);
+    settings.setAssistantEnabled(assistantEnabled);
+}
+
+void TestMainWindow::browserToggleControlsSplitViewAndCloseButton() {
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto *host = window.findChild<QWidget *>(QStringLiteral("browserHost"));
+    auto *action = window.toggleBrowserButtonForTest();
+    QVERIFY(host && action);
+    QVERIFY(!action->icon().isNull());
+    QVERIFY(host->isHidden());
+    QVERIFY(!action->isChecked());
+
+    ChatSession *firstSession = window.currentSession();
+    action->trigger();
+    QVERIFY(!host->isHidden());
+    QVERIFY(action->isChecked());
+    auto *firstBrowser = window.browserViewForTest();
+    QVERIFY(firstBrowser);
+    auto *firstClose = firstBrowser->findChild<QToolButton *>(QStringLiteral("browserCloseButton"));
+    QVERIFY(firstClose);
+    firstClose->click();
+    QVERIFY(host->isHidden());
+    QVERIFY(!action->isChecked());
+
+    action->trigger();
+    QVERIFY(!host->isHidden());
+    window.startNewChat();
+    ChatSession *secondSession = window.currentSession();
+    QVERIFY(secondSession != firstSession);
+    QVERIFY(host->isHidden());
+    QVERIFY(!action->isChecked());
+    auto *secondBrowser = window.browserViewForTest();
+    QVERIFY(secondBrowser);
+    QVERIFY(secondBrowser != firstBrowser);
+    QVERIFY(secondBrowser->profile() != firstBrowser->profile());
+    QVERIFY(host->isHidden());
+
+    window.selectSessionForTest(firstSession->id());
+    QVERIFY(!host->isHidden());
+    QVERIFY(window.browserViewForTest() == firstBrowser);
+    window.selectSessionForTest(secondSession->id());
+    QVERIFY(host->isHidden());
+    QVERIFY(window.browserViewForTest() == secondBrowser);
+
+    window.builtinSettingsForTest().setAssistantEnabled(true);
+    ToolCall show;
+    show.id = QStringLiteral("call-show-first");
+    show.name = QStringLiteral("builtin__browser_show");
+    QVERIFY(window.builtinManagerForTest().executeToolCall(firstSession, show));
+    QCOMPARE(window.currentSession(), firstSession);
+    QVERIFY(!host->isHidden());
+    QCOMPARE(firstSession->messages().constLast().role, Role::Tool);
 }
 
 // Ctrl+Tab / Ctrl+Shift+Tab switch to the next / previous chat of the
@@ -1111,9 +1188,10 @@ void TestMainWindow::promptTemplateToolbarMenuListsRecentFirstAndInserts() {
     QCOMPARE(button->menu(), menu);
     // First the sidebar toggle, then "New", then this button before "Settings".
     const QList<QAction *> toolBarActions = toolBar->actions();
-    QCOMPARE(toolBarActions.size(), 4);
+    QCOMPARE(toolBarActions.size(), 5);
     QCOMPARE(toolBarActions.at(0), window.toggleSidebarButtonForTest());
     QCOMPARE(toolBarActions.at(2), button->defaultAction());
+    QCOMPARE(toolBarActions.at(3), window.toggleBrowserButtonForTest());
 
     window.rebuildPromptTemplateMenuForTest();
     const QList<QAction *> actions = menu->actions();

@@ -71,6 +71,27 @@ responses aloud**; the 🔊 button in the chat footer toggles it per session.
 - **Test**: the settings page can synthesize a sample sentence to verify
   the connection, credentials and chosen voice.
 
+## Built-in browser tools
+
+**Settings → Tools → Built-in** lists the available built-in tools, starting
+with **Browser**. Assistant access is off by default; when enabled, the selected
+capabilities run without confirmation prompts and may open HTTP(S) URLs on the
+public web, localhost, or private networks. The switches control page opening,
+clicking, form input, downloads, tab management, and displaying the browser for
+user input. Downloads go to the chosen folder.
+
+Each chat has its own off-the-record browser profile and independent tabs. The
+assistant can create, list, select, and close tabs using their stable IDs.
+Page opening returns a bounded Markdown snapshot with text, links, form
+controls, and CSS selectors. Operations are serialized per chat so parallel
+model requests cannot mix page state or results.
+
+Browser tools work without showing the panel. The explicit **show browser**
+tool reveals the chat's browser when the assistant needs user input, such as
+credentials. The **Browser** toolbar button toggles the split view for the
+current chat, and switching chats restores that chat's own browser and
+visibility.
+
 ## MCP servers (Model Context Protocol)
 
 ocapi can connect to [MCP](https://modelcontextprotocol.io) servers and make
@@ -227,6 +248,11 @@ With arguments, `okapi` runs as a command line interface instead of opening
 the window. It uses the same backends, system prompt and chat database as the
 GUI, so chats started on the command line show up in the sidebar and vice
 versa.
+
+Built-in tools enabled under **Settings → Tools → Built-in** are also available
+to models in CLI mode. The browser runs headlessly with the same per-chat tool
+settings and download folder; the tool that displays the browser panel for user
+input is only offered in the GUI. MCP tools remain GUI-only.
 
 ```bash
 okapi [options] <user message>   # send a message, print the answer

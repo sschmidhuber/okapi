@@ -1,4 +1,5 @@
 #include "core/backendregistry.h"
+#include "core/builtinsettings.h"
 #include "core/mcpmanager.h"
 #include "core/mcpregistry.h"
 #include "core/modeldefaults.h"
@@ -17,9 +18,11 @@
 #include "ui/userinterfacepage.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QEventLoop>
 #include <QFile>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QKeySequence>
 #include <QLabel>
@@ -94,6 +97,7 @@ private slots:
     void pagesAreTabsOfTheirCategory();
     void shortcutsPageListsAllActions();
     void selectPageSelectsCategoryAndTab();
+    void builtinPageConfiguresBrowser();
     void mcpHttpAuthModeShowsOnlyRelevantField();
     void mcpTransportSwitchHidesOtherGroupIncludingLabels();
     void themeComboAppliesImmediately();
@@ -119,6 +123,7 @@ private:
     SystemPrompt m_systemPrompt;
     ShortcutRegistry m_shortcutRegistry;
     UiSettings m_uiSettings;
+    BuiltinSettings m_builtinSettings;
     PromptTemplateRegistry m_promptTemplates;
     ModelDefaults m_modelDefaults;
     QHash<QString, QStringList> m_detectedModels;
@@ -127,7 +132,8 @@ private:
 SettingsDialog *TestSettingsDialog::makeDialog() {
     return new SettingsDialog(&m_backends, &m_mcpRegistry, &m_mcpManager, &m_sttRegistry,
                               &m_ttsRegistry, &m_systemPrompt, &m_shortcutRegistry, &m_uiSettings,
-                              &m_promptTemplates, &m_modelDefaults, &m_detectedModels);
+                              &m_builtinSettings, &m_promptTemplates, &m_modelDefaults,
+                              &m_detectedModels);
 }
 
 void TestSettingsDialog::categoriesAreTopLevelItems() {
@@ -168,8 +174,9 @@ void TestSettingsDialog::pagesAreTabsOfTheirCategory() {
     QCOMPARE(modelsTabs->tabText(2), QStringLiteral("STT"));
     QCOMPARE(modelsTabs->tabText(3), QStringLiteral("TTS"));
 
-    QCOMPARE(toolsTabs->count(), 1);
-    QCOMPARE(toolsTabs->tabText(0), QStringLiteral("MCP"));
+    QCOMPARE(toolsTabs->count(), 2);
+    QCOMPARE(toolsTabs->tabText(0), QStringLiteral("Built-in"));
+    QCOMPARE(toolsTabs->tabText(1), QStringLiteral("MCP"));
 
     QCOMPARE(shortcutsTabs->count(), 1);
     QCOMPARE(shortcutsTabs->tabText(0), QStringLiteral("Shortcuts"));
@@ -204,9 +211,13 @@ void TestSettingsDialog::selectPageSelectsCategoryAndTab() {
     auto *toolsTabs = tabsOf(*dialog, 2);
     auto *shortcutsTabs = tabsOf(*dialog, 3);
 
-    dialog->selectPage(QStringLiteral("tools/mcp"));
+    dialog->selectPage(QStringLiteral("tools/builtin"));
     QCOMPARE(list->currentRow(), 2);
     QCOMPARE(toolsTabs->currentIndex(), 0);
+
+    dialog->selectPage(QStringLiteral("tools/mcp"));
+    QCOMPARE(list->currentRow(), 2);
+    QCOMPARE(toolsTabs->currentIndex(), 1);
 
     dialog->selectPage(QStringLiteral("shortcuts/shortcuts"));
     QCOMPARE(list->currentRow(), 3);
@@ -235,6 +246,44 @@ void TestSettingsDialog::selectPageSelectsCategoryAndTab() {
     dialog->selectPage(QStringLiteral("models/tts"));
     QCOMPARE(list->currentRow(), 1);
     QCOMPARE(modelsTabs->currentIndex(), 3);
+}
+
+void TestSettingsDialog::builtinPageConfiguresBrowser() {
+    std::unique_ptr<SettingsDialog> dialog(makeDialog());
+    dialog->selectPage(QStringLiteral("tools/builtin"));
+    auto *toolsTabs = tabsOf(*dialog, 2);
+    QVERIFY(toolsTabs);
+    QWidget *page = toolsTabs->widget(0);
+    QVERIFY(page);
+    auto *assistant = page->findChild<QCheckBox *>(QStringLiteral("assistantEnabledBox"));
+    auto *openUrls = page->findChild<QCheckBox *>(QStringLiteral("openUrlsBox"));
+    auto *tabs = page->findChild<QCheckBox *>(QStringLiteral("tabManagementBox"));
+    auto *show = page->findChild<QCheckBox *>(QStringLiteral("showBrowserBox"));
+    auto *capabilities = page->findChild<QGroupBox *>(QStringLiteral("capabilitiesGroup"));
+    auto *directory = page->findChild<QLineEdit *>(QStringLiteral("downloadDirectoryEdit"));
+    auto *toolList = page->findChild<QListWidget *>(QStringLiteral("toolsList"));
+    QVERIFY(assistant && openUrls && tabs && show && capabilities && directory && toolList);
+    QCOMPARE(toolList->count(), 1);
+    QCOMPARE(toolList->item(0)->text(), QStringLiteral("Browser"));
+    QVERIFY(!assistant->isChecked());
+    QVERIFY(!capabilities->isEnabled());
+
+    assistant->setChecked(true);
+    QVERIFY(m_builtinSettings.assistantEnabled());
+    QVERIFY(capabilities->isEnabled());
+    openUrls->setChecked(false);
+    QVERIFY(!m_builtinSettings.openUrlsEnabled());
+    tabs->setChecked(false);
+    QVERIFY(!m_builtinSettings.tabManagementEnabled());
+    show->setChecked(false);
+    QVERIFY(!m_builtinSettings.showBrowserEnabled());
+
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    directory->setText(dir.path());
+    directory->setFocus();
+    QTest::keyClick(directory, Qt::Key_Return);
+    QCOMPARE(m_builtinSettings.downloadDirectory(), dir.path());
 }
 
 // The settings dialog is a QWidget, so the test needs a QApplication; force

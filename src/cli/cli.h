@@ -20,6 +20,7 @@
 namespace okapi {
 
 class BackendRegistry;
+class BuiltinToolProvider;
 class IBackend;
 struct BackendConfig;
 
@@ -124,6 +125,8 @@ public:
     // Injectable backend factory for tests; defaults to createBackend().
     std::function<std::unique_ptr<IBackend>(const BackendConfig &)> backendFactory;
 
+    void setBuiltinToolProvider(BuiltinToolProvider *provider);
+
     // True when stdout is a terminal: markdown output is then rendered with
     // ANSI formatting instead of raw source. colorOutput additionally honors
     // NO_COLOR. Both are detected in the constructor; tests override them.
@@ -154,6 +157,13 @@ private:
     void startMessageTurn(const QString &text);
     void injectSystemPrompt(QSettings &settings);
     int streamTurn();
+    void sendBackendRound(const QUuid &continueMessageId = {});
+    void continueAfterToolResults();
+    void persistMessage(const Message &message);
+    void persistToolCalls(const QUuid &messageId);
+    void appendToolError(const ToolCall &call, const QString &error);
+    void markToolCallResult(const QString &toolName, const QString &toolCallId,
+                            const QString &resultText, bool isError);
 
     // Backend stream handlers (connected in streamTurn()).
     void onTokenReceived(const QUuid &messageId, const QString &accumulated);
@@ -161,6 +171,8 @@ private:
     void onFinished(const QUuid &messageId);
     void onFailed(const QUuid &messageId, const QString &error, int httpStatus);
     void onToolCallsRequested(const QUuid &messageId, const QVector<ToolCall> &toolCalls);
+    void onBuiltinToolResultReady(const QUuid &sessionId, const QString &toolName,
+                                  const QString &resultText, bool isError);
     // On a "model not found" failure: lists the backend's available models.
     void printAvailableModels();
     // Shared tail of onFinished()/onFailed(): persist + print + quit.
@@ -205,6 +217,9 @@ private:
     // The backend of the current turn (owned by streamTurn()); used by
     // onFailed() to query listModels() when the model was not found.
     IBackend *m_backend = nullptr;
+    BuiltinToolProvider *m_builtinTools = nullptr;
+    bool m_runningTools = false;
+    int m_pendingToolCalls = 0;
     // Terminal-markdown streaming state (only used when terminalMarkdown()).
     std::unique_ptr<TerminalMarkdownStream> m_mdStream;
     QString m_mdRendered;
@@ -212,6 +227,6 @@ private:
 };
 
 // Entry point of the CLI mode; main() calls this when arguments are given.
-int runCli();
+int runCli(BuiltinToolProvider *builtinTools = nullptr);
 
 } // namespace okapi

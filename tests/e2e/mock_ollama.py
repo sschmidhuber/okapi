@@ -40,6 +40,14 @@ REASONING_REPLY_TEXT = "Hello from the reasoning mock! I thought about it first.
 THINKING_TEXT = "The user greets me, so I should greet back."
 TOOL_REPLY_TEXT = "The tool says: echo: Hello from the MCP tool!"
 DOUBLE_TOOL_REPLY_TEXT = "The tool says: echo: Hello from the MCP tool! And twice!"
+BROWSER_REPLY_TEXT = "Browser flow completed: Ada, Clicked, e2e-download.txt"
+BROWSER_FAILURE_TEXT = "Browser flow failed"
+BROWSER_OPEN_TOOL = "builtin__browser_open"
+BROWSER_ENTER_TOOL = "builtin__browser_enter_data"
+BROWSER_CLICK_TOOL = "builtin__browser_click"
+BROWSER_DOWNLOAD_TOOL = "builtin__browser_download"
+BROWSER_SHOW_TOOL = "builtin__browser_show"
+BROWSER_TRIGGER = "use the browser"
 TOOL_NAME = "Mock MCP__echo"
 TOOL_TRIGGER = "use the tool"
 DOUBLE_TOOL_TRIGGER = "use two tools"
@@ -66,9 +74,39 @@ class OllamaMockHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_bytes(self, body, content_type, disposition=None):
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        if disposition:
+            self.send_header("Content-Disposition", disposition)
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         if self.path == "/api/tags":
             self._send_json({"models": [{"name": MODEL_NAME}, {"name": SECOND_MODEL_NAME}]})
+        elif self.path == "/browser":
+            body = b"""<!doctype html><html><head><meta charset="utf-8">
+<title>Browser fixture</title></head><body>
+<h1>Browser fixture</h1><p>Visible browser text</p>
+<label for="browserInput">Name</label><input id="browserInput" name="username">
+<script>
+function runBrowserAction() {
+  document.querySelector('#browserResult').textContent =
+    'Clicked ' + document.querySelector('#browserInput').value;
+}
+</script>
+<button id="browserButton" onclick="runBrowserAction()">Run browser action</button>
+<div id="browserResult"></div>
+</body></html>"""
+            self._send_bytes(body, "text/html; charset=utf-8")
+        elif self.path == "/browser-file.txt":
+            self._send_bytes(
+                b"browser download payload",
+                "text/plain",
+                'attachment; filename="e2e-download.txt"',
+            )
         else:
             self._send_json({"error": "not found"}, 404)
 
@@ -90,11 +128,31 @@ class OllamaMockHandler(BaseHTTPRequestHandler):
             event = json.dumps(payload) + "\n"
             self._write_chunk(event.encode())
 
-        # A tool result already in the conversation means the tool round is
-        # done: answer with text. This must win over the trigger check, since
-        # the triggering user message is still the last one.
+        browser_state = self._browser_state(request)
         attachment_reply = self._attachment_reply(request)
-        if self._in_tool_round(request):
+        if browser_state == "final":
+            reply = BROWSER_REPLY_TEXT
+        elif browser_state == "failed":
+            reply = BROWSER_FAILURE_TEXT
+        elif browser_state is not None:
+            name, arguments = browser_state
+            send_event(
+                {
+                    "model": MODEL_NAME,
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [{"function": {"name": name, "arguments": arguments}}],
+                    },
+                    "done": False,
+                }
+            )
+            send_event(
+                {"model": MODEL_NAME, "message": {"role": "assistant", "content": ""}, "done": True}
+            )
+            self.wfile.write(b"0\r\n\r\n")
+            return
+        elif self._in_tool_round(request):
             reply = self._tool_round_reply(request)
         elif attachment_reply is not None:
             reply = attachment_reply
@@ -286,6 +344,51 @@ class OllamaMockHandler(BaseHTTPRequestHandler):
         # A tool result after the last user message means the tool round is
         # done; answer with text summarizing it.
         return bool(cls._tool_results_since_last_user(request))
+
+    def _wants_browser(self, request):
+        if BROWSER_TRIGGER not in self._last_user_message(request).lower():
+            return False
+        return any(
+            (tool.get("function") or {}).get("name") == BROWSER_OPEN_TOOL
+            for tool in request.get("tools") or []
+        )
+
+    def _browser_state(self, request):
+        results = self._tool_results_since_last_user(request)
+        if not results:
+            if not self._wants_browser(request):
+                return None
+            url = f"http://127.0.0.1:{self.server.server_address[1]}/browser"
+            return BROWSER_OPEN_TOOL, {"url": url}
+        if not self._wants_browser(request):
+            return None
+        if "Browser fixture" not in (results[0].get("content") or ""):
+            return "failed"
+
+        count = len(results)
+        latest = results[-1].get("content") or ""
+        if count == 1:
+            return BROWSER_ENTER_TOOL, {"selector": "#browserInput", "value": "Ada"}
+        if count == 2:
+            if "Entered data into input" not in latest:
+                return "failed"
+            return BROWSER_CLICK_TOOL, {"selector": "#browserButton"}
+        if count == 3:
+            if "Clicked button" not in latest:
+                return "failed"
+            url = f"http://127.0.0.1:{self.server.server_address[1]}/browser-file.txt"
+            return BROWSER_DOWNLOAD_TOOL, {"url": url, "filename": "e2e-download.txt"}
+        if count == 4:
+            if "Downloaded to" in latest and "e2e-download.txt" in latest:
+                show_offered = any(
+                    (tool.get("function") or {}).get("name") == BROWSER_SHOW_TOOL
+                    for tool in request.get("tools") or []
+                )
+                return (BROWSER_SHOW_TOOL, {}) if show_offered else "final"
+            return "failed"
+        if count == 5 and "Browser is visible for user input" in latest:
+            return "final"
+        return "failed"
 
     def _write_chunk(self, data):
         self.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")

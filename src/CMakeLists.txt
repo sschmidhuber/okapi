@@ -84,6 +84,9 @@ set(OKAPI_CORE_SOURCES
     core/ttsregistry.cpp
     core/uisettings.h
     core/uisettings.cpp
+    core/builtinsettings.h
+    core/builtinsettings.cpp
+    core/builtinprovider.h
     core/sentencesplitter.h
     core/sentencesplitter.cpp
     core/tooldebug.h
@@ -200,6 +203,13 @@ if(OKAPI_USE_KSYNTAXHIGHLIGHTING)
 endif()
 
 set(OKAPI_UI_SOURCES
+    ui/builtinmanager.h
+    ui/builtinmanager.cpp
+    ui/browserview.h
+    ui/browserview.cpp
+    ui/builtinpage.h
+    ui/builtinpage.cpp
+    ui/builtinpage.ui
     ui/mainwindow.h
     ui/mainwindow.cpp
     ui/mainwindow.ui
@@ -276,6 +286,7 @@ qt_add_resources(okapi "okapi_resources"
         ../resources/icons/configure-symbolic.svg
         ../resources/icons/kmouth-phrase-new-symbolic.svg
         ../resources/icons/contact-new-symbolic.svg
+        ../resources/icons/globe.svg
         ../resources/icons/edit-delete-symbolic.svg
         ../resources/icons/edit-entry-symbolic.svg
         ../resources/icons/pin-symbolic.svg

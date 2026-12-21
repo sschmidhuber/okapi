@@ -5,8 +5,8 @@
 #include "cli/terminalmarkdown.h"
 #include "core/apppaths.h"
 #include "core/backendregistry.h"
+#include "core/builtinprovider.h"
 #include "core/chatsession.h"
-#include "core/filepreview.h"
 #include "core/modeldefaults.h"
 #include "core/systemprompt.h"
 #include "core/textextractor.h"
@@ -16,7 +16,6 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
-#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -40,8 +39,6 @@ namespace okapi {
 namespace {
 
 constexpr int kMaxAttachments = 50;
-// Document thumbnails are rendered at 2x the 128px chip size, like the GUI.
-constexpr int kDocumentThumbRenderSize = 256;
 // Upper bound for the "models" command to wait for all backends' listModels().
 constexpr int kModelsCommandTimeoutMs = 20000;
 // Upper bound for the extra listModels() call after a "model not found" error.
@@ -427,11 +424,6 @@ bool buildCliAttachments(const QStringList &paths, CliAttachments &result, QStri
         file.fileName = info.fileName();
         file.mimeType = QStringLiteral("application/octet-stream");
         file.sourcePath = path;
-        // Thumbnails of text/PDF pages are rendered with fonts, which needs a
-        // QGuiApplication; the CLI runs on a plain QCoreApplication, so skip
-        // the thumbnail there (the GUI shows a generic tile for it).
-        if (qobject_cast<QGuiApplication *>(QCoreApplication::instance()))
-            file.thumbnail = FilePreview::thumbnailForFile(path, kDocumentThumbRenderSize);
         file.extractedText = text.trimmed();
         result.files.push_back(file);
     }
@@ -446,6 +438,14 @@ CliRunner::CliRunner(CliOptions options, QString databasePath, QTextStream *out,
         m_format = CliFormat::Text;
     terminalOutput = stdoutIsTerminal();
     colorOutput = terminalOutput && !qEnvironmentVariableIsSet("NO_COLOR");
+}
+
+void CliRunner::setBuiltinToolProvider(BuiltinToolProvider *provider) {
+    m_builtinTools = provider;
+    if (m_builtinTools) {
+        connect(m_builtinTools, &BuiltinToolProvider::toolResultReady, this,
+                &CliRunner::onBuiltinToolResultReady);
+    }
 }
 
 int CliRunner::run() {
@@ -828,6 +828,29 @@ bool CliRunner::collectAttachments() {
     return false;
 }
 
+void CliRunner::persistMessage(const Message &message) {
+    if (!m_sessionPersisted) {
+        m_db->insertSession(*m_session);
+        m_sessionPersisted = true;
+    }
+    m_db->insertMessage(m_session->id().toString(QUuid::WithoutBraces),
+                        message.id.toString(QUuid::WithoutBraces), message.roleName(),
+                        message.content, message.timestamp, message.images, message.files,
+                        message.toolCalls, message.reasoningSegments, message.elementOrder);
+    m_session->setLastActivityAt(message.timestamp.isValid() ? message.timestamp
+                                                             : QDateTime::currentDateTime());
+    m_db->updateSession(*m_session);
+}
+
+void CliRunner::persistToolCalls(const QUuid &messageId) {
+    for (const auto &message : m_session->messages()) {
+        if (message.id == messageId) {
+            persistMessage(message);
+            return;
+        }
+    }
+}
+
 void CliRunner::startMessageTurn(const QString &text) {
     // Auto-generate the title from the first user message of a new chat, like
     // the GUI does.
@@ -841,19 +864,8 @@ void CliRunner::startMessageTurn(const QString &text) {
 
     // Persist every message as it is added (the backend appends the assistant
     // message inside sendMessage()), like the GUI's persistMessageForSession.
-    connect(m_session, &ChatSession::messageAdded, this, [this](const Message &message) {
-        if (!m_sessionPersisted) {
-            m_db->insertSession(*m_session);
-            m_sessionPersisted = true;
-        }
-        m_db->insertMessage(m_session->id().toString(QUuid::WithoutBraces),
-                            message.id.toString(QUuid::WithoutBraces), message.roleName(),
-                            message.content, message.timestamp, message.images, message.files,
-                            message.toolCalls, message.reasoningSegments, message.elementOrder);
-        m_session->setLastActivityAt(message.timestamp.isValid() ? message.timestamp
-                                                                 : QDateTime::currentDateTime());
-        m_db->updateSession(*m_session);
-    });
+    connect(m_session, &ChatSession::messageAdded, this,
+            [this](const Message &message) { persistMessage(message); });
 
     Message userMessage;
     userMessage.role = Role::User;
@@ -905,14 +917,7 @@ int CliRunner::streamTurn() {
     connect(backend.get(), &IBackend::failed, this, &CliRunner::onFailed);
     connect(backend.get(), &IBackend::toolCallsRequested, this, &CliRunner::onToolCallsRequested);
 
-    const qsizetype countBefore = m_session->messages().size();
-    backend->sendMessage(m_session, m_model);
-    // The backend appends the assistant message inside sendMessage().
-    if (m_session->messages().size() > countBefore) {
-        const Message &assistant = m_session->messages().constLast();
-        if (assistant.role == Role::Assistant)
-            m_streamedMessageId = assistant.id;
-    }
+    sendBackendRound();
 
     if (m_exitCode < 0)
         loop.exec();
@@ -924,6 +929,34 @@ int CliRunner::streamTurn() {
         return 1;
     }
     return m_exitCode;
+}
+
+void CliRunner::sendBackendRound(const QUuid &continueMessageId) {
+    if (!m_backend)
+        return;
+    if (m_backend->supportsTools()) {
+        m_backend->setAvailableTools(m_builtinTools ? m_builtinTools->availableTools()
+                                                    : QJsonArray{});
+    }
+    const qsizetype countBefore = m_session->messages().size();
+    m_backend->sendMessage(m_session, m_model, continueMessageId);
+    if (m_session->messages().size() > countBefore) {
+        const Message &assistant = m_session->messages().constLast();
+        if (assistant.role == Role::Assistant) {
+            if (assistant.id != m_streamedMessageId)
+                m_streamedLength = 0;
+            m_streamedMessageId = assistant.id;
+        }
+    }
+}
+
+void CliRunner::continueAfterToolResults() {
+    QTimer::singleShot(0, this, [this] {
+        if (!m_runningTools || m_exitCode >= 0 || !m_backend)
+            return;
+        m_runningTools = false;
+        sendBackendRound(m_streamedMessageId);
+    });
 }
 
 void CliRunner::onTokenReceived(const QUuid &messageId, const QString &accumulated) {
@@ -973,6 +1006,15 @@ void CliRunner::onFinished(const QUuid &messageId) {
     const QString content = messageContent(messageId);
     m_session->updateMessage(messageId, content, false);
     m_session->setReasoningStreaming(messageId, false);
+    if (m_runningTools) {
+        persistStreamResult(messageId, content, -1.0);
+        if (m_format != CliFormat::Json && m_streamedLength > 0 &&
+            !content.endsWith(QLatin1Char('\n'))) {
+            *m_out << QLatin1Char('\n');
+            m_out->flush();
+        }
+        return;
+    }
     double tokensPerSecond = -1.0;
     if (m_streamedTokens > 0 && m_firstToken.isValid()) {
         const qint64 elapsedMs = m_firstToken.msecsTo(QDateTime::currentDateTime());
@@ -1030,18 +1072,84 @@ void CliRunner::printAvailableModels() {
 }
 
 void CliRunner::onToolCallsRequested(const QUuid &messageId, const QVector<ToolCall> &toolCalls) {
-    Q_UNUSED(toolCalls)
     if (m_exitCode >= 0) {
         quitLoop(m_exitCode);
         return;
     }
-    const QString error =
-        QObject::tr("the model requested tool calls, but CLI mode offers no MCP tools");
-    m_session->failMessage(messageId, error);
-    m_db->failMessage(messageId.toString(QUuid::WithoutBraces), error);
-    *m_err << QStringLiteral("okapi: %1\n").arg(error);
-    m_err->flush();
-    quitLoop(1);
+    if (toolCalls.isEmpty() || m_runningTools)
+        return;
+    if (!m_builtinTools) {
+        const QString error =
+            QObject::tr("the model requested tool calls, but no tool provider is configured");
+        m_session->failMessage(messageId, error);
+        m_db->failMessage(messageId.toString(QUuid::WithoutBraces), error);
+        *m_err << QStringLiteral("okapi: %1\n").arg(error);
+        m_err->flush();
+        quitLoop(1);
+        return;
+    }
+
+    QVector<ToolCall> calls = toolCalls;
+    for (auto &call : calls) {
+        if (call.id.isEmpty())
+            call.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    }
+    m_streamedMessageId = messageId;
+    m_session->appendToolCalls(messageId, calls);
+    persistToolCalls(messageId);
+    m_runningTools = true;
+    m_pendingToolCalls = static_cast<int>(calls.size());
+
+    auto *watcher = new QObject(this);
+    connect(m_session, &ChatSession::messageAdded, watcher,
+            [this, watcher](const Message &message) {
+                if (message.role != Role::Tool || !m_runningTools || m_pendingToolCalls <= 0)
+                    return;
+                --m_pendingToolCalls;
+                if (m_pendingToolCalls == 0) {
+                    watcher->deleteLater();
+                    continueAfterToolResults();
+                }
+            });
+    connect(m_session, &QObject::destroyed, watcher, &QObject::deleteLater);
+    for (const auto &call : calls) {
+        if (!m_builtinTools->executeToolCall(m_session, call))
+            appendToolError(call, QObject::tr("CLI mode offers no MCP tools."));
+    }
+}
+
+void CliRunner::onBuiltinToolResultReady(const QUuid &sessionId, const QString &toolName,
+                                         const QString &resultText, bool isError) {
+    if (m_session && sessionId == m_session->id())
+        markToolCallResult(toolName, QString(), resultText, isError);
+}
+
+void CliRunner::appendToolError(const ToolCall &call, const QString &error) {
+    Message message;
+    message.role = Role::Tool;
+    message.toolCallId = call.id;
+    message.toolName = call.name;
+    message.content = error;
+    m_session->appendMessage(message);
+    markToolCallResult(call.name, call.id, error, true);
+}
+
+void CliRunner::markToolCallResult(const QString &toolName, const QString &toolCallId,
+                                   const QString &resultText, bool isError) {
+    for (const auto &message : m_session->messages()) {
+        for (const auto &call : message.toolCalls) {
+            bool matches = call.id == toolCallId;
+            if (toolCallId.isEmpty())
+                matches = call.name == toolName && call.status == ToolCallStatus::Running;
+            if (!matches)
+                continue;
+            const auto status = isError ? ToolCallStatus::Failed : ToolCallStatus::Done;
+            m_session->setToolCallStatus(message.id, call.id, status, resultText);
+            m_db->updateToolCallStatus(message.id.toString(QUuid::WithoutBraces), call.id, status,
+                                       resultText);
+            return;
+        }
+    }
 }
 
 void CliRunner::persistStreamResult(const QUuid &messageId, const QString &content,
@@ -1111,6 +1219,12 @@ void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) 
         m_out->flush();
         return;
     }
+    if (content.isEmpty()) {
+        if (terminalMarkdown())
+            finishMarkdownStream();
+        m_out->flush();
+        return;
+    }
     if (terminalMarkdown()) {
         // The turn was streamed through the markdown renderer; flush the
         // remaining buffered lines (and a pending table).
@@ -1136,11 +1250,13 @@ QString CliRunner::messageContent(const QUuid &messageId) const {
 
 void CliRunner::quitLoop(int exitCode) {
     m_exitCode = exitCode;
+    m_runningTools = false;
+    m_pendingToolCalls = 0;
     if (m_loop)
         m_loop->quit();
 }
 
-int runCli() {
+int runCli(BuiltinToolProvider *builtinTools) {
     const QStringList arguments = QCoreApplication::arguments().mid(1);
     QTextStream out(stdout);
     QTextStream err(stderr);
@@ -1163,6 +1279,7 @@ int runCli() {
         return 2;
     }
     CliRunner runner(options, defaultDatabasePath(), &out, &err);
+    runner.setBuiltinToolProvider(builtinTools);
     return runner.run();
 }
 

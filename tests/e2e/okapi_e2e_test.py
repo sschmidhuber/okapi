@@ -27,6 +27,8 @@
 #      Interface persists to okapi.conf and makes the finished assistant
 #      message show its output token throughput ("N t/s") next to the copy
 #      button
+#   7. Settings > Tools > Built-in enables a complete browser tool round-trip:
+#      open, form input, click, download and explicit show against a loopback page
 #
 # Note on menus: Qt excludes Qt::Popup windows (QMenu) from the AT-SPI
 # application tree (QAccessibleApplication::topLevelObjects), so popup
@@ -36,6 +38,8 @@
 
 import json
 import os
+import subprocess
+import tempfile
 import unittest
 import urllib.request
 
@@ -53,6 +57,8 @@ REASONING_REPLY_TEXT = "Hello from the reasoning mock! I thought about it first.
 THINKING_TEXT = "The user greets me, so I should greet back."
 TOOL_REPLY_TEXT = "The tool says: echo: Hello from the MCP tool!"
 DOUBLE_TOOL_REPLY_TEXT = "The tool says: echo: Hello from the MCP tool! And twice!"
+BROWSER_REPLY_TEXT = "Browser flow completed: Ada, Clicked, e2e-download.txt"
+BROWSER_FAILURE_TEXT = "Browser flow failed"
 FIXTURES_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "fixtures"))
 OFFICE_ATTACHMENT_REPLY = (
     "Attachments received: das-alte-buch.odt, der-letzte-bahnhof.docx, Zeitungsartikel.odt"
@@ -374,6 +380,90 @@ class OkapiE2E(unittest.TestCase):
 
         self.wait_for_attachment_reply(PDF_ATTACHMENT_REPLY)
         self.wait_for(f"//section[@name='{filename}']")
+
+    def test_11_builtin_browser_tool_roundtrip(self):
+        self.wait_for("//label[@name='Built-in: no tools']")
+        with tempfile.TemporaryDirectory() as download_dir:
+            self.find_by_name("Settings").click()
+            self.wait_for("//dialog[@name='Settings']")
+            self._press_key("\ue015\ue015")
+            self.wait_for(
+                "//dialog[@name='Settings']//page_tab[@name='Built-in'"
+                " and contains(@states, 'showing')]"
+            ).click()
+            assistant = self.wait_for(
+                "//dialog[@name='Settings']//check_box"
+                "[@name='Allow the Okapi assistant to use the browser'"
+                " and contains(@states, 'showing')]"
+            )
+            assistant.click()
+            folder = self.wait_for(
+                "//dialog[@name='Settings']//text[@name='Download folder'"
+                " and contains(@states, 'showing')]"
+            )
+            folder.click()
+            folder.clear()
+            folder.send_keys(download_dir)
+            self.assertEqual(folder.text, download_dir)
+            self._press_key("\ue004")
+            self.wait_for("//dialog[@name='Settings']//*[@name='Close']").click()
+            self.wait_for("//label[starts-with(@name, 'Built-in: 9 tool')]")
+
+            config_home = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+            conf_path = os.path.join(config_home, "sschmidhuber", "okapi", "okapi.conf")
+            with open(conf_path, encoding="utf-8") as conf_file:
+                conf = conf_file.read()
+            self.assertIn("[builtin]", conf)
+            self.assertRegex(conf, r"(?m)^assistantEnabled=true$")
+            self.assertIn(f"downloadDirectory={download_dir}", conf)
+
+            composer = self.find_by_name("Message input")
+            composer.send_keys("Please use the browser for me.")
+            self.find_by_name("Send").click()
+
+            reply_xpath = (
+                f"//*[contains(@name, '{BROWSER_REPLY_TEXT}') or "
+                f"contains(@name, '{BROWSER_FAILURE_TEXT}')]"
+            )
+            reply = WebDriverWait(
+                self.driver, 120, ignored_exceptions=(NoSuchElementException, WebDriverException)
+            ).until(lambda d: self._element_text_or_none(reply_xpath))
+            self.assertIn(BROWSER_REPLY_TEXT, reply)
+            self.wait_for("//*[@name='Browser address' and contains(@states, 'showing')]")
+
+            downloaded = os.path.join(download_dir, "e2e-download.txt")
+            WebDriverWait(self.driver, 10).until(lambda d: os.path.exists(downloaded))
+            with open(downloaded, "rb") as download_file:
+                self.assertEqual(download_file.read(), b"browser download payload")
+
+            os.remove(downloaded)
+            env = os.environ.copy()
+            env["QT_QPA_PLATFORM"] = "offscreen"
+            env.pop("OKAPI_E2E_MOCK_BACKEND", None)
+            env.pop("OKAPI_E2E_MOCK_MCP", None)
+            cli = subprocess.run(
+                [
+                    os.environ["OKAPI_E2E_APP"],
+                    "-n",
+                    "-m",
+                    "mock-model",
+                    "Please use the browser for me.",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=180,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(
+                cli.returncode,
+                0,
+                msg=f"CLI stdout:\n{cli.stdout}\nCLI stderr:\n{cli.stderr}",
+            )
+            self.assertIn(BROWSER_REPLY_TEXT, cli.stdout)
+            self.assertNotIn(BROWSER_FAILURE_TEXT, cli.stdout)
+            with open(downloaded, "rb") as download_file:
+                self.assertEqual(download_file.read(), b"browser download payload")
 
 
 if __name__ == "__main__":

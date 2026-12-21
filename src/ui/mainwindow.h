@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/backendregistry.h"
+#include "core/builtinsettings.h"
 #include "core/imagemessage.h"
 #include "core/mcpmanager.h"
 #include "core/mcpregistry.h"
@@ -15,6 +16,7 @@
 #include "core/uisettings.h"
 #include "core/voiceinput.h"
 #include "storage/chatdatabase.h"
+#include "ui/builtinmanager.h"
 #include "ui/modelpickerbutton.h"
 #include <QDateTime>
 #include <QPair>
@@ -44,6 +46,7 @@ class MainWindow;
 
 namespace okapi {
 
+class BrowserView;
 class ChatSession;
 class ChatTitleGenerator;
 class WebChatView;
@@ -78,6 +81,12 @@ public:
     void rebuildPromptTemplateMenuForTest() { rebuildPromptTemplateMenu(); }
     [[nodiscard]] ModelPickerButton *modelPickerForTest() const { return m_modelPicker; }
     [[nodiscard]] QAction *toggleSidebarButtonForTest() const { return m_toggleSidebarButton; }
+    [[nodiscard]] QAction *toggleBrowserButtonForTest() const { return m_toggleBrowserButton; }
+    [[nodiscard]] BuiltinSettings &builtinSettingsForTest() { return m_builtinSettings; }
+    [[nodiscard]] BuiltinManager &builtinManagerForTest() { return m_builtinManager; }
+    [[nodiscard]] BrowserView *browserViewForTest() {
+        return m_builtinManager.browserView(m_currentSession);
+    }
     // Feeds a detection result for one backend directly, without network.
     void simulateModelsDetectedForTest(const QString &backendId, const QStringList &models) {
         onModelsDetected(backendId, models);
@@ -229,8 +238,11 @@ private slots:
                               const QVector<ToolCall> &toolCalls);
     // Marks the matching tool call finished and persists its status/result.
     void onToolResultReady(const QString &toolName, const QString &resultText, bool isError);
+    void onBuiltinToolResultReady(const QUuid &sessionId, const QString &toolName,
+                                  const QString &resultText, bool isError);
     void onMcpPermissionRequested(const QString &callKey, const QString &serverName,
                                   const QString &toolName, const QJsonObject &arguments);
+    void onBuiltinToolsChanged();
     void onMcpToolsChanged();
     void onSpeakResponsesToggled();
 
@@ -239,9 +251,13 @@ private:
     // Applies and persists the sidebar visibility (ui/sidebarVisible in
     // okapi.conf) and keeps the toolbar button's checked state in sync.
     void setSidebarVisible(bool visible);
+    void setBrowserVisible(bool visible);
+    void syncBrowserToCurrentSession();
+    [[nodiscard]] QJsonArray availableTools() const;
     // Turns the toolbar's promptTemplateButton action into a dropdown
     // button with the template menu (icon, popup mode, menu wiring).
     void setupPromptTemplateButton();
+    void setupBrowserConnections();
     void setupConnections();
     // Creates the window-level QShortcut objects from the sequences in the
     // shortcut registry; reapplyShortcuts() re-creates them after changes.
@@ -310,6 +326,7 @@ private:
     void loadLastModels();
     void loadShortcuts();
     void loadUiSettings();
+    void loadBuiltinSettings();
     void loadPromptTemplates();
     // Moves the prompt-template popup to the composer's caret anchor
     // (below the trigger line, flipped above the composer near the screen
@@ -404,12 +421,15 @@ private:
     VoiceInput m_voiceInput;
     McpRegistry m_mcpRegistry;
     McpManager m_mcpManager;
+    BuiltinSettings m_builtinSettings;
+    BuiltinManager m_builtinManager;
     ChatDatabase m_database;
     QVector<ChatSession *> m_sessions;
     // User-created topics (sidebar "Topic" section), mirrored in the
     // topics table.
     QVector<StoredTopic> m_topics;
     ChatSession *m_currentSession = nullptr;
+    QHash<QUuid, bool> m_browserVisibility;
     // One in-flight model turn per chat, keyed by session id: chats run in
     // parallel and switching chats never interrupts a running one.
     QHash<QUuid, StreamContext *> m_streams;
@@ -475,6 +495,7 @@ private:
     // of a QToolBar on save); the toolbar instantiates the buttons for them.
     QAction *m_newChatButton = nullptr;
     QAction *m_toggleSidebarButton = nullptr;
+    QAction *m_toggleBrowserButton = nullptr;
     QAction *m_promptTemplateButton = nullptr;
     QAction *m_settingsButton = nullptr;
     // The toolbar instantiates a QToolButton for each action; the dropdown
@@ -490,6 +511,7 @@ private:
     QToolButton *m_speakButton = nullptr;
     QLabel *m_statusLabel = nullptr;
     QLabel *m_emptyLabel = nullptr;
+    QLabel *m_builtinStatusLabel = nullptr;
     QLabel *m_mcpStatusLabel = nullptr;
     // One finished background history prefetch, waiting to be applied.
     struct PrefetchResult {

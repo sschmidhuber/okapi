@@ -18,6 +18,7 @@ class QTabWidget;
 namespace okapi {
 
 class BackendRegistry;
+class BuiltinSettings;
 class McpManager;
 class McpRegistry;
 class ModelDefaults;
@@ -41,9 +42,9 @@ public:
     SettingsDialog(BackendRegistry *backendRegistry, McpRegistry *mcpRegistry,
                    McpManager *mcpManager, SttRegistry *sttRegistry, TtsRegistry *ttsRegistry,
                    SystemPrompt *systemPrompt, ShortcutRegistry *shortcutRegistry,
-                   UiSettings *uiSettings, PromptTemplateRegistry *promptTemplates,
-                   ModelDefaults *modelDefaults, const QHash<QString, QStringList> *detectedModels,
-                   QWidget *parent = nullptr);
+                   UiSettings *uiSettings, BuiltinSettings *builtinSettings,
+                   PromptTemplateRegistry *promptTemplates, ModelDefaults *modelDefaults,
+                   const QHash<QString, QStringList> *detectedModels, QWidget *parent = nullptr);
     ~SettingsDialog() override;
 
     // Selects the category ("models", "tools") and, if the category has
