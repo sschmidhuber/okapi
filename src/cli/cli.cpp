@@ -20,7 +20,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QUuid>
 #include <QtEnvironmentVariables>
@@ -182,6 +184,45 @@ QString markdownEscape(QString text) {
         .replace(QLatin1Char('\n'), QStringLiteral(" "));
 }
 
+#ifdef Q_OS_LINUX
+void configureCliFontconfig() {
+    const QString configured = QString::fromLocal8Bit(qgetenv("FONTCONFIG_FILE"));
+    if (!configured.isEmpty()) {
+        if (QFileInfo::exists(configured))
+            return;
+    } else if (QFileInfo::exists(QStringLiteral("/etc/fonts/fonts.conf"))) {
+        return;
+    }
+
+    const QString cacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (cacheDir.isEmpty() || !QDir().mkpath(cacheDir))
+        return;
+    const QString fileName = cacheDir + QStringLiteral("/fonts.conf");
+    QSaveFile file(fileName);
+    if (!file.open(QIODevice::WriteOnly))
+        return;
+    const QString document = QStringLiteral(R"XML(<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <dir>/usr/share/fonts</dir>
+  <dir>/usr/local/share/fonts</dir>
+  <dir prefix="xdg">fonts</dir>
+  <include ignore_missing="yes">/etc/fonts/conf.d</include>
+  <cachedir>%1</cachedir>
+</fontconfig>
+)XML")
+                                 .arg(cacheDir.toHtmlEscaped());
+    const QByteArray xml = document.toUtf8();
+    if (file.write(xml) != xml.size()) {
+        file.cancelWriting();
+        return;
+    }
+    if (!file.commit())
+        return;
+    qputenv("FONTCONFIG_FILE", fileName.toLocal8Bit());
+}
+#endif
+
 } // namespace
 
 QString cliHelpText() {
@@ -280,13 +321,26 @@ void configureCliGraphicsEnvironment() {
             qputenv("QT_QPA_PLATFORM", "wayland");
     }
 
+#ifdef Q_OS_LINUX
+    if (qEnvironmentVariableIsEmpty("LIBGL_ALWAYS_SOFTWARE"))
+        qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
+    if (qEnvironmentVariableIsEmpty("GALLIUM_DRIVER"))
+        qputenv("GALLIUM_DRIVER", "llvmpipe");
+    if (qEnvironmentVariableIsEmpty("QT_XCB_FORCE_SOFTWARE_OPENGL"))
+        qputenv("QT_XCB_FORCE_SOFTWARE_OPENGL", "1");
+#endif
+
     QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
-    if (flags.simplified().split(' ').contains("--disable-gpu"))
-        return;
-    if (!flags.trimmed().isEmpty())
-        flags.append(' ');
-    flags.append("--disable-gpu");
-    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
+    if (!flags.simplified().split(' ').contains("--disable-gpu")) {
+        if (!flags.trimmed().isEmpty())
+            flags.append(' ');
+        flags.append("--disable-gpu");
+        qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
+    }
+
+#ifdef Q_OS_LINUX
+    configureCliFontconfig();
+#endif
 }
 
 QByteArray formatSessionList(const QVector<CliSessionEntry> &entries, CliFormat format) {

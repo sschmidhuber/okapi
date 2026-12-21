@@ -10,6 +10,7 @@
 #include "core/chatsession.h"
 #include "storage/chatdatabase.h"
 
+#include <QFile>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -518,14 +519,45 @@ void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
     EnvVarRestore display("DISPLAY");
     EnvVarRestore waylandDisplay("WAYLAND_DISPLAY");
     EnvVarRestore flags("QTWEBENGINE_CHROMIUM_FLAGS");
+#ifdef Q_OS_LINUX
+    EnvVarRestore softwareOpenGl("LIBGL_ALWAYS_SOFTWARE");
+    EnvVarRestore galliumDriver("GALLIUM_DRIVER");
+    EnvVarRestore xcbSoftwareOpenGl("QT_XCB_FORCE_SOFTWARE_OPENGL");
+    EnvVarRestore fontconfig("FONTCONFIG_FILE");
+    EnvVarRestore cacheHome("XDG_CACHE_HOME");
+    QString fallbackFontconfig;
+#endif
 
     qunsetenv("QT_QPA_PLATFORM");
     qunsetenv("DISPLAY");
     qunsetenv("WAYLAND_DISPLAY");
     qunsetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+#ifdef Q_OS_LINUX
+    qunsetenv("LIBGL_ALWAYS_SOFTWARE");
+    qunsetenv("GALLIUM_DRIVER");
+    qunsetenv("QT_XCB_FORCE_SOFTWARE_OPENGL");
+    const QString missingFontconfig = m_home.path() + QStringLiteral("/missing/fonts.conf");
+    qputenv("FONTCONFIG_FILE", missingFontconfig.toLocal8Bit());
+    qputenv("XDG_CACHE_HOME", (m_home.path() + QStringLiteral("/cache")).toLocal8Bit());
+#endif
     configureCliGraphicsEnvironment();
     QCOMPARE(qgetenv("QT_QPA_PLATFORM"), QByteArray("offscreen"));
     QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"), QByteArray("--disable-gpu"));
+#ifdef Q_OS_LINUX
+    QCOMPARE(qgetenv("LIBGL_ALWAYS_SOFTWARE"), QByteArray("1"));
+    QCOMPARE(qgetenv("GALLIUM_DRIVER"), QByteArray("llvmpipe"));
+    QCOMPARE(qgetenv("QT_XCB_FORCE_SOFTWARE_OPENGL"), QByteArray("1"));
+
+    fallbackFontconfig = QString::fromLocal8Bit(qgetenv("FONTCONFIG_FILE"));
+    QVERIFY(!fallbackFontconfig.isEmpty());
+    QVERIFY(fallbackFontconfig != missingFontconfig);
+    QVERIFY(fallbackFontconfig.startsWith(m_home.path()));
+    QFile file(fallbackFontconfig);
+    QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString contents = QString::fromUtf8(file.readAll());
+    QVERIFY(contents.contains(QStringLiteral("<fontconfig>")));
+    QVERIFY(contents.contains(QStringLiteral("<cachedir>")));
+#endif
 
     qunsetenv("QT_QPA_PLATFORM");
     qputenv("DISPLAY", ":42");
@@ -533,6 +565,9 @@ void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
     configureCliGraphicsEnvironment();
     QVERIFY(qgetenv("QT_QPA_PLATFORM").isEmpty());
     QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"), QByteArray("--no-sandbox --disable-gpu"));
+#ifdef Q_OS_LINUX
+    QCOMPARE(qgetenv("FONTCONFIG_FILE"), fallbackFontconfig.toLocal8Bit());
+#endif
     configureCliGraphicsEnvironment();
     QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"), QByteArray("--no-sandbox --disable-gpu"));
 
@@ -543,8 +578,16 @@ void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
 
     qunsetenv("WAYLAND_DISPLAY");
     qputenv("QT_QPA_PLATFORM", "minimal");
+#ifdef Q_OS_LINUX
+    qputenv("LIBGL_ALWAYS_SOFTWARE", "0");
+    qputenv("GALLIUM_DRIVER", "custom");
+#endif
     configureCliGraphicsEnvironment();
     QCOMPARE(qgetenv("QT_QPA_PLATFORM"), QByteArray("minimal"));
+#ifdef Q_OS_LINUX
+    QCOMPARE(qgetenv("LIBGL_ALWAYS_SOFTWARE"), QByteArray("0"));
+    QCOMPARE(qgetenv("GALLIUM_DRIVER"), QByteArray("custom"));
+#endif
 }
 
 void TestCli::formatTextOutput() {

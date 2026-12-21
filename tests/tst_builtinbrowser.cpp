@@ -80,6 +80,54 @@ with open(sys.argv[1], 'w') as port_file:
 server.serve_forever()
 )PY";
 
+QStringList *&capturedBrowserMessages() {
+    static QStringList *messages = nullptr;
+    return messages;
+}
+
+QtMessageHandler &previousBrowserMessageHandler() {
+    static QtMessageHandler handler = nullptr;
+    return handler;
+}
+
+void captureBrowserMessage(QtMsgType type, const QMessageLogContext &context,
+                           const QString &message) {
+    if (capturedBrowserMessages())
+        capturedBrowserMessages()->append(message);
+    if (previousBrowserMessageHandler())
+        previousBrowserMessageHandler()(type, context, message);
+}
+
+class BrowserMessageCapture {
+public:
+    explicit BrowserMessageCapture(QStringList &messages) {
+        capturedBrowserMessages() = &messages;
+        previousBrowserMessageHandler() = qInstallMessageHandler(captureBrowserMessage);
+    }
+    ~BrowserMessageCapture() {
+        qInstallMessageHandler(previousBrowserMessageHandler());
+        capturedBrowserMessages() = nullptr;
+        previousBrowserMessageHandler() = nullptr;
+    }
+};
+
+class EnvVarRestore {
+public:
+    explicit EnvVarRestore(const char *name)
+        : m_name(name), m_value(qgetenv(name)), m_wasSet(qEnvironmentVariableIsSet(name)) {}
+    ~EnvVarRestore() {
+        if (m_wasSet)
+            qputenv(m_name, m_value);
+        else
+            qunsetenv(m_name);
+    }
+
+private:
+    const char *m_name;
+    QByteArray m_value;
+    bool m_wasSet;
+};
+
 } // namespace
 
 class TestBuiltinBrowser : public QObject {
@@ -89,6 +137,7 @@ private slots:
     void initTestCase();
     void cleanupTestCase();
     void profileIsOffTheRecordAndRejectsNonWebUrls();
+    void headlessBrowserSuppressesPageConsoleMessages();
     void openReturnsMarkdownSnapshot();
     void snapshotClickAndEnterDataUsePageDom();
     void clickAndEnterDataOperateOnPage();
@@ -253,6 +302,36 @@ void TestBuiltinBrowser::profileIsOffTheRecordAndRejectsNonWebUrls() {
     });
     QVERIFY(!result.success);
     QVERIFY(result.error.contains(QStringLiteral("HTTP(S)")));
+}
+
+void TestBuiltinBrowser::headlessBrowserSuppressesPageConsoleMessages() {
+    EnvVarRestore debugBrowser("OKAPI_DEBUG_BROWSER");
+    qunsetenv("OKAPI_DEBUG_BROWSER");
+    QStringList messages;
+    BrowserMessageCapture capture(messages);
+    {
+        BuiltinSettings settings;
+        BrowserView view(&settings, nullptr, true);
+        evalJs(view.page(), QStringLiteral("console.warn('okapi-headless-console')"));
+        QTest::qWait(100);
+    }
+    QVERIFY(!messages.join(QLatin1Char('\n')).contains(QStringLiteral("okapi-headless-console")));
+
+    qputenv("OKAPI_DEBUG_BROWSER", "1");
+    {
+        BuiltinSettings settings;
+        BrowserView view(&settings, nullptr, true);
+        evalJs(view.page(), QStringLiteral("console.warn('okapi-headless-debug')"));
+        QTRY_VERIFY(
+            messages.join(QLatin1Char('\n')).contains(QStringLiteral("okapi-headless-debug")));
+    }
+
+    {
+        BuiltinSettings settings;
+        BrowserView view(&settings);
+        evalJs(view.page(), QStringLiteral("console.warn('okapi-gui-console')"));
+        QTRY_VERIFY(messages.join(QLatin1Char('\n')).contains(QStringLiteral("okapi-gui-console")));
+    }
 }
 
 void TestBuiltinBrowser::openReturnsMarkdownSnapshot() {

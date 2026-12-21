@@ -347,6 +347,13 @@ session, the full session state before each new round, and the exact
 visible whether tool results reached the model's context.
 The setting adds no overhead when unset.
 
+### Debugging built-in browser pages
+
+Remote websites' JavaScript console messages are suppressed in headless CLI
+mode so they do not mix with the command output. Set `OKAPI_DEBUG_BROWSER=1`
+to forward these messages to stderr while troubleshooting. Console logging in
+the GUI browser is unchanged.
+
 ### Ollama: models ignoring previous messages
 
 Ollama renders the system prompt, the full conversation history and every

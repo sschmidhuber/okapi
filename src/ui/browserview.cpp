@@ -103,8 +103,8 @@ QString snapshotScript() {
 
 class BrowserPage : public QWebEnginePage {
 public:
-    explicit BrowserPage(QWebEngineProfile *profile, QObject *parent = nullptr)
-        : QWebEnginePage(profile, parent) {}
+    explicit BrowserPage(QWebEngineProfile *profile, QObject *parent, bool headless)
+        : QWebEnginePage(profile, parent), m_headless(headless) {}
 
     QWebEnginePage *createWindow(WebWindowType type) override {
         Q_UNUSED(type)
@@ -122,10 +122,21 @@ public:
             return QWebEnginePage::acceptNavigationRequest(url, type, isMainFrame);
         return false;
     }
+
+protected:
+    void javaScriptConsoleMessage(JavaScriptConsoleMessageLevel level, const QString &message,
+                                  int lineNumber, const QString &sourceID) override {
+        if (m_headless && !qEnvironmentVariableIsSet("OKAPI_DEBUG_BROWSER"))
+            return;
+        QWebEnginePage::javaScriptConsoleMessage(level, message, lineNumber, sourceID);
+    }
+
+private:
+    bool m_headless;
 };
 
-BrowserView::BrowserView(BuiltinSettings *settings, QWidget *parent)
-    : QWidget(parent), m_settings(settings) {
+BrowserView::BrowserView(BuiltinSettings *settings, QWidget *parent, bool headless)
+    : QWidget(parent), m_settings(settings), m_headless(headless) {
     m_profile = new QWebEngineProfile(this);
     m_profile->setPersistentCookiesPolicy(QWebEngineProfile::NoPersistentCookies);
     m_profile->setHttpCacheType(QWebEngineProfile::MemoryHttpCache);
@@ -280,7 +291,7 @@ QString BrowserView::currentTabId() const {
 
 QString BrowserView::createTab() {
     const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-    auto *page = new BrowserPage(m_profile, this);
+    auto *page = new BrowserPage(m_profile, this, m_headless);
     page->settings()->setAttribute(QWebEngineSettings::JavascriptEnabled, true);
     page->settings()->setAttribute(QWebEngineSettings::LocalContentCanAccessRemoteUrls, false);
     auto *view = new QWebEngineView();
