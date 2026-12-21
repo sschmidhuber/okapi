@@ -10,6 +10,7 @@
 #include "core/chatsession.h"
 #include "storage/chatdatabase.h"
 
+#include <QDir>
 #include <QFile>
 #include <QImage>
 #include <QJsonArray>
@@ -523,6 +524,10 @@ void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
     EnvVarRestore softwareOpenGl("LIBGL_ALWAYS_SOFTWARE");
     EnvVarRestore galliumDriver("GALLIUM_DRIVER");
     EnvVarRestore xcbSoftwareOpenGl("QT_XCB_FORCE_SOFTWARE_OPENGL");
+    EnvVarRestore vulkanIcd("VK_ICD_FILENAMES");
+    EnvVarRestore vulkanDriverFiles("VK_DRIVER_FILES");
+    EnvVarRestore dataHome("XDG_DATA_HOME");
+    EnvVarRestore dataDirs("XDG_DATA_DIRS");
     EnvVarRestore fontconfig("FONTCONFIG_FILE");
     EnvVarRestore cacheHome("XDG_CACHE_HOME");
     QString fallbackFontconfig;
@@ -536,6 +541,18 @@ void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
     qunsetenv("LIBGL_ALWAYS_SOFTWARE");
     qunsetenv("GALLIUM_DRIVER");
     qunsetenv("QT_XCB_FORCE_SOFTWARE_OPENGL");
+    qunsetenv("VK_ICD_FILENAMES");
+    qunsetenv("VK_DRIVER_FILES");
+    const QString icdDirectory = m_home.path() + QStringLiteral("/vulkan-data/vulkan/icd.d");
+    QVERIFY(QDir().mkpath(icdDirectory));
+    const QString icdPath = icdDirectory + QStringLiteral("/lvp_icd.x86_64.json");
+    QFile icdFile(icdPath);
+    QVERIFY(icdFile.open(QIODevice::WriteOnly));
+    QVERIFY(icdFile.write("{\"ICD\":{\"library_path\":\"libvulkan_lvp.so\"}}") > 0);
+    icdFile.close();
+    QVERIFY(QDir().mkpath(m_home.path() + QStringLiteral("/empty-system-data")));
+    qputenv("XDG_DATA_HOME", (m_home.path() + QStringLiteral("/vulkan-data")).toLocal8Bit());
+    qputenv("XDG_DATA_DIRS", (m_home.path() + QStringLiteral("/empty-system-data")).toLocal8Bit());
     const QString missingFontconfig = m_home.path() + QStringLiteral("/missing/fonts.conf");
     qputenv("FONTCONFIG_FILE", missingFontconfig.toLocal8Bit());
     qputenv("XDG_CACHE_HOME", (m_home.path() + QStringLiteral("/cache")).toLocal8Bit());
@@ -547,6 +564,8 @@ void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
     QCOMPARE(qgetenv("LIBGL_ALWAYS_SOFTWARE"), QByteArray("1"));
     QCOMPARE(qgetenv("GALLIUM_DRIVER"), QByteArray("llvmpipe"));
     QCOMPARE(qgetenv("QT_XCB_FORCE_SOFTWARE_OPENGL"), QByteArray("1"));
+    QCOMPARE(qgetenv("VK_ICD_FILENAMES"), icdPath.toLocal8Bit());
+    QVERIFY(qgetenv("VK_DRIVER_FILES").isEmpty());
 
     fallbackFontconfig = QString::fromLocal8Bit(qgetenv("FONTCONFIG_FILE"));
     QVERIFY(!fallbackFontconfig.isEmpty());
@@ -562,10 +581,18 @@ void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
     qunsetenv("QT_QPA_PLATFORM");
     qputenv("DISPLAY", ":42");
     qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox");
+#ifdef Q_OS_LINUX
+    qunsetenv("LIBGL_ALWAYS_SOFTWARE");
+    qunsetenv("GALLIUM_DRIVER");
+    qunsetenv("QT_XCB_FORCE_SOFTWARE_OPENGL");
+#endif
     configureCliGraphicsEnvironment();
     QVERIFY(qgetenv("QT_QPA_PLATFORM").isEmpty());
     QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"), QByteArray("--no-sandbox --disable-gpu"));
 #ifdef Q_OS_LINUX
+    QVERIFY(qgetenv("LIBGL_ALWAYS_SOFTWARE").isEmpty());
+    QVERIFY(qgetenv("GALLIUM_DRIVER").isEmpty());
+    QVERIFY(qgetenv("QT_XCB_FORCE_SOFTWARE_OPENGL").isEmpty());
     QCOMPARE(qgetenv("FONTCONFIG_FILE"), fallbackFontconfig.toLocal8Bit());
 #endif
     configureCliGraphicsEnvironment();
@@ -581,12 +608,20 @@ void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
 #ifdef Q_OS_LINUX
     qputenv("LIBGL_ALWAYS_SOFTWARE", "0");
     qputenv("GALLIUM_DRIVER", "custom");
+    qputenv("VK_ICD_FILENAMES", "/custom/vulkan.json");
 #endif
     configureCliGraphicsEnvironment();
     QCOMPARE(qgetenv("QT_QPA_PLATFORM"), QByteArray("minimal"));
 #ifdef Q_OS_LINUX
     QCOMPARE(qgetenv("LIBGL_ALWAYS_SOFTWARE"), QByteArray("0"));
     QCOMPARE(qgetenv("GALLIUM_DRIVER"), QByteArray("custom"));
+    QCOMPARE(qgetenv("VK_ICD_FILENAMES"), QByteArray("/custom/vulkan.json"));
+
+    qunsetenv("VK_ICD_FILENAMES");
+    qputenv("VK_DRIVER_FILES", "/custom/driver.json");
+    configureCliGraphicsEnvironment();
+    QVERIFY(qgetenv("VK_ICD_FILENAMES").isEmpty());
+    QCOMPARE(qgetenv("VK_DRIVER_FILES"), QByteArray("/custom/driver.json"));
 #endif
 }
 

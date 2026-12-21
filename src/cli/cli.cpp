@@ -221,6 +221,33 @@ void configureCliFontconfig() {
         return;
     qputenv("FONTCONFIG_FILE", fileName.toLocal8Bit());
 }
+
+QString findLavapipeIcd() {
+    QStringList directories;
+    const QStringList dataLocations =
+        QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
+    for (const QString &location : dataLocations)
+        directories.append(location + QStringLiteral("/vulkan/icd.d"));
+    directories.append(QStringLiteral("/etc/vulkan/icd.d"));
+
+    for (const QString &directory : directories) {
+        const QDir dir(directory);
+        const QStringList matches = dir.entryList({QStringLiteral("lvp_icd*.json")},
+                                                  QDir::Files | QDir::Readable, QDir::Name);
+        if (!matches.isEmpty())
+            return dir.absoluteFilePath(matches.first());
+    }
+    return {};
+}
+
+void configureCliVulkan() {
+    if (!qEnvironmentVariableIsEmpty("VK_ICD_FILENAMES") ||
+        !qEnvironmentVariableIsEmpty("VK_DRIVER_FILES"))
+        return;
+    const QString icd = findLavapipeIcd();
+    if (!icd.isEmpty())
+        qputenv("VK_ICD_FILENAMES", icd.toLocal8Bit());
+}
 #endif
 
 } // namespace
@@ -322,12 +349,15 @@ void configureCliGraphicsEnvironment() {
     }
 
 #ifdef Q_OS_LINUX
-    if (qEnvironmentVariableIsEmpty("LIBGL_ALWAYS_SOFTWARE"))
-        qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
-    if (qEnvironmentVariableIsEmpty("GALLIUM_DRIVER"))
-        qputenv("GALLIUM_DRIVER", "llvmpipe");
-    if (qEnvironmentVariableIsEmpty("QT_XCB_FORCE_SOFTWARE_OPENGL"))
-        qputenv("QT_XCB_FORCE_SOFTWARE_OPENGL", "1");
+    if (qgetenv("QT_QPA_PLATFORM") == "offscreen") {
+        if (qEnvironmentVariableIsEmpty("LIBGL_ALWAYS_SOFTWARE"))
+            qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
+        if (qEnvironmentVariableIsEmpty("GALLIUM_DRIVER"))
+            qputenv("GALLIUM_DRIVER", "llvmpipe");
+        if (qEnvironmentVariableIsEmpty("QT_XCB_FORCE_SOFTWARE_OPENGL"))
+            qputenv("QT_XCB_FORCE_SOFTWARE_OPENGL", "1");
+    }
+    configureCliVulkan();
 #endif
 
     QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
