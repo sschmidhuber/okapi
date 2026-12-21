@@ -4,7 +4,7 @@ Name=Okapi
 GenericName=AI Chat Client
 Comment=Chat with local and cloud LLM inference backends
 Exec=okapi
-Icon=okapi
+Icon=dev.sschmidhuber.okapi
 # WM_CLASS of the Qt window (QApplication::setApplicationName("okapi")), so
 # GNOME matches the window to this desktop entry in the dock/window switcher.
 StartupWMClass=okapi

@@ -25,6 +25,7 @@
     </ul>
   </description>
   <launchable type="desktop-id">dev.sschmidhuber.okapi.desktop</launchable>
+  <icon type="stock">dev.sschmidhuber.okapi</icon>
   <url type="homepage">https://github.com/sschmidhuber/__REPOOKAPI__</url>
   <provides>
     <binary>okapi</binary>

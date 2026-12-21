@@ -17,6 +17,7 @@ class TestUiFiles : public QObject {
 private slots:
     void uiFilesUseDesignerCompatibleClassNames();
     void noWidgetChildrenInToolBarOrMenuBar();
+    void desktopMetadataUsesApplicationId();
 };
 
 void TestUiFiles::uiFilesUseDesignerCompatibleClassNames() {
@@ -98,6 +99,59 @@ void TestUiFiles::noWidgetChildrenInToolBarOrMenuBar() {
             }
             QVERIFY2(!xml.hasError(), qPrintable(name + ": " + xml.errorString()));
         }
+    }
+}
+
+void TestUiFiles::desktopMetadataUsesApplicationId() {
+    const QString appId = QStringLiteral("dev.sschmidhuber.okapi");
+    const QDir sourceDir(QStringLiteral(OKAPI_SOURCE_DIR));
+
+    QFile desktopFile(sourceDir.filePath(QStringLiteral("data/%1.desktop").arg(appId)));
+    QVERIFY(desktopFile.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString iconKey = QStringLiteral("Icon=");
+    const QString wmClassKey = QStringLiteral("StartupWMClass=");
+    QString iconName;
+    QString startupWmClass;
+    while (!desktopFile.atEnd()) {
+        const QString line = QString::fromUtf8(desktopFile.readLine()).trimmed();
+        if (line.startsWith(iconKey))
+            iconName = line.mid(iconKey.size());
+        else if (line.startsWith(wmClassKey))
+            startupWmClass = line.mid(wmClassKey.size());
+    }
+    QCOMPARE(iconName, appId);
+    QCOMPARE(startupWmClass, QStringLiteral("okapi"));
+
+    QFile mainFile(sourceDir.filePath(QStringLiteral("src/main.cpp")));
+    QVERIFY(mainFile.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString mainSource = QString::fromUtf8(mainFile.readAll());
+    const QString desktopFileSetter =
+        QStringLiteral("QApplication::setDesktopFileName(QStringLiteral(\"%1\"));").arg(appId);
+    QVERIFY(mainSource.contains(desktopFileSetter));
+
+    QFile appDataFile(
+        sourceDir.filePath(QStringLiteral("packaging/linux/%1.appdata.xml").arg(appId)));
+    QVERIFY(appDataFile.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString appData = QString::fromUtf8(appDataFile.readAll());
+    QVERIFY(appData.contains(QStringLiteral("<id>%1</id>").arg(appId)));
+    QVERIFY(appData.contains(
+        QStringLiteral("<launchable type=\"desktop-id\">%1.desktop</launchable>").arg(appId)));
+    QVERIFY(appData.contains(QStringLiteral("<icon type=\"stock\">%1</icon>").arg(appId)));
+
+    const QString expectedIcon = appId + QStringLiteral(".png");
+    const QStringList sizes = {
+        QStringLiteral("16x16"),   QStringLiteral("24x24"),   QStringLiteral("32x32"),
+        QStringLiteral("48x48"),   QStringLiteral("64x64"),   QStringLiteral("128x128"),
+        QStringLiteral("256x256"), QStringLiteral("512x512"),
+    };
+    for (const QString &size : sizes) {
+        const QDir appsDir(
+            sourceDir.filePath(QStringLiteral("resources/icons/hicolor/%1/apps").arg(size)));
+        QVERIFY2(appsDir.exists(), qPrintable(appsDir.path()));
+        const QStringList icons = appsDir.entryList({QStringLiteral("*.png")}, QDir::Files);
+        QVERIFY2(
+            icons == QStringList{expectedIcon},
+            qPrintable(appsDir.path() + QStringLiteral(": ") + icons.join(QChar::fromLatin1(','))));
     }
 }
 
