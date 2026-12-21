@@ -6,6 +6,7 @@
 #include "core/backendconfig.h"
 #include "core/backendregistry.h"
 #include "core/builtinprovider.h"
+#include "core/builtinsettings.h"
 #include "core/chatsession.h"
 #include "storage/chatdatabase.h"
 
@@ -223,6 +224,23 @@ QString firstSessionId(const QString &databasePath) {
     return sessions.isEmpty() ? QString() : sessions.first().id;
 }
 
+class EnvVarRestore {
+public:
+    explicit EnvVarRestore(const char *name)
+        : m_name(name), m_wasSet(qEnvironmentVariableIsSet(name)), m_value(qgetenv(name)) {}
+    ~EnvVarRestore() {
+        if (m_wasSet)
+            qputenv(m_name, m_value);
+        else
+            qunsetenv(m_name);
+    }
+
+private:
+    const char *m_name;
+    bool m_wasSet;
+    QByteArray m_value;
+};
+
 } // namespace
 
 class TestCli : public QObject {
@@ -244,6 +262,8 @@ private slots:
     void parseSessionCommand();
     void parseSessionCommandArgumentCount();
     void parseHelpAndVersion();
+    void cliApplicationChoiceMatchesToolNeeds();
+    void cliGraphicsEnvironmentRespectsDisplayAndFlags();
     void helpListsCommandsBelowMessage();
     void formatTextOutput();
     void formatMarkdownOutput();
@@ -463,6 +483,68 @@ void TestCli::parseHelpAndVersion() {
     QVERIFY(parseCliArguments({QStringLiteral("--version")}, options, error));
     QVERIFY(options.versionRequested);
     QVERIFY(!options.helpRequested);
+}
+
+void TestCli::cliApplicationChoiceMatchesToolNeeds() {
+    BuiltinSettings settings;
+    CliOptions options = messageOptions(QStringLiteral("weather"));
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
+
+    settings.setAssistantEnabled(true);
+    QVERIFY(cliNeedsGuiApplication(options, settings));
+
+    options.positional = {QStringLiteral("chats")};
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
+    options = messageOptions(QStringLiteral("weather"));
+    options.helpRequested = true;
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
+    options.helpRequested = false;
+    options.versionRequested = true;
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
+
+    options = messageOptions(QStringLiteral("weather"));
+    settings.setOpenUrlsEnabled(false);
+    settings.setClickingEnabled(false);
+    settings.setFormsEnabled(false);
+    settings.setDownloadsEnabled(false);
+    settings.setTabManagementEnabled(false);
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
+    settings.setTabManagementEnabled(true);
+    QVERIFY(cliNeedsGuiApplication(options, settings));
+}
+
+void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
+    EnvVarRestore platform("QT_QPA_PLATFORM");
+    EnvVarRestore display("DISPLAY");
+    EnvVarRestore waylandDisplay("WAYLAND_DISPLAY");
+    EnvVarRestore flags("QTWEBENGINE_CHROMIUM_FLAGS");
+
+    qunsetenv("QT_QPA_PLATFORM");
+    qunsetenv("DISPLAY");
+    qunsetenv("WAYLAND_DISPLAY");
+    qunsetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+    configureCliGraphicsEnvironment();
+    QCOMPARE(qgetenv("QT_QPA_PLATFORM"), QByteArray("offscreen"));
+    QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"), QByteArray("--disable-gpu"));
+
+    qunsetenv("QT_QPA_PLATFORM");
+    qputenv("DISPLAY", ":42");
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox");
+    configureCliGraphicsEnvironment();
+    QVERIFY(qgetenv("QT_QPA_PLATFORM").isEmpty());
+    QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"), QByteArray("--no-sandbox --disable-gpu"));
+    configureCliGraphicsEnvironment();
+    QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"), QByteArray("--no-sandbox --disable-gpu"));
+
+    qunsetenv("DISPLAY");
+    qputenv("WAYLAND_DISPLAY", "wayland-0");
+    configureCliGraphicsEnvironment();
+    QCOMPARE(qgetenv("QT_QPA_PLATFORM"), QByteArray("wayland"));
+
+    qunsetenv("WAYLAND_DISPLAY");
+    qputenv("QT_QPA_PLATFORM", "minimal");
+    configureCliGraphicsEnvironment();
+    QCOMPARE(qgetenv("QT_QPA_PLATFORM"), QByteArray("minimal"));
 }
 
 void TestCli::formatTextOutput() {

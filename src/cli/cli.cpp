@@ -6,6 +6,7 @@
 #include "core/apppaths.h"
 #include "core/backendregistry.h"
 #include "core/builtinprovider.h"
+#include "core/builtinsettings.h"
 #include "core/chatsession.h"
 #include "core/modeldefaults.h"
 #include "core/systemprompt.h"
@@ -258,6 +259,34 @@ bool parseCliArguments(const QStringList &arguments, CliOptions &options, QStrin
         return false;
     }
     return true;
+}
+
+bool cliNeedsGuiApplication(const CliOptions &options, const BuiltinSettings &settings) {
+    if (options.helpRequested || options.versionRequested || options.positional.isEmpty() ||
+        isChatsCommand(options.positional) || isModelsCommand(options.positional) ||
+        isSessionCommand(options.positional))
+        return false;
+    if (!settings.assistantEnabled())
+        return false;
+    return settings.openUrlsEnabled() || settings.clickingEnabled() || settings.formsEnabled() ||
+           settings.downloadsEnabled() || settings.tabManagementEnabled();
+}
+
+void configureCliGraphicsEnvironment() {
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM") && qEnvironmentVariableIsEmpty("DISPLAY")) {
+        if (qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))
+            qputenv("QT_QPA_PLATFORM", "offscreen");
+        else
+            qputenv("QT_QPA_PLATFORM", "wayland");
+    }
+
+    QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+    if (flags.simplified().split(' ').contains("--disable-gpu"))
+        return;
+    if (!flags.trimmed().isEmpty())
+        flags.append(' ');
+    flags.append("--disable-gpu");
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
 }
 
 QByteArray formatSessionList(const QVector<CliSessionEntry> &entries, CliFormat format) {

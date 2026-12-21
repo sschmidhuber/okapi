@@ -20,6 +20,7 @@
 namespace okapi {
 
 class BackendRegistry;
+class BuiltinSettings;
 class BuiltinToolProvider;
 class IBackend;
 struct BackendConfig;
@@ -45,6 +46,10 @@ struct CliOptions {
 // fills \p error on usage errors (unknown option, invalid format, ...).
 [[nodiscard]] bool parseCliArguments(const QStringList &arguments, CliOptions &options,
                                      QString &error);
+
+[[nodiscard]] bool cliNeedsGuiApplication(const CliOptions &options,
+                                          const BuiltinSettings &settings);
+void configureCliGraphicsEnvironment();
 
 // The full --help text: usage, options, and the arguments with the commands
 // (chats, models, session) listed below "message".
