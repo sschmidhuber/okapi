@@ -62,8 +62,9 @@ QString SystemPrompt::defaultTemplate() {
 QString SystemPrompt::substitute(const QString &templ, const QDateTime &now) {
     const QLocale locale = QLocale::system();
     QString result = templ;
-    result.replace(QStringLiteral("{{date}}"), locale.toString(now.date(), QLocale::ShortFormat),
-                   Qt::CaseInsensitive);
+    const QString date = QStringLiteral("%1, %2").arg(
+        locale.dayName(now.date().dayOfWeek()), locale.toString(now.date(), QLocale::ShortFormat));
+    result.replace(QStringLiteral("{{date}}"), date, Qt::CaseInsensitive);
     result.replace(QStringLiteral("{{language}}"), locale.name(), Qt::CaseInsensitive);
     result.replace(QStringLiteral("{{os}}"), QSysInfo::prettyProductName(), Qt::CaseInsensitive);
     return result;

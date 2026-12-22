@@ -382,7 +382,7 @@ class OkapiE2E(unittest.TestCase):
         self.wait_for(f"//section[@name='{filename}']")
 
     def test_11_builtin_browser_tool_roundtrip(self):
-        self.wait_for("//label[@name='Built-in: 1 tool']")
+        self.wait_for("//label[@name='Built-in: 1 tool(s)']")
         with tempfile.TemporaryDirectory() as download_dir:
             self.find_by_name("Settings").click()
             self.wait_for("//dialog[@name='Settings']")

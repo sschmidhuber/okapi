@@ -36,7 +36,9 @@ void TestSystemPrompt::substituteReplacesSupportedFields() {
     const QString out = SystemPrompt::substitute(templ, now);
     const QLocale locale = QLocale::system();
     QVERIFY(!out.contains(QStringLiteral("{{")));
-    QVERIFY(out.contains(locale.toString(now.date(), QLocale::ShortFormat)));
+    const QString expectedDate = QStringLiteral("%1, %2").arg(
+        locale.dayName(now.date().dayOfWeek()), locale.toString(now.date(), QLocale::ShortFormat));
+    QVERIFY(out.contains(QStringLiteral("date=%1 lang=").arg(expectedDate)));
     QVERIFY(out.contains(locale.name()));
     QVERIFY(out.contains(QSysInfo::prettyProductName()));
 }
