@@ -99,9 +99,12 @@ timezone. It works in both GUI and CLI mode without starting the browser.
 The **Follow-ups** tool is enabled by default in GUI mode. It lets the assistant
 offer one to three next steps or ask one question with two to four answers.
 Native Qt buttons appear above the chat input; selecting one sends its text as
-a normal user message. The buttons disappear after a selection or any sent
-message, and typing a free-text reply instead always remains available. Each
-option, including its optional heading, is limited to 100 words.
+a normal user message. Options show their **Ctrl + 1** to **Ctrl + 4** keyboard
+shortcuts and can be dismissed with the close button. Depending on the available
+width, they are arranged in up to four columns. The buttons disappear after a
+selection or any sent message, and typing a free-text reply instead always
+remains available. Each option, including its optional heading, is limited to
+100 words.
 
 ## MCP servers (Model Context Protocol)
 

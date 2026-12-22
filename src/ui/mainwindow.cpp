@@ -429,6 +429,10 @@ void MainWindow::setupBrowserConnections() {
             &MainWindow::onFollowUpRequested);
     connect(m_followUpPanel, &FollowUpPanel::optionSelected, this,
             [this](const QString &text) { onSend(text); });
+    connect(m_followUpPanel, &FollowUpPanel::closeRequested, this, [this] {
+        if (m_currentSession)
+            clearFollowUpRequest(m_currentSession->id());
+    });
 }
 
 void MainWindow::setupConnections() {

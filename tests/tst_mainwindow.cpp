@@ -170,6 +170,7 @@ private slots:
     void toolCallFailureAppendsToolMessageWithoutCrashing();
     void followUpToolPausesAndSelectionSendsUserMessage();
     void followUpPanelIsPerChatAndHidesForTypedMessage();
+    void followUpCloseButtonDismissesRequest();
     void keyboardShortcuts();
     void reboundShortcutFiresImmediately();
     void scrollShortcutsPageTheChatView();
@@ -553,7 +554,12 @@ void TestMainWindow::followUpToolPausesAndSelectionSendsUserMessage() {
 
     auto *answer = panel->findChild<QCommandLinkButton *>(QStringLiteral("followUpOption0"));
     QVERIFY(answer);
-    answer->click();
+    QVERIFY(answer->text().contains(QStringLiteral("Ctrl + 1")));
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    composer->focusInput();
+    QWidget *focusWidget = QApplication::focusWidget();
+    QVERIFY(focusWidget);
+    QTest::keyClick(focusWidget, Qt::Key_1, Qt::ControlModifier);
     QVERIFY(panel->isHidden());
     qsizetype toolIndex = -1;
     qsizetype userIndex = -1;
@@ -613,6 +619,38 @@ void TestMainWindow::followUpPanelIsPerChatAndHidesForTypedMessage() {
             sawTypedReply = true;
     }
     QVERIFY(sawTypedReply);
+}
+
+void TestMainWindow::followUpCloseButtonDismissesRequest() {
+    MainWindow window;
+    window.show();
+    ChatSession *first = window.currentSession();
+    QVERIFY(first);
+    const QUuid firstId = first->id();
+    auto *panel = window.followUpPanelForTest();
+    QVERIFY(panel);
+
+    ToolCall call;
+    call.id = QStringLiteral("call-close-suggestions");
+    call.name = QStringLiteral("builtin__follow_up");
+    call.arguments = QJsonObject{
+        {QStringLiteral("options"),
+         QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("Build the project")}}}},
+    };
+    QVERIFY(window.builtinManagerForTest().executeToolCall(first, call));
+    QVERIFY(panel->isVisible());
+    const qsizetype messageCount = first->messages().size();
+    auto *close = panel->findChild<QToolButton *>(QStringLiteral("followUpCloseButton"));
+    QVERIFY(close);
+
+    close->click();
+    QVERIFY(panel->isHidden());
+    QCOMPARE(first->messages().size(), messageCount);
+
+    window.startNewChat();
+    window.selectSessionForTest(firstId);
+    QCOMPARE(window.currentSession(), first);
+    QVERIFY(panel->isHidden());
 }
 
 // The toolbar/composer buttons must advertise their keyboard shortcuts in
