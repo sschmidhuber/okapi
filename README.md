@@ -297,7 +297,10 @@ backend's models.
 With the default `text` format the answer streams to stdout; `json` prints one
 JSON object with `sessionId`, `messageId`, `content` and more. Reasoning
 (thinking) of models is **never printed by the CLI** in any format — it is
-still saved with the chat and visible in the GUI. With `-f markdown` (or the
+still saved with the chat and visible in the GUI. Tool-call rounds and their
+intermediate assistant text are omitted as well. When built-in tools are
+enabled, only the final round is printed, after that round finishes. With
+`-f markdown` (or the
 short form `-f md`) the output
 is rendered **formatted in the terminal** (ANSI colors: bold headings, lists,
 tables, code blocks, blockquotes)

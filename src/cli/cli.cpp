@@ -1053,13 +1053,16 @@ void CliRunner::sendBackendRound(const QUuid &continueMessageId) {
         m_backend->setAvailableTools(m_builtinTools ? m_builtinTools->availableTools()
                                                     : QJsonArray{});
     }
+    m_roundContentOffset = messageContent(continueMessageId).size();
     const qsizetype countBefore = m_session->messages().size();
     m_backend->sendMessage(m_session, m_model, continueMessageId);
     if (m_session->messages().size() > countBefore) {
         const Message &assistant = m_session->messages().constLast();
         if (assistant.role == Role::Assistant) {
-            if (assistant.id != m_streamedMessageId)
+            if (assistant.id != m_streamedMessageId) {
                 m_streamedLength = 0;
+                m_roundContentOffset = 0;
+            }
             m_streamedMessageId = assistant.id;
         }
     }
@@ -1089,6 +1092,8 @@ void CliRunner::onTokenReceived(const QUuid &messageId, const QString &accumulat
         m_streamedLength = 0;
     const QString delta = accumulated.mid(m_streamedLength);
     m_streamedLength = accumulated.size();
+    if (m_builtinTools)
+        return;
     if (terminalMarkdown()) {
         // Rendered markdown streams line by line.
         feedMarkdownDelta(delta);
@@ -1123,11 +1128,6 @@ void CliRunner::onFinished(const QUuid &messageId) {
     m_session->setReasoningStreaming(messageId, false);
     if (m_runningTools) {
         persistStreamResult(messageId, content, -1.0);
-        if (m_format != CliFormat::Json && m_streamedLength > 0 &&
-            !content.endsWith(QLatin1Char('\n'))) {
-            *m_out << QLatin1Char('\n');
-            m_out->flush();
-        }
         return;
     }
     double tokensPerSecond = -1.0;
@@ -1320,6 +1320,8 @@ void CliRunner::writeNewRendered() {
 }
 
 void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) {
+    const qsizetype contentOffset = qMin(m_roundContentOffset, content.size());
+    const QString roundContent = content.mid(contentOffset);
     if (m_format == CliFormat::Json) {
         for (const auto &message : m_session->messages()) {
             if (message.id == messageId) {
@@ -1327,9 +1329,24 @@ void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) 
                 info.sessionId = m_session->id().toString(QUuid::WithoutBraces);
                 info.backendName = m_backendConfig.name;
                 info.model = m_model;
-                *m_out << formatAssistantMessage(message, CliFormat::Json, info);
+                Message outputMessage = message;
+                outputMessage.content = roundContent;
+                *m_out << formatAssistantMessage(outputMessage, CliFormat::Json, info);
                 break;
             }
+        }
+        m_out->flush();
+        return;
+    }
+    if (m_builtinTools) {
+        if (terminalMarkdown()) {
+            if (!roundContent.isEmpty())
+                feedMarkdownDelta(roundContent);
+            finishMarkdownStream();
+        } else if (!roundContent.isEmpty()) {
+            *m_out << roundContent;
+            if (!roundContent.endsWith(QLatin1Char('\n')))
+                *m_out << QLatin1Char('\n');
         }
         m_out->flush();
         return;

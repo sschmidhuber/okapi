@@ -215,6 +215,7 @@ private:
     QString m_model;
     QUuid m_streamedMessageId;
     qsizetype m_streamedLength = 0;
+    qsizetype m_roundContentOffset = 0;
     int m_streamedTokens = 0;
     QDateTime m_firstToken;
     QEventLoop *m_loop = nullptr;
