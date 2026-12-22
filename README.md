@@ -73,9 +73,9 @@ responses aloud**; the 🔊 button in the chat footer toggles it per session.
 
 ## Built-in tools
 
-**Settings → Tools → Built-in** lists **Browser** and **Time**. Browser
-assistant access is off by default; when enabled, the selected capabilities run
-without confirmation prompts and may open HTTP(S) URLs on the public web,
+**Settings → Tools → Built-in** lists **Browser**, **Time**, and **Follow-ups**.
+Browser assistant access is off by default; when enabled, the selected capabilities
+run without confirmation prompts and may open HTTP(S) URLs on the public web,
 localhost, or private networks. The switches control page opening,
 clicking, form input, downloads, tab management, and displaying the browser for
 user input. Downloads go to the chosen folder.
@@ -95,6 +95,16 @@ visibility.
 The **Time** tool is enabled by default and has its own settings switch. It
 returns the current local time as ISO 8601 with its UTC offset and the system
 timezone. It works in both GUI and CLI mode without starting the browser.
+
+The **Follow-ups** tool is enabled by default in GUI mode. It lets the assistant
+offer one to three next steps or ask one question with two to four answers.
+Native Qt buttons appear above the chat input; selecting one sends its text as
+a normal user message. Options show their **Ctrl + 1** to **Ctrl + 4** keyboard
+shortcuts and can be dismissed with the close button. Depending on the available
+width, they are arranged in up to four columns. The buttons disappear after a
+selection or any sent message, and typing a free-text reply instead always
+remains available. Each option, including its optional heading, is limited to
+100 words.
 
 ## MCP servers (Model Context Protocol)
 

@@ -51,6 +51,7 @@ class ChatSession;
 class ChatTitleGenerator;
 class WebChatView;
 class Composer;
+class FollowUpPanel;
 class IBackend;
 class Sidebar;
 
@@ -84,6 +85,7 @@ public:
     [[nodiscard]] QAction *toggleBrowserButtonForTest() const { return m_toggleBrowserButton; }
     [[nodiscard]] BuiltinSettings &builtinSettingsForTest() { return m_builtinSettings; }
     [[nodiscard]] BuiltinManager &builtinManagerForTest() { return m_builtinManager; }
+    [[nodiscard]] FollowUpPanel *followUpPanelForTest() const { return m_followUpPanel; }
     [[nodiscard]] BrowserView *browserViewForTest() {
         return m_builtinManager.browserView(m_currentSession);
     }
@@ -377,6 +379,10 @@ private:
                       const QVector<ToolCall> &toolCalls);
     void continueAfterToolResults(StreamContext *context);
     void sendConversationAfterToolResults(StreamContext *context);
+    void onFollowUpRequested(const QUuid &sessionId, const FollowUpRequest &request);
+    void showFollowUpRequest(const QUuid &sessionId);
+    void clearFollowUpRequest(const QUuid &sessionId);
+    [[nodiscard]] int followUpPanelHeight() const;
 
     // Per-chat turn state (see StreamContext). A context exists while the
     // chat's model is streaming or running tools.
@@ -430,6 +436,7 @@ private:
     QVector<StoredTopic> m_topics;
     ChatSession *m_currentSession = nullptr;
     QHash<QUuid, bool> m_browserVisibility;
+    QHash<QUuid, FollowUpRequest> m_followUpRequests;
     // One in-flight model turn per chat, keyed by session id: chats run in
     // parallel and switching chats never interrupts a running one.
     QHash<QUuid, StreamContext *> m_streams;
@@ -487,6 +494,7 @@ private:
     Sidebar *m_sidebar = nullptr;
     WebChatView *m_chatView = nullptr;
     Composer *m_composer = nullptr;
+    FollowUpPanel *m_followUpPanel = nullptr;
     // Vertical splitter between chat area and composer column.
     QSplitter *m_rightSplitter = nullptr;
     QWidget *m_composerColumn = nullptr;

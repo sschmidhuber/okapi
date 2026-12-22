@@ -7,6 +7,7 @@
 #include "storage/chatdatabase.h"
 #include "ui/browserview.h"
 #include "ui/composer.h"
+#include "ui/followuppanel.h"
 #include "ui/mainwindow.h"
 #include "ui/settingsdialog.h"
 #include "ui/sidebar.h"
@@ -15,6 +16,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QCommandLinkButton>
 #include <QDateTime>
 #include <QItemSelectionModel>
 #include <QLineEdit>
@@ -166,6 +168,9 @@ private slots:
     void streamErrorSurvivesLateFinished();
     void transientStatusFallsBackToGenerating();
     void toolCallFailureAppendsToolMessageWithoutCrashing();
+    void followUpToolPausesAndSelectionSendsUserMessage();
+    void followUpPanelIsPerChatAndHidesForTypedMessage();
+    void followUpCloseButtonDismissesRequest();
     void keyboardShortcuts();
     void reboundShortcutFiresImmediately();
     void scrollShortcutsPageTheChatView();
@@ -505,6 +510,149 @@ void TestMainWindow::toolCallFailureAppendsToolMessageWithoutCrashing() {
     QVERIFY(window.currentSession() == session);
 }
 
+void TestMainWindow::followUpToolPausesAndSelectionSendsUserMessage() {
+    MainWindow window;
+    window.show();
+    auto &registry = window.registryForTest();
+    const QString backendId =
+        registry.add(QStringLiteral("Ollama"), BackendKind::Ollama).id.toString();
+    registry.save();
+    window.startNewChat();
+    ChatSession *session = window.currentSession();
+    QVERIFY(session);
+    session->setBackendId(backendId);
+    session->setModel(QStringLiteral("mock-model"));
+    auto *panel = window.followUpPanelForTest();
+    auto *composer = window.findChild<Composer *>();
+    QVERIFY(panel);
+    QVERIFY(composer);
+    QVERIFY(panel->isHidden());
+
+    ToolCall call;
+    call.id = QStringLiteral("call-follow-up");
+    call.name = QStringLiteral("builtin__follow_up");
+    call.arguments = QJsonObject{
+        {QStringLiteral("question"), QStringLiteral("Continue?")},
+        {QStringLiteral("options"),
+         QJsonArray{
+             QJsonObject{{QStringLiteral("heading"), QStringLiteral("Yes")},
+                         {QStringLiteral("text"), QStringLiteral("Yes, continue")}},
+             QJsonObject{{QStringLiteral("heading"), QStringLiteral("No")},
+                         {QStringLiteral("text"), QStringLiteral("No, stop")}},
+         }},
+    };
+    window.simulateToolCallsForTest({call});
+
+    QVERIFY(panel->isVisible());
+    QCOMPARE(panel->findChildren<QCommandLinkButton *>().size(), 2);
+    QVERIFY(panel->y() < composer->y());
+    const qsizetype waitingMessageCount = session->messages().size();
+    QTest::qWait(100);
+    QCOMPARE(session->messages().size(), waitingMessageCount);
+    QVERIFY(panel->isVisible());
+    QVERIFY(!composer->isBusy());
+
+    auto *answer = panel->findChild<QCommandLinkButton *>(QStringLiteral("followUpOption0"));
+    QVERIFY(answer);
+    QVERIFY(answer->text().contains(QStringLiteral("Ctrl + 1")));
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    composer->focusInput();
+    QWidget *focusWidget = QApplication::focusWidget();
+    QVERIFY(focusWidget);
+    QTest::keyClick(focusWidget, Qt::Key_1, Qt::ControlModifier);
+    QVERIFY(panel->isHidden());
+    qsizetype toolIndex = -1;
+    qsizetype userIndex = -1;
+    for (qsizetype i = 0; i < session->messages().size(); ++i) {
+        const Message &message = session->messages().at(i);
+        if (message.role == Role::Tool && message.toolCallId == call.id)
+            toolIndex = i;
+        if (message.role == Role::User && message.content == QStringLiteral("Yes, continue"))
+            userIndex = i;
+    }
+    QVERIFY(toolIndex >= 0);
+    QVERIFY(userIndex > toolIndex);
+}
+
+void TestMainWindow::followUpPanelIsPerChatAndHidesForTypedMessage() {
+    MainWindow window;
+    window.show();
+    auto &registry = window.registryForTest();
+    const QString backendId =
+        registry.add(QStringLiteral("Ollama"), BackendKind::Ollama).id.toString();
+    registry.save();
+    window.startNewChat();
+    ChatSession *first = window.currentSession();
+    QVERIFY(first);
+    first->setBackendId(backendId);
+    first->setModel(QStringLiteral("mock-model"));
+    const QUuid firstId = first->id();
+    auto *panel = window.followUpPanelForTest();
+    QVERIFY(panel);
+
+    ToolCall call;
+    call.id = QStringLiteral("call-suggestions");
+    call.name = QStringLiteral("builtin__follow_up");
+    call.arguments = QJsonObject{
+        {QStringLiteral("options"),
+         QJsonArray{
+             QJsonObject{{QStringLiteral("text"), QStringLiteral("Build the project")}},
+             QJsonObject{{QStringLiteral("text"), QStringLiteral("Run the tests")}},
+         }},
+    };
+    QVERIFY(window.builtinManagerForTest().executeToolCall(first, call));
+    QVERIFY(panel->isVisible());
+
+    window.startNewChat();
+    QVERIFY(window.currentSession());
+    QVERIFY(window.currentSession() != first);
+    QVERIFY(panel->isHidden());
+    window.selectSessionForTest(firstId);
+    QCOMPARE(window.currentSession(), first);
+    QVERIFY(panel->isVisible());
+
+    window.sendTextForTest(QStringLiteral("Typed reply"));
+    QVERIFY(panel->isHidden());
+    bool sawTypedReply = false;
+    for (const auto &message : first->messages()) {
+        if (message.role == Role::User && message.content == QStringLiteral("Typed reply"))
+            sawTypedReply = true;
+    }
+    QVERIFY(sawTypedReply);
+}
+
+void TestMainWindow::followUpCloseButtonDismissesRequest() {
+    MainWindow window;
+    window.show();
+    ChatSession *first = window.currentSession();
+    QVERIFY(first);
+    const QUuid firstId = first->id();
+    auto *panel = window.followUpPanelForTest();
+    QVERIFY(panel);
+
+    ToolCall call;
+    call.id = QStringLiteral("call-close-suggestions");
+    call.name = QStringLiteral("builtin__follow_up");
+    call.arguments = QJsonObject{
+        {QStringLiteral("options"),
+         QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("Build the project")}}}},
+    };
+    QVERIFY(window.builtinManagerForTest().executeToolCall(first, call));
+    QVERIFY(panel->isVisible());
+    const qsizetype messageCount = first->messages().size();
+    auto *close = panel->findChild<QToolButton *>(QStringLiteral("followUpCloseButton"));
+    QVERIFY(close);
+
+    close->click();
+    QVERIFY(panel->isHidden());
+    QCOMPARE(first->messages().size(), messageCount);
+
+    window.startNewChat();
+    window.selectSessionForTest(firstId);
+    QCOMPARE(window.currentSession(), first);
+    QVERIFY(panel->isHidden());
+}
+
 // The toolbar/composer buttons must advertise their keyboard shortcuts in
 // their tooltips, and Ctrl+N must start a new chat just like the button.
 void TestMainWindow::keyboardShortcuts() {
@@ -662,21 +810,26 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     auto &settings = window.builtinSettingsForTest();
     const bool assistantEnabled = settings.assistantEnabled();
     const bool timeEnabled = settings.timeEnabled();
+    const bool followUpEnabled = settings.followUpEnabled();
     const bool openUrlsEnabled = settings.openUrlsEnabled();
 
     settings.setTimeEnabled(true);
+    settings.setFollowUpEnabled(true);
     settings.setAssistantEnabled(false);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 1 tool(s)"));
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 2 tool(s)"));
     settings.setAssistantEnabled(true);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 10 tool(s)"));
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 11 tool(s)"));
     settings.setOpenUrlsEnabled(false);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 9 tool(s)"));
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 10 tool(s)"));
     settings.setAssistantEnabled(false);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 1 tool(s)"));
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 2 tool(s)"));
     settings.setTimeEnabled(false);
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 1 tool(s)"));
+    settings.setFollowUpEnabled(false);
     QCOMPARE(label->text(), QStringLiteral("Built-in: no tools"));
 
     settings.setTimeEnabled(timeEnabled);
+    settings.setFollowUpEnabled(followUpEnabled);
     settings.setOpenUrlsEnabled(openUrlsEnabled);
     settings.setAssistantEnabled(assistantEnabled);
 }

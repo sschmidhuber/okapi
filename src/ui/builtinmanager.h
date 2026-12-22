@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/builtinprovider.h"
+#include "core/followuptool.h"
 #include "core/message.h"
 #include "core/timetool.h"
 
@@ -36,6 +37,7 @@ public:
 
 signals:
     void toolsChanged();
+    void followUpRequested(const QUuid &sessionId, const okapi::FollowUpRequest &request);
     void showBrowserRequested(const QUuid &sessionId);
     void closeBrowserRequested(const QUuid &sessionId);
     void statusMessage(const QString &message);
@@ -62,6 +64,7 @@ private:
 
     BuiltinSettings *m_settings;
     TimeToolProvider m_timeToolProvider;
+    FollowUpToolProvider m_followUpToolProvider;
     QStackedWidget *m_browserStack;
     QHash<QUuid, SessionState *> m_sessions;
     QUuid m_currentSessionId;
