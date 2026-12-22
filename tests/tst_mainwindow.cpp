@@ -432,6 +432,12 @@ void TestMainWindow::streamErrorSurvivesLateFinished() {
     auto *statusBar = window.findChild<QStatusBar *>();
     QVERIFY(statusBar);
     QCOMPARE(statusBar->currentMessage(), QStringLiteral("Client error: HTTP 402"));
+    const auto errorDialogs = window.findChildren<QMessageBox *>();
+    QVERIFY(!errorDialogs.isEmpty());
+    QCOMPARE(errorDialogs.constLast()->text(),
+             QStringLiteral("Your prepayment credits are depleted. See "
+                            "<a href=\"https://ai.google.dev/billing\">"
+                            "https://ai.google.dev/billing</a>"));
 }
 
 // Regression test: while a turn is streaming, transient status messages

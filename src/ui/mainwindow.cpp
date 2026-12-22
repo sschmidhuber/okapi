@@ -94,9 +94,9 @@ QIcon sidebarToggleIcon() {
 // Rich-text version of a backend error message with clickable links, for the
 // error dialog (server messages often contain URLs, e.g. billing pages).
 QString linkifiedErrorText(const QString &error) {
-    static const QRegularExpression urlPattern(QStringLiteral(R"(https?://[^\s<>"']+))"));
+    static const QRegularExpression urlPattern(QStringLiteral(R"re((https?://[^\s<>"']+))re"));
     QString escaped = error.toHtmlEscaped();
-    escaped.replace(urlPattern, QStringLiteral(R"(<a href="%1">%1</a>)"));
+    escaped.replace(urlPattern, QStringLiteral(R"re(<a href="\1">\1</a>)re"));
     return escaped;
 }
 
