@@ -194,7 +194,9 @@ private:
     // Streaming markdown renderer output (terminalMarkdown() mode).
     void feedMarkdownDelta(const QString &delta);
     void finishMarkdownStream();
+    void resetMarkdownStream();
     void writeNewRendered();
+    void writeAnswerOutput(const QString &text);
     [[nodiscard]] QString messageContent(const QUuid &messageId) const;
     void quitLoop(int exitCode);
 
@@ -216,6 +218,8 @@ private:
     QUuid m_streamedMessageId;
     qsizetype m_streamedLength = 0;
     qsizetype m_roundContentOffset = 0;
+    bool m_roundHasVisibleOutput = false;
+    bool m_answerEndsNewline = true;
     int m_streamedTokens = 0;
     QDateTime m_firstToken;
     QEventLoop *m_loop = nullptr;

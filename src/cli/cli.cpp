@@ -1021,11 +1021,9 @@ int CliRunner::streamTurn() {
     QEventLoop loop;
     m_loop = &loop;
     m_exitCode = -1;
-    if (terminalMarkdown()) {
-        m_mdStream = std::make_unique<TerminalMarkdownStream>(colorOutput);
-        m_mdRendered.clear();
-        m_mdEmitted = 0;
-    }
+    m_answerEndsNewline = true;
+    if (terminalMarkdown())
+        resetMarkdownStream();
     connect(backend.get(), &IBackend::tokenReceived, this, &CliRunner::onTokenReceived);
     connect(backend.get(), &IBackend::reasoningReceived, this, &CliRunner::onReasoningReceived);
     connect(backend.get(), &IBackend::finished, this, &CliRunner::onFinished);
@@ -1054,6 +1052,7 @@ void CliRunner::sendBackendRound(const QUuid &continueMessageId) {
                                                     : QJsonArray{});
     }
     m_roundContentOffset = messageContent(continueMessageId).size();
+    m_roundHasVisibleOutput = false;
     const qsizetype countBefore = m_session->messages().size();
     m_backend->sendMessage(m_session, m_model, continueMessageId);
     if (m_session->messages().size() > countBefore) {
@@ -1090,17 +1089,17 @@ void CliRunner::onTokenReceived(const QUuid &messageId, const QString &accumulat
         return;
     if (accumulated.size() < m_streamedLength)
         m_streamedLength = 0;
-    const QString delta = accumulated.mid(m_streamedLength);
+    const qsizetype deltaOffset = qMax(m_streamedLength, m_roundContentOffset);
+    const QString delta = accumulated.mid(qMin(deltaOffset, accumulated.size()));
     m_streamedLength = accumulated.size();
-    if (m_builtinTools)
-        return;
+    if (!delta.isEmpty())
+        m_roundHasVisibleOutput = true;
     if (terminalMarkdown()) {
         // Rendered markdown streams line by line.
         feedMarkdownDelta(delta);
         return;
     }
-    *m_out << delta;
-    m_out->flush();
+    writeAnswerOutput(delta);
 }
 
 void CliRunner::onReasoningReceived(const QUuid &messageId, const QString &accumulated) {
@@ -1128,6 +1127,15 @@ void CliRunner::onFinished(const QUuid &messageId) {
     m_session->setReasoningStreaming(messageId, false);
     if (m_runningTools) {
         persistStreamResult(messageId, content, -1.0);
+        if (m_format != CliFormat::Json && m_roundHasVisibleOutput) {
+            if (terminalMarkdown()) {
+                finishMarkdownStream();
+                resetMarkdownStream();
+            } else if (!m_answerEndsNewline) {
+                writeAnswerOutput(QStringLiteral("\n"));
+            }
+        }
+        m_roundHasVisibleOutput = false;
         return;
     }
     double tokensPerSecond = -1.0;
@@ -1311,12 +1319,26 @@ void CliRunner::finishMarkdownStream() {
     m_out->flush();
 }
 
+void CliRunner::resetMarkdownStream() {
+    m_mdStream = std::make_unique<TerminalMarkdownStream>(colorOutput);
+    m_mdRendered.clear();
+    m_mdEmitted = 0;
+}
+
 void CliRunner::writeNewRendered() {
     if (m_mdEmitted >= m_mdRendered.size())
         return;
-    *m_out << m_mdRendered.mid(m_mdEmitted);
+    const QString output = m_mdRendered.mid(m_mdEmitted);
     m_mdEmitted = m_mdRendered.size();
+    writeAnswerOutput(output);
+}
+
+void CliRunner::writeAnswerOutput(const QString &text) {
+    if (text.isEmpty())
+        return;
+    *m_out << text;
     m_out->flush();
+    m_answerEndsNewline = text.endsWith(QLatin1Char('\n'));
 }
 
 void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) {
@@ -1338,37 +1360,21 @@ void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) 
         m_out->flush();
         return;
     }
-    if (m_builtinTools) {
-        if (terminalMarkdown()) {
-            if (!roundContent.isEmpty())
-                feedMarkdownDelta(roundContent);
-            finishMarkdownStream();
-        } else if (!roundContent.isEmpty()) {
-            *m_out << roundContent;
-            if (!roundContent.endsWith(QLatin1Char('\n')))
-                *m_out << QLatin1Char('\n');
-        }
-        m_out->flush();
-        return;
+    const qsizetype streamedOffset = qBound(contentOffset, m_streamedLength, content.size());
+    const QString unstreamedContent = content.mid(streamedOffset);
+    if (!unstreamedContent.isEmpty()) {
+        m_roundHasVisibleOutput = true;
+        if (terminalMarkdown())
+            feedMarkdownDelta(unstreamedContent);
+        else
+            writeAnswerOutput(unstreamedContent);
     }
-    if (content.isEmpty()) {
+    if (m_roundHasVisibleOutput) {
         if (terminalMarkdown())
             finishMarkdownStream();
-        m_out->flush();
-        return;
+        else if (!m_answerEndsNewline)
+            writeAnswerOutput(QStringLiteral("\n"));
     }
-    if (terminalMarkdown()) {
-        // The turn was streamed through the markdown renderer; flush the
-        // remaining buffered lines (and a pending table).
-        finishMarkdownStream();
-        return;
-    }
-    if (m_streamedLength == 0) {
-        // The backend finished without emitting tokens: print the content.
-        *m_out << content;
-    }
-    if (!content.endsWith(QLatin1Char('\n')))
-        *m_out << QLatin1Char('\n');
     m_out->flush();
 }
 
