@@ -19,6 +19,7 @@ void TestBuiltinSettings::defaults() {
     BuiltinSettings settings;
     QVERIFY(!settings.assistantEnabled());
     QVERIFY(settings.timeEnabled());
+    QVERIFY(settings.followUpEnabled());
     QVERIFY(settings.openUrlsEnabled());
     QVERIFY(settings.clickingEnabled());
     QVERIFY(settings.formsEnabled());
@@ -40,6 +41,7 @@ void TestBuiltinSettings::roundtrip() {
     }
     settings.setAssistantEnabled(true);
     settings.setTimeEnabled(false);
+    settings.setFollowUpEnabled(false);
     settings.setOpenUrlsEnabled(false);
     settings.setClickingEnabled(false);
     settings.setFormsEnabled(false);
@@ -53,6 +55,7 @@ void TestBuiltinSettings::roundtrip() {
     loaded.load(file);
     QVERIFY(loaded.assistantEnabled());
     QVERIFY(!loaded.timeEnabled());
+    QVERIFY(!loaded.followUpEnabled());
     QVERIFY(!loaded.openUrlsEnabled());
     QVERIFY(!loaded.clickingEnabled());
     QVERIFY(!loaded.formsEnabled());

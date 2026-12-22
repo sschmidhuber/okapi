@@ -89,6 +89,8 @@ set(OKAPI_CORE_SOURCES
     core/builtinprovider.h
     core/timetool.h
     core/timetool.cpp
+    core/followuptool.h
+    core/followuptool.cpp
     core/sentencesplitter.h
     core/sentencesplitter.cpp
     core/tooldebug.h
@@ -224,6 +226,8 @@ set(OKAPI_UI_SOURCES
     ui/composer.h
     ui/composer.cpp
     ui/composer.ui
+    ui/followuppanel.h
+    ui/followuppanel.cpp
     ui/sidebar.h
     ui/sidebar.cpp
     ui/sidebar.ui

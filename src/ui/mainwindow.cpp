@@ -12,6 +12,7 @@
 #include "core/ttsplayer.h"
 #include "storage/chatdatabase.h"
 #include "ui/composer.h"
+#include "ui/followuppanel.h"
 #include "ui/settingsdialog.h"
 #include "ui/sidebar.h"
 #include "ui/theme.h"
@@ -120,6 +121,7 @@ struct StreamContext {
     std::unique_ptr<IBackend> backend;
     bool streaming = false;
     bool runningTools = false; // a tool-call round is in progress
+    bool pauseAfterToolResults = false;
     int pendingToolRounds = 0;
     QUuid streamedMessageId;
     int streamedTokens = 0;
@@ -216,6 +218,8 @@ void MainWindow::setupUi() {
     m_emptyLabel = m_ui->emptyLabel;
     m_composer = m_ui->composer;
     m_composerColumn = m_ui->composerColumn;
+    m_followUpPanel = new FollowUpPanel(m_composerColumn);
+    m_ui->composerColumnLayout->insertWidget(0, m_followUpPanel);
     m_rightSplitter = m_ui->rightSplitter;
     m_modelPicker = m_ui->modelPicker;
     m_sendButton = m_ui->sendButton;
@@ -421,6 +425,10 @@ void MainWindow::setupBrowserConnections() {
             [this](const QString &message) { showTransientStatus(message, 5000); });
     connect(&m_builtinManager, &BuiltinManager::toolResultReady, this,
             &MainWindow::onBuiltinToolResultReady);
+    connect(&m_builtinManager, &BuiltinManager::followUpRequested, this,
+            &MainWindow::onFollowUpRequested);
+    connect(m_followUpPanel, &FollowUpPanel::optionSelected, this,
+            [this](const QString &text) { onSend(text); });
 }
 
 void MainWindow::setupConnections() {
@@ -710,6 +718,7 @@ void MainWindow::onSessionSelected(const QUuid &id) {
     m_sidebar->selectSession(id);
     // The composer now shows the newly selected chat's unsent draft.
     loadDraftIntoComposer();
+    showFollowUpRequest(id);
 
     // The user is looking at this chat now: its unread badge clears.
     if (m_currentSession && m_unreadSessions.remove(id))
@@ -802,8 +811,11 @@ void MainWindow::softDeleteSession(const QUuid &id) {
         m_database.setSessionDeletedAt(id.toString(QUuid::WithoutBraces), now);
     m_unreadSessions.remove(id);
     if (session == m_currentSession) {
+        clearFollowUpRequest(id);
         m_currentSession = nullptr;
         m_chatView->setSession(nullptr);
+    } else {
+        m_followUpRequests.remove(id);
     }
     refreshSidebar();
     if (!m_currentSession)
@@ -1071,6 +1083,7 @@ void MainWindow::selectFallbackSession() {
 
 void MainWindow::deleteSession(const QUuid &id) {
     cancelChatTitle(id);
+    clearFollowUpRequest(id);
     for (auto it = m_sessions.begin(); it != m_sessions.end(); ++it) {
         if ((*it)->id() == id) {
             // A running turn of the deleted chat is cancelled with it.
@@ -1139,10 +1152,12 @@ void MainWindow::applyComposerHeight() {
         return;
     const int total = m_rightSplitter->height();
     const int strip = m_composer ? m_composer->attachmentStripHeight() : 0;
+    const int followUp = followUpPanelHeight();
     const int base = std::clamp(m_uiSettings.composerHeight(), UiSettings::kMinComposerHeight,
                                 UiSettings::kMaxComposerHeight);
     const int maxComposer = std::max(UiSettings::kMinComposerHeight, total - kMinChatHeight);
-    const int composer = std::clamp(base + strip, UiSettings::kMinComposerHeight, maxComposer);
+    const int composer =
+        std::clamp(base + strip + followUp, UiSettings::kMinComposerHeight, maxComposer);
     m_rightSplitter->setSizes({total - composer, composer});
 }
 
@@ -1152,7 +1167,8 @@ void MainWindow::onComposerSplitterMoved(int /*pos*/, int /*index*/) {
     if (!m_rightSplitter || !m_composer)
         return;
     const int column = m_rightSplitter->sizes().value(1);
-    m_uiSettings.setComposerHeight(column - m_composer->attachmentStripHeight());
+    m_uiSettings.setComposerHeight(column - m_composer->attachmentStripHeight() -
+                                   followUpPanelHeight());
 }
 
 void MainWindow::createWindowShortcuts() {
@@ -2016,6 +2032,7 @@ void MainWindow::onSend(const QString &text, const QVector<ImageAttachment> &ima
         return;
     if (text.isEmpty() && images.isEmpty() && files.isEmpty())
         return;
+    clearFollowUpRequest(m_currentSession->id());
     if (contextFor(m_currentSession)) {
         // A turn is still running: the composer stays editable while
         // streaming, so queue the follow-up and send it when the current
@@ -2215,6 +2232,7 @@ void MainWindow::onStop() {
         context->session->setReasoningStreaming(context->streamedMessageId, false);
     }
     context->runningTools = false;
+    clearFollowUpRequest(context->session->id());
     finalizeContext(context, tr("Stopped"));
     if (!context->streamedMessageId.isNull() && m_database.isOpen()) {
         for (const auto &message : context->session->messages()) {
@@ -2458,6 +2476,9 @@ void MainWindow::destroyContext(StreamContext *context) {
 }
 
 void MainWindow::cancelContext(ChatSession *session) {
+    if (!session)
+        return;
+    clearFollowUpRequest(session->id());
     if (StreamContext *context = contextFor(session)) {
         context->runningTools = false;
         context->streaming = false;
@@ -2704,6 +2725,11 @@ void MainWindow::sendConversationAfterToolResults(StreamContext *context) {
     if (!contextAliveFor(context->session->id(), context) || !context->runningTools)
         return; // already continued or the turn was cancelled
     ChatSession *session = context->session;
+    if (context->pauseAfterToolResults) {
+        context->runningTools = false;
+        finalizeContext(context, tr("Waiting for your response"));
+        return;
+    }
     if (toolDebug::enabled())
         toolDebug::logSession(session, QStringLiteral("session before next round"));
     context->runningTools = false;
@@ -2736,6 +2762,45 @@ void MainWindow::sendConversationAfterToolResults(StreamContext *context) {
         if (assistant.role == Role::Assistant)
             context->streamedMessageId = assistant.id;
     }
+}
+
+void MainWindow::onFollowUpRequested(const QUuid &sessionId, const FollowUpRequest &request) {
+    ChatSession *session = sessionForTest(sessionId);
+    if (!session)
+        return;
+    if (StreamContext *context = contextFor(session))
+        context->pauseAfterToolResults = true;
+    m_followUpRequests.insert(sessionId, request);
+    if (session == m_currentSession)
+        showFollowUpRequest(sessionId);
+    else
+        markChatUnread(session);
+}
+
+void MainWindow::showFollowUpRequest(const QUuid &sessionId) {
+    if (!m_followUpPanel || !m_currentSession || m_currentSession->id() != sessionId)
+        return;
+    const auto it = m_followUpRequests.constFind(sessionId);
+    if (it == m_followUpRequests.constEnd())
+        m_followUpPanel->clear();
+    else
+        m_followUpPanel->setRequest(it.value());
+    QTimer::singleShot(0, this, [this] { applyComposerHeight(); });
+}
+
+void MainWindow::clearFollowUpRequest(const QUuid &sessionId) {
+    m_followUpRequests.remove(sessionId);
+    if (!m_followUpPanel || !m_currentSession || m_currentSession->id() != sessionId)
+        return;
+    m_followUpPanel->clear();
+    QTimer::singleShot(0, this, [this] { applyComposerHeight(); });
+}
+
+int MainWindow::followUpPanelHeight() const {
+    if (!m_followUpPanel || m_followUpPanel->isHidden())
+        return 0;
+    return m_followUpPanel->height() > 0 ? m_followUpPanel->height()
+                                         : m_followUpPanel->sizeHint().height();
 }
 
 void MainWindow::onMcpPermissionRequested(const QString &callKey, const QString &serverName,

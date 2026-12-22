@@ -37,6 +37,7 @@ set(OKAPI_TESTS
     tst_uisettings
     tst_builtinsettings
     tst_timetool
+    tst_followuptool
     tst_prompttemplateregistry
     tst_sentencesplitter
     tst_audioformat
@@ -65,6 +66,12 @@ qt_add_resources(tst_builtinbrowser "tst_builtinbrowser_resources"
     PREFIX "/"
     FILES ${CMAKE_SOURCE_DIR}/tests/fixtures/browser.html)
 add_test(NAME tst_builtinbrowser COMMAND tst_builtinbrowser)
+
+add_executable(tst_followuppanel tst_followuppanel.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/followuppanel.cpp)
+target_include_directories(tst_followuppanel PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_followuppanel PRIVATE okapi-core Qt6::Test Qt6::Widgets)
+add_test(NAME tst_followuppanel COMMAND tst_followuppanel)
 
 # tst_uifiles scans the .ui sources, so it needs the source dir at compile time.
 target_compile_definitions(tst_uifiles PRIVATE OKAPI_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -180,6 +187,7 @@ add_executable(tst_mainwindow tst_mainwindow.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/chatdelegate.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/composer.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/composer.ui
+    ${CMAKE_SOURCE_DIR}/src/ui/followuppanel.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/sidebar.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/backendpage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/backendpage.ui

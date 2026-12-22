@@ -603,7 +603,7 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     BuiltinSettings settings;
     BuiltinManager manager(&settings);
     ChatSession session;
-    QCOMPARE(manager.availableTools().size(), 1);
+    QCOMPARE(manager.availableTools().size(), 2);
 
     ToolCall call;
     call.id = QStringLiteral("call-disabled");
@@ -616,7 +616,7 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
 
     settings.setAssistantEnabled(true);
     const QJsonArray tools = manager.availableTools();
-    QCOMPARE(tools.size(), 10);
+    QCOMPARE(tools.size(), 11);
     QSet<QString> names;
     for (const auto &value : tools)
         names.insert(value.toObject()
@@ -625,6 +625,7 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
                          .value(QStringLiteral("name"))
                          .toString());
     QVERIFY(names.contains(QStringLiteral("builtin__time")));
+    QVERIFY(names.contains(QStringLiteral("builtin__follow_up")));
     QVERIFY(names.contains(QStringLiteral("builtin__browser_open")));
     QVERIFY(names.contains(QStringLiteral("builtin__browser_click")));
     QVERIFY(names.contains(QStringLiteral("builtin__browser_enter_data")));
@@ -656,15 +657,15 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     QCOMPARE(session.messages().size(), 3);
 
     settings.setOpenUrlsEnabled(false);
-    QCOMPARE(manager.availableTools().size(), 9);
+    QCOMPARE(manager.availableTools().size(), 10);
     call.id = QStringLiteral("call-disabled-capability");
     QVERIFY(manager.executeToolCall(&session, call));
     QCOMPARE(session.messages().size(), 4);
     QVERIFY(session.messages().constLast().content.contains(QStringLiteral("disabled")));
     settings.setTabManagementEnabled(false);
-    QCOMPARE(manager.availableTools().size(), 5);
+    QCOMPARE(manager.availableTools().size(), 6);
     settings.setShowBrowserEnabled(false);
-    QCOMPARE(manager.availableTools().size(), 4);
+    QCOMPARE(manager.availableTools().size(), 5);
 }
 
 void TestBuiltinBrowser::managerHeadlessModeOmitsBrowserPanel() {
@@ -682,6 +683,7 @@ void TestBuiltinBrowser::managerHeadlessModeOmitsBrowserPanel() {
                                  .value(QStringLiteral("name"))
                                  .toString();
         QVERIFY(name != QLatin1String("builtin__browser_show"));
+        QVERIFY(name != QLatin1String("builtin__follow_up"));
     }
 
     ChatSession session;
@@ -696,6 +698,19 @@ void TestBuiltinBrowser::managerHeadlessModeOmitsBrowserPanel() {
     QCOMPARE(resultSpy.count(), 1);
     QVERIFY(resultSpy.first().at(3).toBool());
     QCOMPARE(showSpy.count(), 0);
+
+    ToolCall followUp;
+    followUp.id = QStringLiteral("call-follow-up-headless");
+    followUp.name = QStringLiteral("builtin__follow_up");
+    followUp.arguments = QJsonObject{
+        {QStringLiteral("options"),
+         QJsonArray{QJsonObject{{QStringLiteral("text"), QStringLiteral("Continue")}}}},
+    };
+    QVERIFY(manager.executeToolCall(&session, followUp));
+    QCOMPARE(session.messages().size(), 2);
+    QVERIFY(session.messages().constLast().content.contains(QStringLiteral("GUI mode")));
+    QCOMPARE(resultSpy.count(), 2);
+    QVERIFY(resultSpy.last().at(3).toBool());
 }
 
 void TestBuiltinBrowser::managerDelegatesTimeTool() {

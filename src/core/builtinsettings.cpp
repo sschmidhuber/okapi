@@ -9,6 +9,7 @@ namespace {
 
 constexpr auto kAssistantEnabledKey = "builtin/assistantEnabled";
 constexpr auto kTimeEnabledKey = "builtin/timeEnabled";
+constexpr auto kFollowUpEnabledKey = "builtin/followUpEnabled";
 constexpr auto kOpenUrlsEnabledKey = "builtin/openUrlsEnabled";
 constexpr auto kClickingEnabledKey = "builtin/clickingEnabled";
 constexpr auto kFormsEnabledKey = "builtin/formsEnabled";
@@ -39,6 +40,14 @@ void BuiltinSettings::setTimeEnabled(bool enabled) {
     if (m_timeEnabled == enabled)
         return;
     m_timeEnabled = enabled;
+    save();
+    emit changed();
+}
+
+void BuiltinSettings::setFollowUpEnabled(bool enabled) {
+    if (m_followUpEnabled == enabled)
+        return;
+    m_followUpEnabled = enabled;
     save();
     emit changed();
 }
@@ -104,6 +113,7 @@ void BuiltinSettings::setDownloadDirectory(const QString &directory) {
 void BuiltinSettings::load(QSettings &settings) {
     m_assistantEnabled = settings.value(QString::fromLatin1(kAssistantEnabledKey), false).toBool();
     m_timeEnabled = settings.value(QString::fromLatin1(kTimeEnabledKey), true).toBool();
+    m_followUpEnabled = settings.value(QString::fromLatin1(kFollowUpEnabledKey), true).toBool();
     m_openUrlsEnabled = settings.value(QString::fromLatin1(kOpenUrlsEnabledKey), true).toBool();
     m_clickingEnabled = settings.value(QString::fromLatin1(kClickingEnabledKey), true).toBool();
     m_formsEnabled = settings.value(QString::fromLatin1(kFormsEnabledKey), true).toBool();
@@ -123,6 +133,7 @@ void BuiltinSettings::load(QSettings &settings) {
 void BuiltinSettings::save(QSettings &settings) const {
     settings.setValue(QString::fromLatin1(kAssistantEnabledKey), m_assistantEnabled);
     settings.setValue(QString::fromLatin1(kTimeEnabledKey), m_timeEnabled);
+    settings.setValue(QString::fromLatin1(kFollowUpEnabledKey), m_followUpEnabled);
     settings.setValue(QString::fromLatin1(kOpenUrlsEnabledKey), m_openUrlsEnabled);
     settings.setValue(QString::fromLatin1(kClickingEnabledKey), m_clickingEnabled);
     settings.setValue(QString::fromLatin1(kFormsEnabledKey), m_formsEnabled);

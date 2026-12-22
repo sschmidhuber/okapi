@@ -67,11 +67,15 @@ bool isKnownTool(const QString &name) {
 
 BuiltinManager::BuiltinManager(BuiltinSettings *settings, QObject *parent)
     : BuiltinToolProvider(parent), m_settings(settings), m_timeToolProvider(settings),
-      m_browserStack(new QStackedWidget()) {
+      m_followUpToolProvider(settings), m_browserStack(new QStackedWidget()) {
     m_browserStack->setObjectName(QStringLiteral("browserSessionStack"));
     connect(m_settings, &BuiltinSettings::changed, this, &BuiltinManager::toolsChanged);
     connect(&m_timeToolProvider, &BuiltinToolProvider::toolResultReady, this,
             &BuiltinToolProvider::toolResultReady);
+    connect(&m_followUpToolProvider, &BuiltinToolProvider::toolResultReady, this,
+            &BuiltinToolProvider::toolResultReady);
+    connect(&m_followUpToolProvider, &FollowUpToolProvider::followUpRequested, this,
+            &BuiltinManager::followUpRequested);
 }
 
 BuiltinManager::~BuiltinManager() {
@@ -138,6 +142,11 @@ bool BuiltinManager::handlesToolCall(const QString &name) {
 
 QJsonArray BuiltinManager::availableTools() const {
     QJsonArray tools = m_timeToolProvider.availableTools();
+    if (!m_headless) {
+        const QJsonArray followUpTools = m_followUpToolProvider.availableTools();
+        for (const auto &tool : followUpTools)
+            tools.append(tool);
+    }
     if (!m_settings->assistantEnabled())
         return tools;
     if (m_settings->openUrlsEnabled()) {
@@ -271,6 +280,14 @@ bool BuiltinManager::executeToolCall(ChatSession *session, const ToolCall &call)
         return m_timeToolProvider.executeToolCall(session, call);
     if (!session)
         return false;
+    if (FollowUpToolProvider::handlesToolCall(call.name)) {
+        if (m_headless) {
+            appendResult(session, call, tr("Follow-up suggestions are only available in GUI mode."),
+                         true);
+            return true;
+        }
+        return m_followUpToolProvider.executeToolCall(session, call);
+    }
     if (!isKnownTool(call.name)) {
         appendResult(session, call, tr("Unknown built-in tool \"%1\".").arg(call.name), true);
         return true;
