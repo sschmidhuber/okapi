@@ -48,7 +48,8 @@ the Linux accessibility API, never through pixel comparison.
    that the regulation title was extracted and sent.
 10. **Built-in browser tools** — *Settings → Tools → Built-in* enables
     assistant browser access and sets a download folder. The status bar shows
-    the resulting ten active tools, including the default-enabled Time tool.
+    the resulting eleven active tools, including the default-enabled Time and
+    Follow-ups tools.
     The mock backend drives a complete open → form input → click → download →
     show sequence against a loopback page. The test verifies the final answer,
     the browser panel revealed by the explicit show tool, the persisted settings,

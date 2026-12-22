@@ -408,7 +408,7 @@ class OkapiE2E(unittest.TestCase):
         self.wait_for(f"//section[@name='{filename}']")
 
     def test_11_builtin_browser_tool_roundtrip(self):
-        self.wait_for("//label[@name='Built-in: 1 tool(s)']")
+        self.wait_for("//label[@name='Built-in: 2 tool(s)']")
         with tempfile.TemporaryDirectory() as download_dir:
             self.find_by_name("Settings").click()
             self.wait_for("//dialog[@name='Settings']")
@@ -433,7 +433,7 @@ class OkapiE2E(unittest.TestCase):
             self.assertEqual(folder.text, download_dir)
             self._press_key("\ue004")
             self.wait_for("//dialog[@name='Settings']//*[@name='Close']").click()
-            self.wait_for("//label[starts-with(@name, 'Built-in: 10 tool')]")
+            self.wait_for("//label[starts-with(@name, 'Built-in: 11 tool')]")
 
             config_home = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
             conf_path = os.path.join(config_home, "sschmidhuber", "okapi", "okapi.conf")
@@ -442,6 +442,7 @@ class OkapiE2E(unittest.TestCase):
             self.assertIn("[builtin]", conf)
             self.assertRegex(conf, r"(?m)^assistantEnabled=true$")
             self.assertRegex(conf, r"(?m)^timeEnabled=true$")
+            self.assertRegex(conf, r"(?m)^followUpEnabled=true$")
             self.assertIn(f"downloadDirectory={download_dir}", conf)
 
             composer = self.find_by_name("Message input")
