@@ -88,8 +88,16 @@ void TestWebChatView::workingTracksActivityAndAggregatesChronologically() {
     evalString(QStringLiteral(
         "setMessage('a', 'assistant', '', true, ['phase'], true, [], ['thinking:0'], -1, {}, -1)"));
     QCOMPARE(evalString(QStringLiteral(
-                 "document.querySelector('#msg-a-working .working-label').textContent")),
+                 "document.querySelector('#msg-a-working > .working > summary').textContent")),
              QStringLiteral("Working: Thinking"));
+    QCOMPARE(evalString(QStringLiteral(
+                 "getComputedStyle(document.querySelector('#msg-a-working > .working > summary'))"
+                 ".borderLeftWidth")),
+             QStringLiteral("0px"));
+    QCOMPARE(evalString(QStringLiteral(
+                 "getComputedStyle(document.querySelector('#msg-a-working .working-children'))"
+                 ".borderLeftWidth")),
+             QStringLiteral("0px"));
 
     evalString(QStringLiteral(
         "setMessage('a', 'assistant', '', false, ['phase'], false, "
