@@ -588,7 +588,8 @@ void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
 #endif
     configureCliGraphicsEnvironment();
     QVERIFY(qgetenv("QT_QPA_PLATFORM").isEmpty());
-    QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"), QByteArray("--no-sandbox --disable-gpu"));
+    QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"),
+             QByteArray("--no-sandbox --disable-gpu-compositing"));
 #ifdef Q_OS_LINUX
     QVERIFY(qgetenv("LIBGL_ALWAYS_SOFTWARE").isEmpty());
     QVERIFY(qgetenv("GALLIUM_DRIVER").isEmpty());
@@ -596,7 +597,8 @@ void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
     QCOMPARE(qgetenv("FONTCONFIG_FILE"), fallbackFontconfig.toLocal8Bit());
 #endif
     configureCliGraphicsEnvironment();
-    QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"), QByteArray("--no-sandbox --disable-gpu"));
+    QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"),
+             QByteArray("--no-sandbox --disable-gpu-compositing"));
 
     qunsetenv("DISPLAY");
     qputenv("WAYLAND_DISPLAY", "wayland-0");
@@ -623,6 +625,10 @@ void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
     QVERIFY(qgetenv("VK_ICD_FILENAMES").isEmpty());
     QCOMPARE(qgetenv("VK_DRIVER_FILES"), QByteArray("/custom/driver.json"));
 #endif
+
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu");
+    configureCliGraphicsEnvironment();
+    QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"), QByteArray("--disable-gpu"));
 }
 
 void TestCli::formatTextOutput() {

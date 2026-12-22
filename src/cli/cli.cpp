@@ -347,9 +347,10 @@ void configureCliGraphicsEnvironment() {
         else
             qputenv("QT_QPA_PLATFORM", "wayland");
     }
+    const bool offscreen = qgetenv("QT_QPA_PLATFORM") == "offscreen";
 
 #ifdef Q_OS_LINUX
-    if (qgetenv("QT_QPA_PLATFORM") == "offscreen") {
+    if (offscreen) {
         if (qEnvironmentVariableIsEmpty("LIBGL_ALWAYS_SOFTWARE"))
             qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
         if (qEnvironmentVariableIsEmpty("GALLIUM_DRIVER"))
@@ -361,10 +362,11 @@ void configureCliGraphicsEnvironment() {
 #endif
 
     QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
-    if (!flags.simplified().split(' ').contains("--disable-gpu")) {
+    const QList<QByteArray> flagList = flags.simplified().split(' ');
+    if (!flagList.contains("--disable-gpu") && !flagList.contains("--disable-gpu-compositing")) {
         if (!flags.trimmed().isEmpty())
             flags.append(' ');
-        flags.append("--disable-gpu");
+        flags.append(offscreen ? "--disable-gpu" : "--disable-gpu-compositing");
         qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
     }
 
