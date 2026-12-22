@@ -25,6 +25,7 @@ private slots:
     void reasoningRoundTrip();
     void elementOrderRoundTrip();
     void elementOrderDefaultsToEmpty();
+    void workingDurationRoundTrip();
     void messageUpdateClearsError();
     void failMessagePersistsError();
     void deleteSessionRemovesMessages();
@@ -195,6 +196,21 @@ void TestChatDatabase::elementOrderDefaultsToEmpty() {
     const auto stored = db().messagesForSession(sessionId);
     QCOMPARE(stored.size(), 1);
     QVERIFY(stored.at(0).elementOrder.isEmpty());
+}
+
+void TestChatDatabase::workingDurationRoundTrip() {
+    ChatSession session(QStringLiteral("Chat"), QStringLiteral("backend-1"));
+    const auto sessionId = session.id().toString(QUuid::WithoutBraces);
+    QVERIFY(db().insertSession(session));
+    const auto msg = session.appendMessage(Role::Assistant, QStringLiteral("answer"));
+    const auto messageId = msg.id.toString(QUuid::WithoutBraces);
+    QVERIFY(db().insertMessage(sessionId, messageId, msg.roleName(), msg.content, msg.timestamp, {},
+                               {}, {}, {}, {}, 65000));
+
+    const auto stored = db().messagesForSession(sessionId);
+    QCOMPARE(stored.size(), 1);
+    QCOMPARE(stored.at(0).workingDurationMs, 65000);
+    QCOMPARE(messageFromStored(stored.at(0)).workingDurationMs, 65000);
 }
 
 void TestChatDatabase::messageUpdateClearsError() {
@@ -894,6 +910,7 @@ void TestChatDatabase::persistStreamResultAsyncPersistsFinishedStream() {
     result.reasoningSegments = QStringList{QStringLiteral("thinking hard")};
     result.elementOrder = QStringList{QStringLiteral("thinking:0"), QStringLiteral("text")};
     result.tokensPerSecond = 42.5;
+    result.workingDurationMs = 4200;
     ChatDatabase::persistStreamResultAsync(m_filePath, result);
 
     QTRY_COMPARE_WITH_TIMEOUT(db().messagesForSession(sessionId).at(0).content,
@@ -904,6 +921,8 @@ void TestChatDatabase::persistStreamResultAsyncPersistsFinishedStream() {
     QCOMPARE(stored.at(0).elementOrder,
              QStringList({QStringLiteral("thinking:0"), QStringLiteral("text")}));
     QCOMPARE(stored.at(0).tokensPerSecond, 42.5);
+    QTRY_COMPARE_WITH_TIMEOUT(db().messagesForSession(sessionId).at(0).workingDurationMs, 4200,
+                              5000);
 }
 
 void TestChatDatabase::persistStreamResultAsyncPersistsFailure() {
@@ -918,12 +937,15 @@ void TestChatDatabase::persistStreamResultAsyncPersistsFailure() {
     StreamResult result;
     result.messageId = messageId;
     result.error = QStringLiteral("connection refused");
+    result.workingDurationMs = 1500;
     ChatDatabase::persistStreamResultAsync(m_filePath, result);
 
     QTRY_COMPARE_WITH_TIMEOUT(db().messagesForSession(sessionId).at(0).error,
                               QStringLiteral("connection refused"), 5000);
     const auto stored = db().messagesForSession(sessionId);
     QVERIFY(!stored.at(0).streaming);
+    QTRY_COMPARE_WITH_TIMEOUT(db().messagesForSession(sessionId).at(0).workingDurationMs, 1500,
+                              5000);
 }
 
 void TestChatDatabase::attachmentsLoadedOnlyForRequestedMessages() {

@@ -69,6 +69,42 @@
         padding-top: 0;
         padding-bottom: 0;
       }
+      .working-row {
+        margin: 0;
+        padding: 0;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .working > summary {
+        cursor: pointer;
+        user-select: none;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 2px 0 2px 10px;
+      }
+      .working > summary .chev {
+        width: 12px;
+        height: 12px;
+        display: inline-block;
+        transition: transform 0.15s;
+      }
+      .working[open] > summary .chev {
+        transform: rotate(90deg);
+      }
+      .working > summary .spinner {
+        display: inline-block;
+        width: 12px;
+        height: 12px;
+        border: 2px solid var(--border);
+        border-top-color: var(--muted);
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+      .working-children {
+        margin-left: 12px;
+        padding-left: 10px;
+      }
       .msg.tool {
         background: transparent;
         border: 1px solid var(--border);
@@ -696,19 +732,6 @@
         }
       }
 
-      // Each thinking phase and tool call of an assistant message is rendered as
-      // its own top-level element in the log (wrapped in an .element-row div),
-      // strictly in the order they happened: elementOrder holds "thinking:<i>" /
-      // "tool:<i>" tokens plus a "text" token marking where the answer sits, e.g.
-      // a turn that thought, called a tool, thought again and called another tool
-      // renders Thinking, tool call, Thinking, tool call as separate elements —
-      // not all thinkings first. Elements recorded before "text" are placed above
-      // the assistant message element, later ones below it; a turn that answers
-      // first and only then calls tools shows the tool calls under the answer.
-      // Messages without a recorded order (persisted before ordering existed)
-      // fall back to all thinking phases, then all tool calls, above the answer.
-      // The user's expand/collapse choice per element is preserved across
-      // streaming updates.
       function elementWrapper(messageId, token, thinking, toolCalls, reasoningStreaming) {
         let wrap = document.getElementById('msg-' + messageId + '-' + token);
         if (!wrap) {
@@ -730,95 +753,174 @@
         return wrap;
       }
 
-      function renderAssistantElements(
-        messageId,
-        thinking,
-        toolCalls,
-        elementOrder,
-        reasoningStreaming,
-      ) {
-        const log = document.getElementById('log');
-        const bodyEl = document.getElementById('msg-' + messageId);
+      function createWorkingElement(messageId) {
+        const wrap = document.createElement('div');
+        wrap.className = 'working-row';
+        wrap.id = 'msg-' + messageId + '-working';
+        const d = document.createElement('details');
+        d.className = 'working';
+        d.innerHTML =
+          '<summary>' +
+          '<svg class="chev" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" d="m6 3 5 5-5 5-1-1 4-4-4-4z"/></svg>' +
+          '<span class="working-label"></span>' +
+          '<span class="spinner" style="display:none"></span></summary>' +
+          '<div class="working-children"></div>';
+        d.removeAttribute('open');
+        wrap.appendChild(d);
+        return wrap;
+      }
+
+      function formatWorkingDuration(durationMs) {
+        const totalSeconds = Math.max(0, Math.floor((Number(durationMs) || 0) / 1000));
+        if (totalSeconds < 60)
+          return totalSeconds + ' ' + (totalSeconds === 1 ? 'second' : 'seconds');
+        const minutes = Math.floor(totalSeconds / 60);
+        const seconds = totalSeconds % 60;
+        const minuteText = minutes + ' ' + (minutes === 1 ? 'minute' : 'minutes');
+        return seconds
+          ? minuteText + ' ' + seconds + ' ' + (seconds === 1 ? 'second' : 'seconds')
+          : minuteText;
+      }
+
+      function workingTokens(thinking, toolCalls, elementOrder) {
         const rawTokens = elementOrder || [];
-        const textIdx = rawTokens.indexOf('text');
-        const above = [];
-        const below = [];
-        for (let i = 0; i < rawTokens.length; i++) {
-          const t = String(rawTokens[i]);
-          const parts = t.split(':');
+        const tokens = [];
+        for (const raw of rawTokens) {
+          const token = String(raw);
+          const parts = token.split(':');
           let valid = false;
           if (parts[0] === 'thinking') valid = Number(parts[1]) < thinking.length;
           else if (parts[0] === 'tool') valid = Number(parts[1]) < toolCalls.length;
-          if (!valid) continue; // includes the 'text' token itself
-          (textIdx === -1 || i < textIdx ? above : below).push(t);
+          if (valid && !tokens.includes(token)) tokens.push(token);
         }
-        if (!above.length && !below.length) {
-          for (let i = 0; i < thinking.length; i++) above.push('thinking:' + i);
-          for (let i = 0; i < toolCalls.length; i++) above.push('tool:' + i);
+        if (!tokens.length) {
+          for (let i = 0; i < thinking.length; i++) tokens.push('thinking:' + i);
+          for (let i = 0; i < toolCalls.length; i++) tokens.push('tool:' + i);
         }
-        const aboveW = above.map(function (t) {
-          return elementWrapper(messageId, t, thinking, toolCalls, reasoningStreaming);
-        });
-        const belowW = below.map(function (t) {
-          return elementWrapper(messageId, t, thinking, toolCalls, reasoningStreaming);
-        });
-        // Position the elements. Only (re)insert when the element is not already
-        // at its position: insertBefore removes and re-inserts the node even
-        // within the same parent, which would restart the spinner's CSS
-        // animation on every streaming update.
-        if (!bodyEl || !bodyEl.parentNode) {
-          // The assistant message has no answer text (yet), so it is not in the
-          // log as an element; its thinking/tool-call rows go to the end of the
-          // log in their recorded order. Only touch the DOM when the wrappers
-          // are not already the last children in the desired order:
-          // insertBefore removes and re-inserts a node even within the same
-          // parent, which restarts the spinner's CSS animation on every
-          // streaming update (the old "w.previousSibling !== tail" guard
-          // re-inserted the last wrapper on every update).
-          const allW = aboveW.concat(belowW);
-          let inPlace = true;
-          let node = log.lastChild;
-          for (let k = allW.length - 1; k >= 0; k--) {
-            if (node !== allW[k]) {
-              inPlace = false;
-              break;
+        return tokens;
+      }
+
+      function workingActivity(tokens, thinking, toolCalls, reasoningStreaming) {
+        let activeLabel = null;
+        for (const token of tokens) {
+          const parts = token.split(':');
+          const idx = Number(parts[1]);
+          if (parts[0] === 'thinking' && reasoningStreaming && idx === thinking.length - 1) {
+            activeLabel = 'Thinking';
+          } else if (parts[0] === 'tool' && toolCalls[idx]?.status === 'running') {
+            activeLabel = toolCalls[idx].name.replace('__', ': ');
+          }
+        }
+        return activeLabel;
+      }
+
+      function updateWorkingSummary(wrap, activeLabel, workingDurationMs) {
+        const active = activeLabel !== null;
+        wrap.querySelector('.working-label').textContent = active
+          ? 'Working: ' + activeLabel
+          : 'Worked for ' + formatWorkingDuration(workingDurationMs);
+        wrap.querySelector('.working > summary .spinner').style.display = active ? '' : 'none';
+        wrap.dataset.active = active ? 'true' : 'false';
+      }
+
+      function renderWorkingGroups() {
+        const log = document.getElementById('log');
+        const groups = [];
+        let current = null;
+        for (const id of messageOrder) {
+          const state = messageStates[id];
+          if (!state) continue;
+          if (state.role === 'user') {
+            if (current) {
+              current.beforeId = id;
+              groups.push(current);
+              current = null;
             }
-            node = node ? node.previousSibling : null;
+            continue;
           }
-          if (!inPlace) {
-            let tail = log.lastChild;
-            for (const w of allW) {
-              log.insertBefore(w, tail ? tail.nextSibling : log.firstChild);
-              tail = w;
-            }
+          if (state.role !== 'assistant') continue;
+          const tokens = workingTokens(state.thinking, state.toolCalls, state.elementOrder);
+          if (tokens.length) {
+            if (!current) current = { anchorId: id, beforeId: null, entries: [] };
+            current.entries.push({ id: id, tokens: tokens, state: state });
           }
-        } else {
-          for (let k = aboveW.length - 1; k >= 0; k--) {
-            const desiredNext = k + 1 < aboveW.length ? aboveW[k + 1] : bodyEl;
-            if (aboveW[k].nextSibling !== desiredNext) log.insertBefore(aboveW[k], desiredNext);
-          }
-          let anchor = bodyEl;
-          for (const w of belowW) {
-            if (w.previousSibling !== anchor) log.insertBefore(w, anchor.nextSibling);
-            anchor = w;
+          if (state.content && current) {
+            current.beforeId = id;
+            groups.push(current);
+            current = null;
           }
         }
-        // Drop this message's element wrappers whose token is no longer present
-        // (e.g. after a reload).
+        if (current) groups.push(current);
+
         const wanted = {};
-        for (const w of aboveW.concat(belowW)) wanted[w.id] = true;
-        for (const el of log.querySelectorAll(':scope > .element-row')) {
-          if (el.id.startsWith('msg-' + messageId + '-') && !wanted[el.id]) el.remove();
+        for (const group of groups) {
+          const workingId = 'msg-' + group.anchorId + '-working';
+          let wrap = document.getElementById(workingId);
+          if (!wrap) wrap = createWorkingElement(group.anchorId);
+          wanted[wrap.id] = true;
+          wrap.dataset.messageIds = group.entries.map((entry) => entry.id).join(',');
+          const children = wrap.querySelector('.working-children');
+          const desired = [];
+          let activeLabel = null;
+          let durationMs = 0;
+          for (const entry of group.entries) {
+            const state = entry.state;
+            for (const token of entry.tokens) {
+              desired.push(
+                elementWrapper(
+                  entry.id,
+                  token,
+                  state.thinking,
+                  state.toolCalls,
+                  state.reasoningStreaming,
+                ),
+              );
+            }
+            const entryDuration = Number(state.workingDurationMs);
+            activeLabel =
+              entryDuration >= 0
+                ? null
+                : workingActivity(
+                    entry.tokens,
+                    state.thinking,
+                    state.toolCalls,
+                    state.reasoningStreaming,
+                  );
+            if (entryDuration >= 0) durationMs += entryDuration;
+          }
+          for (let i = desired.length - 1; i >= 0; i--) {
+            const desiredNext = i + 1 < desired.length ? desired[i + 1] : null;
+            if (desired[i].parentNode !== children || desired[i].nextSibling !== desiredNext)
+              children.insertBefore(desired[i], desiredNext);
+          }
+          const wantedChildren = {};
+          for (const el of desired) wantedChildren[el.id] = true;
+          for (const el of children.querySelectorAll(':scope > .element-row')) {
+            if (!wantedChildren[el.id]) el.remove();
+          }
+          updateWorkingSummary(wrap, activeLabel, durationMs);
+          const before = group.beforeId ? document.getElementById('msg-' + group.beforeId) : null;
+          if (before && before.parentNode === log) {
+            if (wrap.nextSibling !== before) log.insertBefore(wrap, before);
+          } else if (!group.beforeId && log.lastChild !== wrap) {
+            log.appendChild(wrap);
+          }
         }
+        for (const el of log.querySelectorAll(':scope > .working-row')) {
+          if (!wanted[el.id]) el.remove();
+        }
+        for (const el of log.querySelectorAll(':scope > .element-row')) el.remove();
       }
 
       // Append or update one message. id = message id; role: user|assistant|tool;
       // toolCalls = array of {id, name, arguments, status, result} in call order;
       // elementOrder = ["thinking:<i>", "tool:<i>", ..., "text", ...] tokens in
-      // display order; "text" marks where the answer sits among the elements.
+      // chronological order.
       // Global UI flags set from the C++ side (Settings > General > User
       // Interface); setShowThroughput() is called on page load and on change.
       var showThroughput = false;
+      var messageOrder = [];
+      var messageStates = {};
       function setShowThroughput(enabled) {
         showThroughput = enabled;
       }
@@ -896,7 +998,20 @@
         elementOrder,
         tokensPerSecond,
         attachments,
+        workingDurationMs,
       ) {
+        if (!messageStates[id]) messageOrder.push(id);
+        messageStates[id] = {
+          id: id,
+          role: role,
+          content: content,
+          streaming: streaming,
+          thinking: thinking || [],
+          reasoningStreaming: reasoningStreaming,
+          toolCalls: toolCalls || [],
+          elementOrder: elementOrder || [],
+          workingDurationMs: workingDurationMs,
+        };
         let el = document.getElementById('msg-' + id);
         const isNewElement = !el;
         if (!el) {
@@ -956,20 +1071,7 @@
           // log; it is attached once it has content, at its recorded position.
           if (role !== 'assistant' || content) {
             const log = document.getElementById('log');
-            if (role === 'assistant') {
-              const raw = elementOrder || [];
-              const textIdx = raw.indexOf('text');
-              let ref = null;
-              if (textIdx !== -1) {
-                for (let i = textIdx + 1; i < raw.length; i++) {
-                  ref = document.getElementById('msg-' + id + '-' + raw[i]);
-                  if (ref) break;
-                }
-              }
-              log.insertBefore(el, ref); // ref null -> append at the end
-            } else {
-              log.appendChild(el);
-            }
+            log.appendChild(el);
           }
         } else if (role === 'assistant' && !content && el.parentNode) {
           el.remove();
@@ -1026,15 +1128,7 @@
             throughputEl.style.display = 'none';
           }
         }
-        if (role === 'assistant') {
-          renderAssistantElements(
-            id,
-            thinking || [],
-            toolCalls || [],
-            elementOrder,
-            streaming && reasoningStreaming,
-          );
-        }
+        renderWorkingGroups();
         el.dataset.streaming = streaming;
         // A user message (re-)engages the automatic scrolling: sending a
         // message implies the user wants to watch this turn.
@@ -1062,18 +1156,38 @@
       // Removes the message with the given id and all later messages from the
       // log (used after a user message was edited and resent).
       function removeMessagesFrom(id) {
-        const start = document.getElementById('msg-' + id);
-        if (!start) return;
+        const body = document.getElementById('msg-' + id);
+        let start = document.getElementById('msg-' + id + '-working') || body;
+        if (!start) {
+          for (const row of document.querySelectorAll('#log > .working-row')) {
+            if ((row.dataset.messageIds || '').split(',').includes(id)) {
+              start = row;
+              break;
+            }
+          }
+        }
         let node = start;
         while (node) {
           const next = node.nextSibling;
           if (node.id && node.id.startsWith('msg-')) node.remove();
           node = next;
         }
+        const removed = [];
+        let removing = false;
+        messageOrder = messageOrder.filter((messageId) => {
+          if (messageId === id) removing = true;
+          if (!removing) return true;
+          removed.push(messageId);
+          return false;
+        });
+        for (const messageId of removed) delete messageStates[messageId];
+        renderWorkingGroups();
       }
 
       function clearLog() {
         document.getElementById('log').innerHTML = '';
+        messageOrder = [];
+        messageStates = {};
       }
 
       // Auto-scroll state: while the model works, the view follows the

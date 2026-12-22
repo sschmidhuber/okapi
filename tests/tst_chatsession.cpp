@@ -36,6 +36,7 @@ private slots:
     void timestampsAreInitialized();
     void appendMessageUpdatesLastActivity();
     void setTimestampsAcceptValidValues();
+    void workingDurationTracksReasoning();
 };
 
 void TestChatSession::defaultConstructorUsesNewChatTitle() {
@@ -420,6 +421,26 @@ void TestChatSession::truncateFromRemovesMessageAndTail() {
     // Unknown id: nothing happens.
     QCOMPARE(session.truncateFrom(QUuid::createUuid()).size(), 0);
     QCOMPARE(session.messages().size(), 2);
+}
+
+void TestChatSession::workingDurationTracksReasoning() {
+    ChatSession session;
+    Message message;
+    message.role = Role::Assistant;
+    message.streaming = true;
+    message.timestamp = QDateTime::currentDateTime().addMSecs(-1500);
+    const QUuid id = session.appendMessage(message).id;
+
+    session.updateReasoning(id, QStringLiteral("first"), true);
+    QCOMPARE(session.messages().constLast().workingDurationMs, -1);
+    session.setReasoningStreaming(id, false);
+    const qint64 firstDuration = session.messages().constLast().workingDurationMs;
+    QVERIFY(firstDuration >= 1000);
+
+    session.updateReasoning(id, QStringLiteral("second"), true);
+    QCOMPARE(session.messages().constLast().workingDurationMs, -1);
+    session.finishWorking(id);
+    QVERIFY(session.messages().constLast().workingDurationMs >= firstDuration);
 }
 
 QTEST_GUILESS_MAIN(TestChatSession)

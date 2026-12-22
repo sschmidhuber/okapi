@@ -266,14 +266,15 @@ void WebChatView::prependMessages(const QVector<Message> &messages) {
 
 void WebChatView::onMessageAdded(const Message &message) {
     logChatElements(message);
-    callJs(QStringLiteral("setMessage(%1, %2, %3, %4, %5, %6, %7, %8, %9, %10)")
+    callJs(QStringLiteral("setMessage(%1, %2, %3, %4, %5, %6, %7, %8, %9, %10, %11)")
                .arg(jsString(message.id.toString(QUuid::WithoutBraces)),
                     jsString(message.roleName()), jsString(message.content),
                     message.streaming ? QStringLiteral("true") : QStringLiteral("false"),
                     reasoningToJs(message),
                     message.reasoningStreaming ? QStringLiteral("true") : QStringLiteral("false"),
                     toolCallsToJs(message.toolCalls), elementOrderToJs(message),
-                    QString::number(message.tokensPerSecond), attachmentsToJs(message)));
+                    QString::number(message.tokensPerSecond), attachmentsToJs(message),
+                    QString::number(message.workingDurationMs)));
 }
 
 void WebChatView::setDarkMode(bool dark) {

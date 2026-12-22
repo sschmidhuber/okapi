@@ -1,6 +1,30 @@
 #include "core/chatsession.h"
 
+#include <algorithm>
+
 namespace okapi {
+
+namespace {
+
+void updateWorkingDuration(Message &message, bool forceFinish = false) {
+    if (!message.hasReasoning() && !message.hasToolCalls())
+        return;
+    const bool runningTools = std::ranges::any_of(message.toolCalls, [](const ToolCall &call) {
+        return call.status == ToolCallStatus::Running;
+    });
+    if (!forceFinish && (message.reasoningStreaming || runningTools)) {
+        message.workingDurationMs = -1;
+        return;
+    }
+    if (message.workingDurationMs >= 0)
+        return;
+    message.workingDurationMs =
+        message.timestamp.isValid()
+            ? qMax<qint64>(0, message.timestamp.msecsTo(QDateTime::currentDateTime()))
+            : 0;
+}
+
+} // namespace
 
 ChatSession::ChatSession(QObject *parent) : QObject(parent), m_title(tr("New chat")) {}
 
@@ -72,13 +96,13 @@ void ChatSession::updateMessage(const QUuid &id, const QString &content, bool st
         if (message.id == id) {
             // Record where the answer text sits relative to thinking phases
             // and tool calls: the first non-empty content appends the "text"
-            // token, so elements that happen after the answer started render
-            // below it instead of above it.
+            // token.
             if (!content.isEmpty() && !message.elementOrder.contains(QStringLiteral("text")))
                 message.elementOrder.append(QStringLiteral("text"));
             message.content = content;
             message.streaming = streaming;
             message.error.clear();
+            updateWorkingDuration(message);
             emit messageUpdated(message);
             return;
         }
@@ -114,6 +138,7 @@ void ChatSession::updateReasoning(const QUuid &id, const QString &reasoning, boo
             }
             message.reasoningStreaming = streaming;
             message.error.clear();
+            updateWorkingDuration(message);
             emit messageUpdated(message);
             return;
         }
@@ -126,6 +151,7 @@ void ChatSession::setReasoningStreaming(const QUuid &id, bool streaming) {
             if (message.reasoningStreaming == streaming)
                 return;
             message.reasoningStreaming = streaming;
+            updateWorkingDuration(message);
             emit messageUpdated(message);
             return;
         }
@@ -139,6 +165,7 @@ void ChatSession::setToolCalls(const QUuid &id, const QVector<ToolCall> &toolCal
                 return;
             message.toolCalls = toolCalls;
             message.streaming = false;
+            updateWorkingDuration(message);
             emit messageUpdated(message);
             return;
         }
@@ -155,6 +182,7 @@ void ChatSession::appendToolCalls(const QUuid &id, const QVector<ToolCall> &tool
             for (int i = 0; i < toolCalls.size(); ++i)
                 message.elementOrder.append(QStringLiteral("tool:%1").arg(firstNew + i));
             message.streaming = false;
+            updateWorkingDuration(message);
             emit messageUpdated(message);
             return;
         }
@@ -173,6 +201,7 @@ void ChatSession::setToolCallStatus(const QUuid &messageId, const QString &toolC
                 return;
             call.status = status;
             call.result = result;
+            updateWorkingDuration(message);
             emit messageUpdated(message);
             return;
         }
@@ -210,12 +239,25 @@ QStringList ChatSession::truncateFrom(const QUuid &id) {
     return removed;
 }
 
+void ChatSession::finishWorking(const QUuid &id) {
+    for (auto &message : m_messages) {
+        if (message.id != id || message.workingDurationMs >= 0)
+            continue;
+        const qint64 previousDuration = message.workingDurationMs;
+        updateWorkingDuration(message, true);
+        if (message.workingDurationMs != previousDuration)
+            emit messageUpdated(message);
+        return;
+    }
+}
+
 void ChatSession::failMessage(const QUuid &id, const QString &error) {
     for (auto &message : m_messages) {
         if (message.id == id) {
             message.streaming = false;
             message.reasoningStreaming = false;
             message.error = error;
+            updateWorkingDuration(message, true);
             emit messageUpdated(message);
             return;
         }

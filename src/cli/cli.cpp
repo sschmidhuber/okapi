@@ -951,7 +951,8 @@ void CliRunner::persistMessage(const Message &message) {
     m_db->insertMessage(m_session->id().toString(QUuid::WithoutBraces),
                         message.id.toString(QUuid::WithoutBraces), message.roleName(),
                         message.content, message.timestamp, message.images, message.files,
-                        message.toolCalls, message.reasoningSegments, message.elementOrder);
+                        message.toolCalls, message.reasoningSegments, message.elementOrder,
+                        message.workingDurationMs);
     m_session->setLastActivityAt(message.timestamp.isValid() ? message.timestamp
                                                              : QDateTime::currentDateTime());
     m_db->updateSession(*m_session);
@@ -1146,6 +1147,7 @@ void CliRunner::onFinished(const QUuid &messageId) {
     }
     if (tokensPerSecond > 0.0)
         m_session->setThroughput(messageId, tokensPerSecond);
+    m_session->finishWorking(messageId);
     persistStreamResult(messageId, content, tokensPerSecond);
     m_session->setLastActivityAt(QDateTime::currentDateTime());
     m_db->updateSession(*m_session);
@@ -1163,6 +1165,7 @@ void CliRunner::onFailed(const QUuid &messageId, const QString &error, int httpS
     const QString cleanError = readableBackendError(error);
     m_session->failMessage(messageId, cleanError);
     m_db->failMessage(messageId.toString(QUuid::WithoutBraces), cleanError);
+    persistWorkingDuration(messageId);
     printTurnOutput(messageId, messageContent(messageId));
     *m_err << QStringLiteral("okapi: %1\n").arg(cleanError);
     // A wrong -m/--model name is the common cause of a 404: show what the
@@ -1206,6 +1209,7 @@ void CliRunner::onToolCallsRequested(const QUuid &messageId, const QVector<ToolC
             QObject::tr("the model requested tool calls, but no tool provider is configured");
         m_session->failMessage(messageId, error);
         m_db->failMessage(messageId.toString(QUuid::WithoutBraces), error);
+        persistWorkingDuration(messageId);
         *m_err << QStringLiteral("okapi: %1\n").arg(error);
         m_err->flush();
         quitLoop(1);
@@ -1270,8 +1274,22 @@ void CliRunner::markToolCallResult(const QString &toolName, const QString &toolC
             m_session->setToolCallStatus(message.id, call.id, status, resultText);
             m_db->updateToolCallStatus(message.id.toString(QUuid::WithoutBraces), call.id, status,
                                        resultText);
+            if (message.workingDurationMs >= 0)
+                m_db->setWorkingDuration(message.id.toString(QUuid::WithoutBraces),
+                                         message.workingDurationMs);
             return;
         }
+    }
+}
+
+void CliRunner::persistWorkingDuration(const QUuid &messageId) {
+    for (const auto &message : m_session->messages()) {
+        if (message.id != messageId)
+            continue;
+        if (message.workingDurationMs >= 0)
+            m_db->setWorkingDuration(messageId.toString(QUuid::WithoutBraces),
+                                     message.workingDurationMs);
+        return;
     }
 }
 
@@ -1290,6 +1308,7 @@ void CliRunner::persistStreamResult(const QUuid &messageId, const QString &conte
     }
     if (tokensPerSecond > 0.0)
         m_db->setThroughput(messageIdString, tokensPerSecond);
+    persistWorkingDuration(messageId);
 }
 
 bool CliRunner::terminalMarkdown() const {

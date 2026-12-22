@@ -183,6 +183,7 @@ private:
     // Shared tail of onFinished()/onFailed(): persist + print + quit.
     void persistStreamResult(const QUuid &messageId, const QString &content,
                              double tokensPerSecond);
+    void persistWorkingDuration(const QUuid &messageId);
     void printTurnOutput(const QUuid &messageId, const QString &content);
     // True when markdown should be rendered as ANSI terminal output (markdown
     // format + stdout is a terminal); the turn then streams through the

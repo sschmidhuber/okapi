@@ -1703,7 +1703,8 @@ void MainWindow::persistMessageForSession(ChatSession *session, const Message &m
     m_database.insertMessage(session->id().toString(QUuid::WithoutBraces),
                              message.id.toString(QUuid::WithoutBraces), message.roleName(),
                              message.content, message.timestamp, message.images, message.files,
-                             message.toolCalls, message.reasoningSegments, message.elementOrder);
+                             message.toolCalls, message.reasoningSegments, message.elementOrder,
+                             message.workingDurationMs);
     // Keep the session's last-activity timestamp fresh so the sidebar's
     // time groups stay current, then rebuild the tree to re-sort/re-group.
     session->setLastActivityAt(message.timestamp.isValid() ? message.timestamp
@@ -2214,6 +2215,14 @@ void MainWindow::onStop() {
     }
     context->runningTools = false;
     finalizeContext(context, tr("Stopped"));
+    if (!context->streamedMessageId.isNull() && m_database.isOpen()) {
+        for (const auto &message : context->session->messages()) {
+            if (message.id == context->streamedMessageId) {
+                persistMessageForSession(context->session, message);
+                break;
+            }
+        }
+    }
 }
 
 void MainWindow::sendPendingIfIdle() {
@@ -2302,6 +2311,8 @@ void MainWindow::onStreamFinished(StreamContext *context, const QUuid &messageId
     const double tokensPerSecond = throughputFor(context, messageId);
     if (tokensPerSecond > 0.0)
         context->session->setThroughput(messageId, tokensPerSecond);
+    if (!context->runningTools)
+        context->session->finishWorking(messageId);
     if (m_database.isOpen()) {
         // Only the completed stream is persisted, and from a worker thread
         // so the write never stalls the UI.
@@ -2313,6 +2324,7 @@ void MainWindow::onStreamFinished(StreamContext *context, const QUuid &messageId
             if (message.id == messageId) {
                 result.reasoningSegments = message.reasoningSegments;
                 result.elementOrder = message.elementOrder;
+                result.workingDurationMs = message.workingDurationMs;
                 break;
             }
         }
@@ -2342,6 +2354,12 @@ void MainWindow::onStreamFailed(StreamContext *context, const QUuid &messageId,
         StreamResult result;
         result.messageId = messageId.toString(QUuid::WithoutBraces);
         result.error = error;
+        for (const auto &message : context->session->messages()) {
+            if (message.id == messageId) {
+                result.workingDurationMs = message.workingDurationMs;
+                break;
+            }
+        }
         ChatDatabase::persistStreamResultAsync(defaultDatabasePath(), result);
     }
     // Status bar carries only the error class + HTTP status; the full message
@@ -2374,6 +2392,8 @@ QString MainWindow::messageContent(StreamContext *context, const QUuid &messageI
 void MainWindow::finalizeContext(StreamContext *context, const QString &statusMessage) {
     if (!contextAlive(context))
         return;
+    if (!context->streamedMessageId.isNull())
+        context->session->finishWorking(context->streamedMessageId);
     context->streaming = false;
     const bool isCurrent = context->session == m_currentSession;
     if (isCurrent) {
@@ -2557,7 +2577,8 @@ void MainWindow::persistToolCalls(ChatSession *session, const QUuid &messageId) 
     m_database.insertMessage(session->id().toString(QUuid::WithoutBraces),
                              messageId.toString(QUuid::WithoutBraces), message->roleName(),
                              message->content, message->timestamp, message->images, message->files,
-                             message->toolCalls, message->reasoningSegments, message->elementOrder);
+                             message->toolCalls, message->reasoningSegments, message->elementOrder,
+                             message->workingDurationMs);
 }
 
 bool MainWindow::markRunningToolCallResult(const QString &toolName, const QString &resultText,
@@ -2580,9 +2601,13 @@ bool MainWindow::markRunningToolCallResultIn(ChatSession *session, const QString
             if (call.name == toolName && call.status == ToolCallStatus::Running) {
                 const auto status = isError ? ToolCallStatus::Failed : ToolCallStatus::Done;
                 session->setToolCallStatus(message.id, call.id, status, resultText);
-                if (m_database.isOpen())
+                if (m_database.isOpen()) {
                     m_database.updateToolCallStatus(message.id.toString(QUuid::WithoutBraces),
                                                     call.id, status, resultText);
+                    if (message.workingDurationMs >= 0)
+                        m_database.setWorkingDuration(message.id.toString(QUuid::WithoutBraces),
+                                                      message.workingDurationMs);
+                }
                 return true;
             }
         }

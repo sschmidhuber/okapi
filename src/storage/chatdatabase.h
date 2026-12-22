@@ -58,6 +58,7 @@ struct StoredMessage {
     QDateTime timestamp;
     bool streaming = false;
     double tokensPerSecond = -1.0;
+    qint64 workingDurationMs = -1;
     QVector<ImageAttachment> images;
     QVector<FileAttachment> files;
     QVector<ToolCall> toolCalls;
@@ -72,6 +73,7 @@ struct StreamResult {
     QStringList reasoningSegments;
     QStringList elementOrder;
     double tokensPerSecond = -1.0; // negative when unknown
+    qint64 workingDurationMs = -1;
 };
 
 // Converts a stored message row back into a live Message (chat history load
@@ -143,7 +145,7 @@ public:
                        const QVector<FileAttachment> &files = {},
                        const QVector<ToolCall> &toolCalls = {},
                        const QStringList &reasoningSegments = {},
-                       const QStringList &elementOrder = {});
+                       const QStringList &elementOrder = {}, qint64 workingDurationMs = -1);
     bool updateMessage(const QString &messageId, const QString &content, bool streaming);
     // Stores the message's thinking phases without touching the visible
     // content (the reasoning stream runs before the answer). Segments are
@@ -157,6 +159,7 @@ public:
     bool updateToolCallStatus(const QString &messageId, const QString &toolCallId,
                               ToolCallStatus status, const QString &result);
     bool setThroughput(const QString &messageId, double tokensPerSecond);
+    bool setWorkingDuration(const QString &messageId, qint64 durationMs);
     bool failMessage(const QString &messageId, const QString &error);
 
     [[nodiscard]] QString sessionTitle(const QString &sessionId) const;
