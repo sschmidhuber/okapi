@@ -12,30 +12,33 @@ class TestSystemPrompt : public QObject {
     Q_OBJECT
 
 private slots:
-    void defaultTemplateContainsAllFields();
-    void substituteReplacesAllFields();
+    void defaultTemplateContainsSupportedFields();
+    void substituteReplacesSupportedFields();
     void substituteLeavesUnknownFieldsIntact();
+    void substituteLeavesTimeFieldIntact();
     void substituteIsCaseInsensitive();
     void loadSaveRoundtrip();
     void loadFallsBackToDefault();
 };
 
-void TestSystemPrompt::defaultTemplateContainsAllFields() {
+void TestSystemPrompt::defaultTemplateContainsSupportedFields() {
     const QString templ = SystemPrompt::defaultTemplate();
     QVERIFY(templ.contains(QStringLiteral("{{date}}")));
-    QVERIFY(templ.contains(QStringLiteral("{{time}}")));
+    QVERIFY(!templ.contains(QStringLiteral("{{time}}")));
     QVERIFY(templ.contains(QStringLiteral("{{language}}")));
     QVERIFY(templ.contains(QStringLiteral("{{os}}")));
+    QVERIFY(templ.contains(QStringLiteral("Time tool")));
 }
 
-void TestSystemPrompt::substituteReplacesAllFields() {
+void TestSystemPrompt::substituteReplacesSupportedFields() {
     const QDateTime now(QDate(2026, 11, 5), QTime(14, 30, 0));
-    const QString templ = QStringLiteral("date={{date}} time={{time}} lang={{language}} os={{os}}");
+    const QString templ = QStringLiteral("date={{date}} lang={{language}} os={{os}}");
     const QString out = SystemPrompt::substitute(templ, now);
     const QLocale locale = QLocale::system();
     QVERIFY(!out.contains(QStringLiteral("{{")));
-    QVERIFY(out.contains(locale.toString(now.date(), QLocale::ShortFormat)));
-    QVERIFY(out.contains(locale.toString(now.time(), QLocale::ShortFormat)));
+    const QString expectedDate = QStringLiteral("%1, %2").arg(
+        locale.dayName(now.date().dayOfWeek()), locale.toString(now.date(), QLocale::ShortFormat));
+    QVERIFY(out.contains(QStringLiteral("date=%1 lang=").arg(expectedDate)));
     QVERIFY(out.contains(locale.name()));
     QVERIFY(out.contains(QSysInfo::prettyProductName()));
 }
@@ -44,6 +47,14 @@ void TestSystemPrompt::substituteLeavesUnknownFieldsIntact() {
     const QString out = SystemPrompt::substitute(QStringLiteral("keep {{unknown}} and {{date}}"),
                                                  QDateTime(QDate(2026, 1, 1), QTime(0, 0)));
     QVERIFY(out.contains(QStringLiteral("{{unknown}}")));
+    QVERIFY(!out.contains(QStringLiteral("{{date}}")));
+}
+
+void TestSystemPrompt::substituteLeavesTimeFieldIntact() {
+    const QString out = SystemPrompt::substitute(QStringLiteral("{{time}} {{TIME}} {{date}}"),
+                                                 QDateTime(QDate(2026, 1, 1), QTime(0, 0)));
+    QVERIFY(out.contains(QStringLiteral("{{time}}")));
+    QVERIFY(out.contains(QStringLiteral("{{TIME}}")));
     QVERIFY(!out.contains(QStringLiteral("{{date}}")));
 }
 

@@ -4,6 +4,7 @@
 #include "ui/builtinmanager.h"
 
 #include <QApplication>
+#include <QDateTime>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
@@ -16,7 +17,9 @@
 #include <QProcess>
 #include <QSet>
 #include <QSignalSpy>
+#include <QStackedWidget>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWebEnginePage>
@@ -147,6 +150,7 @@ private slots:
     void multipleTabsCanBeManagedIndependently();
     void managerControlsSchemasAndErrors();
     void managerHeadlessModeOmitsBrowserPanel();
+    void managerDelegatesTimeTool();
     void managerAppendsBrowserResults();
     void managerKeepsChatBrowsersIndependent();
 
@@ -599,7 +603,7 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     BuiltinSettings settings;
     BuiltinManager manager(&settings);
     ChatSession session;
-    QVERIFY(manager.availableTools().isEmpty());
+    QCOMPARE(manager.availableTools().size(), 1);
 
     ToolCall call;
     call.id = QStringLiteral("call-disabled");
@@ -612,7 +616,7 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
 
     settings.setAssistantEnabled(true);
     const QJsonArray tools = manager.availableTools();
-    QCOMPARE(tools.size(), 9);
+    QCOMPARE(tools.size(), 10);
     QSet<QString> names;
     for (const auto &value : tools)
         names.insert(value.toObject()
@@ -620,6 +624,7 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
                          .toObject()
                          .value(QStringLiteral("name"))
                          .toString());
+    QVERIFY(names.contains(QStringLiteral("builtin__time")));
     QVERIFY(names.contains(QStringLiteral("builtin__browser_open")));
     QVERIFY(names.contains(QStringLiteral("builtin__browser_click")));
     QVERIFY(names.contains(QStringLiteral("builtin__browser_enter_data")));
@@ -651,15 +656,15 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     QCOMPARE(session.messages().size(), 3);
 
     settings.setOpenUrlsEnabled(false);
-    QCOMPARE(manager.availableTools().size(), 8);
+    QCOMPARE(manager.availableTools().size(), 9);
     call.id = QStringLiteral("call-disabled-capability");
     QVERIFY(manager.executeToolCall(&session, call));
     QCOMPARE(session.messages().size(), 4);
     QVERIFY(session.messages().constLast().content.contains(QStringLiteral("disabled")));
     settings.setTabManagementEnabled(false);
-    QCOMPARE(manager.availableTools().size(), 4);
+    QCOMPARE(manager.availableTools().size(), 5);
     settings.setShowBrowserEnabled(false);
-    QCOMPARE(manager.availableTools().size(), 3);
+    QCOMPARE(manager.availableTools().size(), 4);
 }
 
 void TestBuiltinBrowser::managerHeadlessModeOmitsBrowserPanel() {
@@ -669,7 +674,7 @@ void TestBuiltinBrowser::managerHeadlessModeOmitsBrowserPanel() {
     manager.setHeadless(true);
 
     const QJsonArray tools = manager.availableTools();
-    QCOMPARE(tools.size(), 8);
+    QCOMPARE(tools.size(), 9);
     for (const auto &value : tools) {
         const QString name = value.toObject()
                                  .value(QStringLiteral("function"))
@@ -691,6 +696,31 @@ void TestBuiltinBrowser::managerHeadlessModeOmitsBrowserPanel() {
     QCOMPARE(resultSpy.count(), 1);
     QVERIFY(resultSpy.first().at(3).toBool());
     QCOMPARE(showSpy.count(), 0);
+}
+
+void TestBuiltinBrowser::managerDelegatesTimeTool() {
+    BuiltinSettings settings;
+    QVERIFY(!settings.assistantEnabled());
+    BuiltinManager manager(&settings);
+    manager.setHeadless(true);
+    ChatSession session;
+    ToolCall call;
+    call.id = QStringLiteral("call-manager-time");
+    call.name = QStringLiteral("builtin__time");
+    QSignalSpy resultSpy(&manager, &BuiltinManager::toolResultReady);
+
+    QVERIFY(manager.executeToolCall(&session, call));
+    QCOMPARE(session.messages().size(), 1);
+    const QJsonObject result =
+        QJsonDocument::fromJson(session.messages().constLast().content.toUtf8()).object();
+    QVERIFY(QDateTime::fromString(result.value(QStringLiteral("localTime")).toString(),
+                                  Qt::ISODateWithMs)
+                .isValid());
+    QCOMPARE(result.value(QStringLiteral("timezone")).toString(),
+             QString::fromUtf8(QTimeZone::systemTimeZoneId()));
+    QCOMPARE(resultSpy.count(), 1);
+    QCOMPARE(resultSpy.first().at(3).toBool(), false);
+    QCOMPARE(manager.browserStack()->count(), 0);
 }
 
 void TestBuiltinBrowser::managerAppendsBrowserResults() {

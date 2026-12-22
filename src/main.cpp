@@ -7,6 +7,7 @@
 #include "core/builtinsettings.h"
 #include "core/mcpregistry.h"
 #include "core/mcpserverconfig.h"
+#include "core/timetool.h"
 #include "storage/chatdatabase.h"
 #include "ui/builtinmanager.h"
 
@@ -141,7 +142,8 @@ int main(int argc, char *argv[]) {
         if (!parsed || !okapi::cliNeedsGuiApplication(options, *cliSettings)) {
             QCoreApplication app(argc, argv);
             initializeApplication();
-            return okapi::runCli();
+            okapi::TimeToolProvider timeTools(cliSettings.get());
+            return okapi::runCli(cliSettings->timeEnabled() ? &timeTools : nullptr);
         }
         okapi::configureCliGraphicsEnvironment();
     }

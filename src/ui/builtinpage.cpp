@@ -15,6 +15,7 @@ BuiltinPage::BuiltinPage(BuiltinSettings *settings, QWidget *parent)
     m_ui->leftWidget->setMaximumWidth(m_ui->toolsList->maximumWidth() + 20);
     m_ui->splitter->setStretchFactor(0, 1);
     new QListWidgetItem(tr("Browser"), m_ui->toolsList);
+    new QListWidgetItem(tr("Time"), m_ui->toolsList);
     m_ui->toolsList->setCurrentRow(0);
     syncToSettings();
 
@@ -23,6 +24,10 @@ BuiltinPage::BuiltinPage(BuiltinSettings *settings, QWidget *parent)
     connect(m_ui->assistantEnabledBox, &QCheckBox::toggled, this, [this](bool checked) {
         if (!m_updating)
             m_settings->setAssistantEnabled(checked);
+    });
+    connect(m_ui->timeEnabledBox, &QCheckBox::toggled, this, [this](bool checked) {
+        if (!m_updating)
+            m_settings->setTimeEnabled(checked);
     });
     connect(m_ui->openUrlsBox, &QCheckBox::toggled, this, [this](bool checked) {
         if (!m_updating)
@@ -66,6 +71,7 @@ BuiltinPage::~BuiltinPage() = default;
 void BuiltinPage::syncToSettings() {
     m_updating = true;
     m_ui->assistantEnabledBox->setChecked(m_settings->assistantEnabled());
+    m_ui->timeEnabledBox->setChecked(m_settings->timeEnabled());
     m_ui->openUrlsBox->setChecked(m_settings->openUrlsEnabled());
     m_ui->clickingBox->setChecked(m_settings->clickingEnabled());
     m_ui->formsBox->setChecked(m_settings->formsEnabled());

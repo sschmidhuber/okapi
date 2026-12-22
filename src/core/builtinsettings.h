@@ -15,6 +15,9 @@ public:
     [[nodiscard]] bool assistantEnabled() const { return m_assistantEnabled; }
     void setAssistantEnabled(bool enabled);
 
+    [[nodiscard]] bool timeEnabled() const { return m_timeEnabled; }
+    void setTimeEnabled(bool enabled);
+
     [[nodiscard]] bool openUrlsEnabled() const { return m_openUrlsEnabled; }
     void setOpenUrlsEnabled(bool enabled);
 
@@ -45,6 +48,7 @@ signals:
 
 private:
     bool m_assistantEnabled = false;
+    bool m_timeEnabled = true;
     bool m_openUrlsEnabled = true;
     bool m_clickingEnabled = true;
     bool m_formsEnabled = true;

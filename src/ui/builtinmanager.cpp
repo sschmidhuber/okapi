@@ -66,9 +66,12 @@ bool isKnownTool(const QString &name) {
 } // namespace
 
 BuiltinManager::BuiltinManager(BuiltinSettings *settings, QObject *parent)
-    : BuiltinToolProvider(parent), m_settings(settings), m_browserStack(new QStackedWidget()) {
+    : BuiltinToolProvider(parent), m_settings(settings), m_timeToolProvider(settings),
+      m_browserStack(new QStackedWidget()) {
     m_browserStack->setObjectName(QStringLiteral("browserSessionStack"));
     connect(m_settings, &BuiltinSettings::changed, this, &BuiltinManager::toolsChanged);
+    connect(&m_timeToolProvider, &BuiltinToolProvider::toolResultReady, this,
+            &BuiltinToolProvider::toolResultReady);
 }
 
 BuiltinManager::~BuiltinManager() {
@@ -134,7 +137,7 @@ bool BuiltinManager::handlesToolCall(const QString &name) {
 }
 
 QJsonArray BuiltinManager::availableTools() const {
-    QJsonArray tools;
+    QJsonArray tools = m_timeToolProvider.availableTools();
     if (!m_settings->assistantEnabled())
         return tools;
     if (m_settings->openUrlsEnabled()) {
@@ -264,6 +267,8 @@ bool BuiltinManager::capabilityEnabled(const QString &toolName) const {
 bool BuiltinManager::executeToolCall(ChatSession *session, const ToolCall &call) {
     if (!handlesToolCall(call.name))
         return false;
+    if (TimeToolProvider::handlesToolCall(call.name))
+        return m_timeToolProvider.executeToolCall(session, call);
     if (!session)
         return false;
     if (!isKnownTool(call.name)) {

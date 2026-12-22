@@ -18,6 +18,7 @@ private slots:
 void TestBuiltinSettings::defaults() {
     BuiltinSettings settings;
     QVERIFY(!settings.assistantEnabled());
+    QVERIFY(settings.timeEnabled());
     QVERIFY(settings.openUrlsEnabled());
     QVERIFY(settings.clickingEnabled());
     QVERIFY(settings.formsEnabled());
@@ -35,8 +36,10 @@ void TestBuiltinSettings::roundtrip() {
     {
         QSettings file(path, QSettings::IniFormat);
         settings.load(file);
+        QVERIFY(settings.timeEnabled());
     }
     settings.setAssistantEnabled(true);
+    settings.setTimeEnabled(false);
     settings.setOpenUrlsEnabled(false);
     settings.setClickingEnabled(false);
     settings.setFormsEnabled(false);
@@ -49,6 +52,7 @@ void TestBuiltinSettings::roundtrip() {
     QSettings file(path, QSettings::IniFormat);
     loaded.load(file);
     QVERIFY(loaded.assistantEnabled());
+    QVERIFY(!loaded.timeEnabled());
     QVERIFY(!loaded.openUrlsEnabled());
     QVERIFY(!loaded.clickingEnabled());
     QVERIFY(!loaded.formsEnabled());

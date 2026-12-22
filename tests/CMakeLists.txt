@@ -36,6 +36,7 @@ set(OKAPI_TESTS
     tst_shortcutregistry
     tst_uisettings
     tst_builtinsettings
+    tst_timetool
     tst_prompttemplateregistry
     tst_sentencesplitter
     tst_audioformat

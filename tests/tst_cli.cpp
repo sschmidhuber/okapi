@@ -505,6 +505,7 @@ void TestCli::parseHelpAndVersion() {
 
 void TestCli::cliApplicationChoiceMatchesToolNeeds() {
     BuiltinSettings settings;
+    QVERIFY(settings.timeEnabled());
     CliOptions options = messageOptions(QStringLiteral("weather"));
     QVERIFY(!cliNeedsGuiApplication(options, settings));
 
