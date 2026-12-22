@@ -8,13 +8,13 @@ class QSettings;
 namespace okapi {
 
 // Stores the user-configurable system prompt template and substitutes the
-// dynamic fields {{date}}, {{time}}, {{language}} and {{os}} in it.
+// dynamic fields {{date}}, {{language}} and {{os}} in it.
 class SystemPrompt {
 public:
     static QString defaultTemplate();
-    // Replaces the dynamic fields (case-insensitive): {{date}} and {{time}}
-    // from \p now in the system locale, {{language}} from the system locale,
-    // {{os}} from QSysInfo (includes version/distribution where applicable).
+    // Replaces the dynamic fields (case-insensitive): {{date}} from \p now in
+    // the system locale, {{language}} from the system locale, and {{os}} from
+    // QSysInfo (includes version/distribution where applicable).
     static QString substitute(const QString &templ,
                               const QDateTime &now = QDateTime::currentDateTime());
 

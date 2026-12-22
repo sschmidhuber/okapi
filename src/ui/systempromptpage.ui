@@ -6,7 +6,7 @@
    <item>
     <widget class="QLabel" name="hintLabel">
      <property name="text">
-      <string>Dynamic fields: {{date}}, {{time}}, {{language}}, {{os}}</string>
+      <string>Dynamic fields: {{date}}, {{language}}, {{os}}</string>
      </property>
     </widget>
    </item>

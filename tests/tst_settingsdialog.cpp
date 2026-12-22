@@ -98,7 +98,7 @@ private slots:
     void pagesAreTabsOfTheirCategory();
     void shortcutsPageListsAllActions();
     void selectPageSelectsCategoryAndTab();
-    void builtinPageConfiguresBrowser();
+    void builtinPageConfiguresTools();
     void mcpHttpAuthModeShowsOnlyRelevantField();
     void mcpTransportSwitchHidesOtherGroupIncludingLabels();
     void themeComboAppliesImmediately();
@@ -251,7 +251,7 @@ void TestSettingsDialog::selectPageSelectsCategoryAndTab() {
     QCOMPARE(modelsTabs->currentIndex(), 3);
 }
 
-void TestSettingsDialog::builtinPageConfiguresBrowser() {
+void TestSettingsDialog::builtinPageConfiguresTools() {
     std::unique_ptr<SettingsDialog> dialog(makeDialog());
     dialog->selectPage(QStringLiteral("tools/builtin"));
     auto *toolsTabs = tabsOf(*dialog, 2);
@@ -259,17 +259,24 @@ void TestSettingsDialog::builtinPageConfiguresBrowser() {
     QWidget *page = toolsTabs->widget(0);
     QVERIFY(page);
     auto *assistant = page->findChild<QCheckBox *>(QStringLiteral("assistantEnabledBox"));
+    auto *time = page->findChild<QCheckBox *>(QStringLiteral("timeEnabledBox"));
     auto *openUrls = page->findChild<QCheckBox *>(QStringLiteral("openUrlsBox"));
     auto *tabs = page->findChild<QCheckBox *>(QStringLiteral("tabManagementBox"));
     auto *show = page->findChild<QCheckBox *>(QStringLiteral("showBrowserBox"));
     auto *capabilities = page->findChild<QGroupBox *>(QStringLiteral("capabilitiesGroup"));
     auto *directory = page->findChild<QLineEdit *>(QStringLiteral("downloadDirectoryEdit"));
     auto *toolList = page->findChild<QListWidget *>(QStringLiteral("toolsList"));
-    QVERIFY(assistant && openUrls && tabs && show && capabilities && directory && toolList);
-    QCOMPARE(toolList->count(), 1);
+    QVERIFY(assistant && time && openUrls && tabs && show && capabilities && directory && toolList);
+    QCOMPARE(toolList->count(), 2);
     QCOMPARE(toolList->item(0)->text(), QStringLiteral("Browser"));
+    QCOMPARE(toolList->item(1)->text(), QStringLiteral("Time"));
     QVERIFY(!assistant->isChecked());
     QVERIFY(!capabilities->isEnabled());
+    QVERIFY(time->isChecked());
+    time->setChecked(false);
+    QVERIFY(!m_builtinSettings.timeEnabled());
+    time->setChecked(true);
+    QVERIFY(m_builtinSettings.timeEnabled());
 
     assistant->setChecked(true);
     QVERIFY(m_builtinSettings.assistantEnabled());

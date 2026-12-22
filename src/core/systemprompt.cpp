@@ -30,6 +30,7 @@ QString SystemPrompt::defaultTemplate() {
   - Ask **clarifying questions** if the user's request is ambiguous.
   - Support **multi-turn conversations** by remembering context (e.g., previous questions, user preferences).
   - Use **tools** (e.g., web search, code execution) when necessary to provide up-to-date or precise information.
+  - Use the **Time tool** for current local time or timezone questions instead of estimating them.
   - Respect **user privacy**—never store or share personal data unless explicitly permitted.
 
 - **Don't**:
@@ -53,8 +54,7 @@ QString SystemPrompt::defaultTemplate() {
 ---
 
 ### Additional Context
-                          
-- Current date: {{date}}, current time: {{time}}.
+- Current date: {{date}}.
 - The user's system language is {{language}}.
 - The operating system is {{os}}.)");
 }
@@ -63,8 +63,6 @@ QString SystemPrompt::substitute(const QString &templ, const QDateTime &now) {
     const QLocale locale = QLocale::system();
     QString result = templ;
     result.replace(QStringLiteral("{{date}}"), locale.toString(now.date(), QLocale::ShortFormat),
-                   Qt::CaseInsensitive);
-    result.replace(QStringLiteral("{{time}}"), locale.toString(now.time(), QLocale::ShortFormat),
                    Qt::CaseInsensitive);
     result.replace(QStringLiteral("{{language}}"), locale.name(), Qt::CaseInsensitive);
     result.replace(QStringLiteral("{{os}}"), QSysInfo::prettyProductName(), Qt::CaseInsensitive);

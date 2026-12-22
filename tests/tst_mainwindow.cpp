@@ -655,17 +655,22 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     QVERIFY(label);
     auto &settings = window.builtinSettingsForTest();
     const bool assistantEnabled = settings.assistantEnabled();
+    const bool timeEnabled = settings.timeEnabled();
     const bool openUrlsEnabled = settings.openUrlsEnabled();
 
+    settings.setTimeEnabled(true);
     settings.setAssistantEnabled(false);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: no tools"));
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 1 tool(s)"));
     settings.setAssistantEnabled(true);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 9 tool(s)"));
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 10 tool(s)"));
     settings.setOpenUrlsEnabled(false);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 8 tool(s)"));
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 9 tool(s)"));
     settings.setAssistantEnabled(false);
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 1 tool(s)"));
+    settings.setTimeEnabled(false);
     QCOMPARE(label->text(), QStringLiteral("Built-in: no tools"));
 
+    settings.setTimeEnabled(timeEnabled);
     settings.setOpenUrlsEnabled(openUrlsEnabled);
     settings.setAssistantEnabled(assistantEnabled);
 }

@@ -71,12 +71,12 @@ responses aloud**; the 🔊 button in the chat footer toggles it per session.
 - **Test**: the settings page can synthesize a sample sentence to verify
   the connection, credentials and chosen voice.
 
-## Built-in browser tools
+## Built-in tools
 
-**Settings → Tools → Built-in** lists the available built-in tools, starting
-with **Browser**. Assistant access is off by default; when enabled, the selected
-capabilities run without confirmation prompts and may open HTTP(S) URLs on the
-public web, localhost, or private networks. The switches control page opening,
+**Settings → Tools → Built-in** lists **Browser** and **Time**. Browser
+assistant access is off by default; when enabled, the selected capabilities run
+without confirmation prompts and may open HTTP(S) URLs on the public web,
+localhost, or private networks. The switches control page opening,
 clicking, form input, downloads, tab management, and displaying the browser for
 user input. Downloads go to the chosen folder.
 
@@ -91,6 +91,10 @@ tool reveals the chat's browser when the assistant needs user input, such as
 credentials. The **Browser** toolbar button toggles the split view for the
 current chat, and switching chats restores that chat's own browser and
 visibility.
+
+The **Time** tool is enabled by default and has its own settings switch. It
+returns the current local time as ISO 8601 with its UTC offset and the system
+timezone. It works in both GUI and CLI mode without starting the browser.
 
 ## MCP servers (Model Context Protocol)
 

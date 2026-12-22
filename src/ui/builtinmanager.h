@@ -2,6 +2,7 @@
 
 #include "core/builtinprovider.h"
 #include "core/message.h"
+#include "core/timetool.h"
 
 #include <QHash>
 #include <QJsonArray>
@@ -60,6 +61,7 @@ private:
     [[nodiscard]] bool capabilityEnabled(const QString &toolName) const;
 
     BuiltinSettings *m_settings;
+    TimeToolProvider m_timeToolProvider;
     QStackedWidget *m_browserStack;
     QHash<QUuid, SessionState *> m_sessions;
     QUuid m_currentSessionId;
