@@ -183,7 +183,7 @@ private slots:
     void editMessageTruncatesHistoryOnSend();
     void composerInsertTemplateAppendsTextAndAttachments();
     void promptMenuFiltersAndEnterConfirms();
-    void promptMenuIsPopupSoItStaysOutOfTheTaskbar();
+    void promptMenuIsToolWindowSoItStaysOutOfTheTaskbar();
     void composerFollowsDarkPalette();
     void promptMenuOpensAtCaretAnchor();
     void promptMenuArrowKeysNavigateVisibleEntries();
@@ -979,10 +979,9 @@ void TestMainWindow::composerInsertTemplateAppendsTextAndAttachments() {
 // The prompt-template trigger: typing "/" opens the menu, typing on filters
 // it ("/re" shows only "Recherche"), Enter confirms the top entry and replaces
 // the typed trigger text with the template.
-// The prompt-template popup must be a Qt::Popup window, not a plain
-// top-level Qt::Window: only popup-type windows are excluded from the
-// taskbar by the window manager.
-void TestMainWindow::promptMenuIsPopupSoItStaysOutOfTheTaskbar() {
+// The prompt-template popup must be a non-activating tool window: tool
+// windows stay out of the taskbar and do not grab keyboard input like Qt::Popup.
+void TestMainWindow::promptMenuIsToolWindowSoItStaysOutOfTheTaskbar() {
     MainWindow window;
     window.show();
     auto &reg = window.promptTemplatesForTest();
@@ -1001,7 +1000,8 @@ void TestMainWindow::promptMenuIsPopupSoItStaysOutOfTheTaskbar() {
     auto *menu = window.promptMenuForTest();
     QVERIFY(menu);
     QVERIFY(menu->isVisible());
-    QCOMPARE(menu->windowType(), Qt::Popup);
+    QCOMPARE(menu->windowType(), Qt::Tool);
+    QVERIFY(menu->windowFlags().testFlag(Qt::WindowDoesNotAcceptFocus));
 }
 
 void TestMainWindow::promptMenuFiltersAndEnterConfirms() {

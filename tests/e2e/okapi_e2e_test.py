@@ -36,6 +36,7 @@
 # therefore verified through the widgets it populates instead of the
 # model picker's popup menu.
 
+import configparser
 import json
 import os
 import subprocess
@@ -69,6 +70,41 @@ PDF_ATTACHMENT_REPLY = "Attachments received: EU AI Act.pdf"
 class OkapiE2E(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.config_home_tmp = tempfile.TemporaryDirectory()
+        config_home = cls.config_home_tmp.name
+        os.environ["XDG_CONFIG_HOME"] = config_home
+        config_dir = os.path.join(config_home, "sschmidhuber", "okapi")
+        os.makedirs(config_dir, exist_ok=True)
+        config_path = os.path.join(config_dir, "okapi.conf")
+        config = configparser.RawConfigParser()
+        config.optionxform = str
+        config.read(config_path)
+        if not config.has_section("General"):
+            config.add_section("General")
+        templates = [
+            {
+                "id": "11111111-1111-4111-8111-111111111111",
+                "name": "Analyse",
+                "text": "Analysiere:",
+                "images": [],
+                "files": [],
+            },
+            {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "name": "Recherche",
+                "text": "Recherchiere:",
+                "images": [],
+                "files": [],
+            },
+        ]
+        config.set(
+            "General",
+            "promptTemplates",
+            json.dumps(json.dumps(templates, separators=(",", ":"))),
+        )
+        with open(config_path, "w", encoding="utf-8") as config_file:
+            config.write(config_file)
+
         port = os.environ.get("OKAPI_E2E_MOCK_PORT", "11434")
         mcp_port = os.environ.get("OKAPI_E2E_MOCK_MCP_PORT", "11435")
         options = AppiumOptions()
@@ -80,6 +116,7 @@ class OkapiE2E(unittest.TestCase):
                 "OKAPI_E2E_MOCK_PORT": port,
                 "OKAPI_E2E_MOCK_MCP": "1",
                 "OKAPI_E2E_MOCK_MCP_PORT": mcp_port,
+                "XDG_CONFIG_HOME": config_home,
             },
         )
         cls.driver = webdriver.Remote(command_executor="http://127.0.0.1:4723", options=options)
@@ -88,6 +125,7 @@ class OkapiE2E(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.driver.quit()
+        cls.config_home_tmp.cleanup()
 
     def find_by_name(self, name):
         return self.driver.find_element(by=AppiumBy.NAME, value=name)
@@ -119,6 +157,11 @@ class OkapiE2E(unittest.TestCase):
         return WebDriverWait(
             self.driver, timeout, ignored_exceptions=(NoSuchElementException, WebDriverException)
         ).until(lambda d: self.find_by_xpath(xpath))
+
+    def wait_for_composer_text(self, composer, expected, timeout=10):
+        WebDriverWait(
+            self.driver, timeout, ignored_exceptions=(NoSuchElementException, WebDriverException)
+        ).until(lambda d: composer.text == expected)
 
     def test_01_start(self):
         # A fresh session exists with a composer and a send button; the
@@ -450,6 +493,27 @@ class OkapiE2E(unittest.TestCase):
             self.assertNotIn("js:", cli.stderr)
             with open(downloaded, "rb") as download_file:
                 self.assertEqual(download_file.read(), b"browser download payload")
+
+    def test_12_prompt_template_filter_keyboard(self):
+        self.find_by_name("New").click()
+        self.addCleanup(self.find_by_name("New").click)
+        composer = self.find_by_name("Message input")
+        composer.click()
+        self._press_key("/")
+        self._press_key("re")
+        self.wait_for_composer_text(composer, "/re")
+        self._press_key("\ue006")
+        self.wait_for_composer_text(composer, "Recherchiere:")
+
+    def test_13_prompt_template_arrow_keys(self):
+        self.find_by_name("New").click()
+        self.addCleanup(self.find_by_name("New").click)
+        composer = self.find_by_name("Message input")
+        composer.click()
+        self._press_key("/")
+        self._press_key("\ue015")
+        self._press_key("\ue006")
+        self.wait_for_composer_text(composer, "Recherchiere:")
 
 
 if __name__ == "__main__":
