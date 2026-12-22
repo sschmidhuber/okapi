@@ -104,6 +104,25 @@ target_include_directories(tst_chatview PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_chatview PRIVATE okapi-core Qt6::Test Qt6::Widgets Qt6::Svg)
 add_test(NAME tst_chatview COMMAND tst_chatview)
 
+add_executable(tst_webchatview tst_webchatview.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/webchatview.cpp)
+target_include_directories(tst_webchatview PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_webchatview PRIVATE okapi-core Qt6::Test Qt6::Widgets Qt6::WebEngineWidgets Qt6::WebChannel)
+foreach(web_asset chat.html marked.min.js katex.min.js katex.min.css highlight.min.js highlight-github.css)
+    set_source_files_properties(${CMAKE_SOURCE_DIR}/resources/web/${web_asset}
+        PROPERTIES QT_RESOURCE_ALIAS "resources/web/${web_asset}")
+endforeach()
+qt_add_resources(tst_webchatview "tst_webchatview_resources"
+    PREFIX "/"
+    FILES
+        ${CMAKE_SOURCE_DIR}/resources/web/chat.html
+        ${CMAKE_SOURCE_DIR}/resources/web/marked.min.js
+        ${CMAKE_SOURCE_DIR}/resources/web/katex.min.js
+        ${CMAKE_SOURCE_DIR}/resources/web/katex.min.css
+        ${CMAKE_SOURCE_DIR}/resources/web/highlight.min.js
+        ${CMAKE_SOURCE_DIR}/resources/web/highlight-github.css)
+add_test(NAME tst_webchatview COMMAND tst_webchatview)
+
 # The settings dialog lives in the application target; the test compiles it
 # directly like tst_sidebar and needs the page widgets it hosts.
 add_executable(tst_settingsdialog tst_settingsdialog.cpp

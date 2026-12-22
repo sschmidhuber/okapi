@@ -84,14 +84,13 @@ struct Message {
     QStringList reasoningSegments;
     // Interleaved order of the answer text, thinking phases and tool calls
     // inside this message, as tokens "text", "thinking:<segment index>" and
-    // "tool:<call index>" (e.g. ["text", "tool:0", "thinking:1"]). The chat
-    // renders the elements strictly in this sequence, with elements recorded
-    // after "text" shown below the answer; empty for messages persisted
-    // before the order was recorded (rendered grouped, thinking first).
+    // "tool:<call index>" (e.g. ["text", "tool:0", "thinking:1"]). Empty for
+    // messages persisted before the order was recorded.
     QStringList elementOrder;
     // True while reasoning tokens are still arriving; the collapsed element
     // shows a progress indicator until the answer starts.
     bool reasoningStreaming = false;
+    qint64 workingDurationMs = -1;
     QString error;
     double tokensPerSecond = -1.0;   // output tokens/s; negative when unknown
     QVector<ImageAttachment> images; // images attached to this message

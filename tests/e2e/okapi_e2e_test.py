@@ -150,22 +150,14 @@ class OkapiE2E(unittest.TestCase):
         # the visible answer, and its first visible token arrives as a typed
         # content-part array (the wire shape observed from GLM reasoning
         # models). The reply must appear complete, the reasoning must stay
-        # out of the visible answer, and it must surface in the collapsed
-        # "Thinking" element (issue #54).
+        # out of the visible answer, and it must be nested in Working.
         composer = self.find_by_name("Message input")
         composer.send_keys("Please answer with reasoning.")
         self.find_by_name("Send").click()
 
-        # The complete visible answer streams in...
         self.wait_for(f"//*[contains(@name, '{REASONING_REPLY_TEXT}')]", timeout=60)
-        # ...and the thinking text appears in the collapsed "Thinking"
-        # element of the same message (the accessible name carries it). The
-        # lookup polls: the wait above returns as soon as the answer text is
-        # complete, while the thinking element can still be re-rendering,
-        # which briefly surfaces as an AT-SPI error instead of the text.
-        # The reasoning text lives in the collapsible Thinking widget
-        # (.reasoning-body inside the web view). Match either the widget's
-        # label or the reasoning text itself.
+        working = self.wait_for("//*[contains(@name, 'Worked for')]", timeout=30)
+        working.click()
         thinking = WebDriverWait(
             self.driver, 30, ignored_exceptions=(NoSuchElementException, WebDriverException)
         ).until(

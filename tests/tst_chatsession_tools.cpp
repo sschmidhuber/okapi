@@ -22,6 +22,8 @@ private slots:
     void appendToolCallsIgnoresUnknownId();
     void appendToolCallsIgnoresEmptyList();
     void messageIsEmptyAccountsForToolCalls();
+    void workingDurationWaitsForAllToolCalls();
+    void failedTurnFinishesWorkingDuration();
 };
 
 void TestChatSessionTools::setToolCallsAttachesCallsAndEmitsUpdate() {
@@ -230,6 +232,41 @@ void TestChatSessionTools::messageIsEmptyAccountsForToolCalls() {
     message.toolCalls.push_back(call);
     QVERIFY(!message.isEmpty());
     QVERIFY(message.hasToolCalls());
+}
+
+void TestChatSessionTools::workingDurationWaitsForAllToolCalls() {
+    ChatSession session;
+    Message message;
+    message.role = Role::Assistant;
+    message.streaming = true;
+    message.timestamp = QDateTime::currentDateTime().addMSecs(-2000);
+    const QUuid id = session.appendMessage(message).id;
+    ToolCall first;
+    first.id = QStringLiteral("first");
+    first.name = QStringLiteral("srv__first");
+    ToolCall second = first;
+    second.id = QStringLiteral("second");
+    second.name = QStringLiteral("srv__second");
+
+    session.appendToolCalls(id, {first, second});
+    QCOMPARE(session.messages().constLast().workingDurationMs, -1);
+    session.setToolCallStatus(id, first.id, ToolCallStatus::Done, QStringLiteral("one"));
+    QCOMPARE(session.messages().constLast().workingDurationMs, -1);
+    session.setToolCallStatus(id, second.id, ToolCallStatus::Done, QStringLiteral("two"));
+    QVERIFY(session.messages().constLast().workingDurationMs >= 1000);
+}
+
+void TestChatSessionTools::failedTurnFinishesWorkingDuration() {
+    ChatSession session;
+    const QUuid id = session.appendMessage(Role::Assistant, {}, true).id;
+    ToolCall call;
+    call.id = QStringLiteral("call");
+    call.name = QStringLiteral("srv__tool");
+    session.appendToolCalls(id, {call});
+    QCOMPARE(session.messages().constLast().workingDurationMs, -1);
+
+    session.failMessage(id, QStringLiteral("failed"));
+    QVERIFY(session.messages().constLast().workingDurationMs >= 0);
 }
 
 QTEST_GUILESS_MAIN(TestChatSessionTools)

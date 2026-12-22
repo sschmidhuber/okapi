@@ -76,6 +76,20 @@ void migrateSessionColumns(QSqlDatabase &database) {
                                            "INTEGER NOT NULL DEFAULT 0"));
 }
 
+void migrateMessageColumns(QSqlDatabase &database) {
+    QSqlQuery columns(database);
+    if (!columns.exec(QStringLiteral("PRAGMA table_info(messages)")))
+        return;
+    bool hasWorkingDuration = false;
+    while (columns.next()) {
+        if (columns.value(1).toString() == QLatin1String("working_duration_ms"))
+            hasWorkingDuration = true;
+    }
+    if (!hasWorkingDuration)
+        columns.exec(QStringLiteral("ALTER TABLE messages ADD COLUMN working_duration_ms INTEGER "
+                                    "NOT NULL DEFAULT -1"));
+}
+
 void createTables(QSqlDatabase &database) {
     QSqlQuery query(database);
     query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS backends ("
@@ -120,7 +134,9 @@ void createTables(QSqlDatabase &database) {
                        "tool_calls TEXT NOT NULL DEFAULT '[]', "
                        "reasoning TEXT NOT NULL DEFAULT '', "
                        "element_order TEXT NOT NULL DEFAULT '', "
+                       "working_duration_ms INTEGER NOT NULL DEFAULT -1, "
                        "FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE)"));
+    migrateMessageColumns(database);
     query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS mcp_servers ("
                               "id TEXT PRIMARY KEY NOT NULL, "
                               "name TEXT NOT NULL, "
@@ -236,6 +252,7 @@ Message messageFromStored(const StoredMessage &stored) {
     message.streaming = false;
     message.error = stored.error;
     message.tokensPerSecond = stored.tokensPerSecond;
+    message.workingDurationMs = stored.workingDurationMs;
     message.images = stored.images;
     message.files = stored.files;
     message.toolCalls = stored.toolCalls;
@@ -249,6 +266,8 @@ void ChatDatabase::persistStreamResultAsync(const QString &filePath, const Strea
             return;
         if (!result.error.isEmpty()) {
             db.failMessage(result.messageId, result.error);
+            if (result.workingDurationMs >= 0)
+                db.setWorkingDuration(result.messageId, result.workingDurationMs);
             return;
         }
         db.updateMessage(result.messageId, result.content, false);
@@ -258,6 +277,8 @@ void ChatDatabase::persistStreamResultAsync(const QString &filePath, const Strea
             db.setElementOrder(result.messageId, result.elementOrder);
         if (result.tokensPerSecond > 0.0)
             db.setThroughput(result.messageId, result.tokensPerSecond);
+        if (result.workingDurationMs >= 0)
+            db.setWorkingDuration(result.messageId, result.workingDurationMs);
     });
 }
 
@@ -387,6 +408,7 @@ StoredMessage storedMessageFrom(const QSqlQuery &query) {
         for (const auto &value : orderArr)
             message.elementOrder.append(value.toString());
     }
+    message.workingDurationMs = query.value(10).toLongLong();
     return message;
 }
 
@@ -823,7 +845,8 @@ QVector<StoredMessage> ChatDatabase::messagesForSession(const QString &sessionId
     QSqlQuery query(m_database);
     if (limit >= 0) {
         query.prepare(QStringLiteral("SELECT id, role, content, streaming, error, timestamp, "
-                                     "tokens_per_second, tool_calls, reasoning, element_order "
+                                     "tokens_per_second, tool_calls, reasoning, element_order, "
+                                     "working_duration_ms "
                                      "FROM messages "
                                      "WHERE session_id = ? "
                                      "ORDER BY position DESC LIMIT ? OFFSET ?"));
@@ -842,7 +865,8 @@ QVector<StoredMessage> ChatDatabase::messagesForSession(const QString &sessionId
     }
     query.prepare(
         QStringLiteral("SELECT id, role, content, streaming, error, timestamp, tokens_per_second, "
-                       "tool_calls, reasoning, element_order FROM messages WHERE session_id = ? "
+                       "tool_calls, reasoning, element_order, working_duration_ms "
+                       "FROM messages WHERE session_id = ? "
                        "ORDER BY position ASC"));
     query.addBindValue(sessionId);
     if (!query.exec()) {
@@ -921,7 +945,7 @@ bool ChatDatabase::insertMessage(const QString &sessionId, const QString &messag
                                  const QVector<FileAttachment> &files,
                                  const QVector<ToolCall> &toolCalls,
                                  const QStringList &reasoningSegments,
-                                 const QStringList &elementOrder) {
+                                 const QStringList &elementOrder, qint64 workingDurationMs) {
     QSqlQuery position(m_database);
     position.prepare(QStringLiteral("SELECT COALESCE(MAX(position) + 1, 0) FROM messages "
                                     "WHERE session_id = ?"));
@@ -944,8 +968,8 @@ bool ChatDatabase::insertMessage(const QString &sessionId, const QString &messag
     const bool stored =
         execute(QStringLiteral("INSERT INTO messages (id, session_id, role, "
                                "content, streaming, error, timestamp, position, tool_calls, "
-                               "reasoning, element_order) "
-                               "VALUES (?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?) "
+                               "reasoning, element_order, working_duration_ms) "
+                               "VALUES (?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?) "
                                // The row usually exists already (it is inserted when
                                // the message is appended, before tool calls arrive), so
                                // the upsert must also refresh the element columns;
@@ -954,7 +978,8 @@ bool ChatDatabase::insertMessage(const QString &sessionId, const QString &messag
                                "ON CONFLICT (id) DO UPDATE SET role = "
                                "excluded.role, content = excluded.content, tool_calls = "
                                "excluded.tool_calls, reasoning = excluded.reasoning, "
-                               "element_order = excluded.element_order"),
+                               "element_order = excluded.element_order, "
+                               "working_duration_ms = excluded.working_duration_ms"),
                 {
                     messageId,
                     sessionId,
@@ -965,6 +990,7 @@ bool ChatDatabase::insertMessage(const QString &sessionId, const QString &messag
                     toolCallsJson,
                     reasoningJsonBytes.isEmpty() ? QByteArray("[]") : reasoningJsonBytes,
                     orderJsonBytes.isEmpty() ? QByteArray("[]") : orderJsonBytes,
+                    workingDurationMs,
                 });
     if (!stored)
         return false;
@@ -1101,6 +1127,11 @@ bool ChatDatabase::updateToolCallStatus(const QString &messageId, const QString 
 bool ChatDatabase::setThroughput(const QString &messageId, double tokensPerSecond) {
     return execute(QStringLiteral("UPDATE messages SET tokens_per_second = ? WHERE id = ?"),
                    {tokensPerSecond, messageId});
+}
+
+bool ChatDatabase::setWorkingDuration(const QString &messageId, qint64 durationMs) {
+    return execute(QStringLiteral("UPDATE messages SET working_duration_ms = ? WHERE id = ?"),
+                   {durationMs, messageId});
 }
 
 bool ChatDatabase::failMessage(const QString &messageId, const QString &error) {

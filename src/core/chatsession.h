@@ -94,6 +94,7 @@ public:
     void setToolCallStatus(const QUuid &messageId, const QString &toolCallId, ToolCallStatus status,
                            const QString &result);
     void setThroughput(const QUuid &id, double tokensPerSecond);
+    void finishWorking(const QUuid &id);
     void failMessage(const QUuid &id, const QString &error);
     void clear();
     // Removes the message with the given id and everything after it (used
