@@ -334,6 +334,8 @@ bool cliNeedsGuiApplication(const CliOptions &options, const BuiltinSettings &se
         isChatsCommand(options.positional) || isModelsCommand(options.positional) ||
         isSessionCommand(options.positional))
         return false;
+    if (settings.readFilesEnabled() || settings.writeFilesEnabled())
+        return true;
     if (!settings.assistantEnabled())
         return false;
     return settings.openUrlsEnabled() || settings.clickingEnabled() || settings.formsEnabled() ||

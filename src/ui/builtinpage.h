@@ -20,6 +20,9 @@ public:
 
 private:
     void syncToSettings();
+    void connectFileTools();
+    void chooseDirectory(bool readWrite);
+    void removeSelectedDirectories(bool readWrite);
 
     std::unique_ptr<Ui::BuiltinPage> m_ui;
     BuiltinSettings *m_settings;

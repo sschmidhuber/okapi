@@ -509,6 +509,15 @@ void TestCli::cliApplicationChoiceMatchesToolNeeds() {
     CliOptions options = messageOptions(QStringLiteral("weather"));
     QVERIFY(!cliNeedsGuiApplication(options, settings));
 
+    settings.setReadFilesEnabled(true);
+    QVERIFY(cliNeedsGuiApplication(options, settings));
+    settings.setReadFilesEnabled(false);
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
+    settings.setWriteFilesEnabled(true);
+    QVERIFY(cliNeedsGuiApplication(options, settings));
+    settings.setWriteFilesEnabled(false);
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
+
     settings.setAssistantEnabled(true);
     QVERIFY(cliNeedsGuiApplication(options, settings));
 

@@ -1,6 +1,7 @@
 #include "ui/browserview.h"
 
 #include "core/builtinsettings.h"
+#include "core/fileaccess.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -703,23 +704,38 @@ BrowserView::takePendingDownload(QWebEngineDownloadRequest *download) {
 
 bool BrowserView::configureDownload(QWebEngineDownloadRequest *download,
                                     const PendingDownload *pending) {
-    const QString directory = m_settings->downloadDirectory();
-    if (!QDir().mkpath(directory)) {
-        const QString error = tr("The download folder could not be created: %1").arg(directory);
+    const auto reject = [this, download, pending](const QString &error) {
         if (pending)
             pending->callback(browserError(error));
         emit statusMessage(error);
         download->cancel();
         return false;
-    }
+    };
 
     QString fileName = pending ? pending->fileName : QString();
     if (fileName.isEmpty())
         fileName = safeFileName(download->suggestedFileName());
     if (fileName.isEmpty())
         fileName = tr("download");
-    download->setDownloadDirectory(directory);
-    download->setDownloadFileName(fileName);
+
+    const QString directory = m_settings->downloadDirectory();
+    const BuiltinFileAccess access(m_settings);
+    QString error;
+    QString resolved = access.resolveWritePath(QDir(directory).filePath(fileName), &error);
+    if (resolved.isEmpty())
+        return reject(error);
+    if (QFileInfo(resolved).isDir())
+        return reject(tr("The download target is not a file: %1").arg(resolved));
+    if (!QDir().mkpath(QFileInfo(resolved).absolutePath()))
+        return reject(tr("The download folder could not be created: %1").arg(directory));
+
+    resolved = access.resolveWritePath(resolved, &error);
+    if (resolved.isEmpty())
+        return reject(error);
+    if (QFileInfo(resolved).isDir())
+        return reject(tr("The download target is not a file: %1").arg(resolved));
+    download->setDownloadDirectory(QFileInfo(resolved).absolutePath());
+    download->setDownloadFileName(QFileInfo(resolved).fileName());
     return true;
 }
 

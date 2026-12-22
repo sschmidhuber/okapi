@@ -86,6 +86,10 @@ set(OKAPI_CORE_SOURCES
     core/uisettings.cpp
     core/builtinsettings.h
     core/builtinsettings.cpp
+    core/fileaccess.h
+    core/fileaccess.cpp
+    core/filetool.h
+    core/filetool.cpp
     core/builtinprovider.h
     core/timetool.h
     core/timetool.cpp

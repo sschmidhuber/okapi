@@ -36,6 +36,8 @@ set(OKAPI_TESTS
     tst_shortcutregistry
     tst_uisettings
     tst_builtinsettings
+    tst_fileaccess
+    tst_filetool
     tst_timetool
     tst_followuptool
     tst_prompttemplateregistry

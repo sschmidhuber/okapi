@@ -3,6 +3,7 @@
 #include "core/builtinsettings.h"
 #include "ui_builtinpage.h"
 
+#include <QDir>
 #include <QFileDialog>
 #include <QListWidget>
 #include <QSplitter>
@@ -17,6 +18,7 @@ BuiltinPage::BuiltinPage(BuiltinSettings *settings, QWidget *parent)
     new QListWidgetItem(tr("Browser"), m_ui->toolsList);
     new QListWidgetItem(tr("Time"), m_ui->toolsList);
     new QListWidgetItem(tr("Follow-ups"), m_ui->toolsList);
+    new QListWidgetItem(tr("Files"), m_ui->toolsList);
     m_ui->toolsList->setCurrentRow(0);
     syncToSettings();
 
@@ -34,6 +36,7 @@ BuiltinPage::BuiltinPage(BuiltinSettings *settings, QWidget *parent)
         if (!m_updating)
             m_settings->setFollowUpEnabled(checked);
     });
+    connectFileTools();
     connect(m_ui->openUrlsBox, &QCheckBox::toggled, this, [this](bool checked) {
         if (!m_updating)
             m_settings->setOpenUrlsEnabled(checked);
@@ -73,11 +76,70 @@ BuiltinPage::BuiltinPage(BuiltinSettings *settings, QWidget *parent)
 
 BuiltinPage::~BuiltinPage() = default;
 
+void BuiltinPage::connectFileTools() {
+    connect(m_ui->readFilesEnabledBox, &QCheckBox::toggled, this, [this](bool checked) {
+        if (!m_updating)
+            m_settings->setReadFilesEnabled(checked);
+    });
+    connect(m_ui->writeFilesEnabledBox, &QCheckBox::toggled, this, [this](bool checked) {
+        if (!m_updating)
+            m_settings->setWriteFilesEnabled(checked);
+    });
+    connect(m_ui->readDirectoriesAddButton, &QPushButton::clicked, this,
+            [this] { chooseDirectory(false); });
+    connect(m_ui->readDirectoriesRemoveButton, &QPushButton::clicked, this,
+            [this] { removeSelectedDirectories(false); });
+    connect(m_ui->readWriteDirectoriesAddButton, &QPushButton::clicked, this,
+            [this] { chooseDirectory(true); });
+    connect(m_ui->readWriteDirectoriesRemoveButton, &QPushButton::clicked, this,
+            [this] { removeSelectedDirectories(true); });
+}
+
+void BuiltinPage::chooseDirectory(bool readWrite) {
+    const QListWidget *list =
+        readWrite ? m_ui->readWriteDirectoriesList : m_ui->readDirectoriesList;
+    QStringList directories =
+        readWrite ? m_settings->readWriteDirectories() : m_settings->readDirectories();
+    const QString current = list->currentItem() ? list->currentItem()->text() : QDir::homePath();
+    const QString directory =
+        QFileDialog::getExistingDirectory(this,
+                                          readWrite ? tr("Choose a readable and writable directory")
+                                                    : tr("Choose a readable directory"),
+                                          current);
+    if (directory.isEmpty() || directories.contains(directory))
+        return;
+    directories.append(directory);
+    if (readWrite)
+        m_settings->setReadWriteDirectories(directories);
+    else
+        m_settings->setReadDirectories(directories);
+}
+
+void BuiltinPage::removeSelectedDirectories(bool readWrite) {
+    const QListWidget *list =
+        readWrite ? m_ui->readWriteDirectoriesList : m_ui->readDirectoriesList;
+    QStringList directories =
+        readWrite ? m_settings->readWriteDirectories() : m_settings->readDirectories();
+    const QList<QListWidgetItem *> selected = list->selectedItems();
+    for (const QListWidgetItem *item : selected)
+        directories.removeAll(item->text());
+    if (readWrite)
+        m_settings->setReadWriteDirectories(directories);
+    else
+        m_settings->setReadDirectories(directories);
+}
+
 void BuiltinPage::syncToSettings() {
     m_updating = true;
     m_ui->assistantEnabledBox->setChecked(m_settings->assistantEnabled());
     m_ui->timeEnabledBox->setChecked(m_settings->timeEnabled());
     m_ui->followUpEnabledBox->setChecked(m_settings->followUpEnabled());
+    m_ui->readFilesEnabledBox->setChecked(m_settings->readFilesEnabled());
+    m_ui->writeFilesEnabledBox->setChecked(m_settings->writeFilesEnabled());
+    m_ui->readDirectoriesList->clear();
+    m_ui->readDirectoriesList->addItems(m_settings->readDirectories());
+    m_ui->readWriteDirectoriesList->clear();
+    m_ui->readWriteDirectoriesList->addItems(m_settings->readWriteDirectories());
     m_ui->openUrlsBox->setChecked(m_settings->openUrlsEnabled());
     m_ui->clickingBox->setChecked(m_settings->clickingEnabled());
     m_ui->formsBox->setChecked(m_settings->formsEnabled());

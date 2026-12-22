@@ -73,7 +73,7 @@ responses aloud**; the 🔊 button in the chat footer toggles it per session.
 
 ## Built-in tools
 
-**Settings → Tools → Built-in** lists **Browser**, **Time**, and **Follow-ups**.
+**Settings → Tools → Built-in** lists **Browser**, **Time**, **Follow-ups**, and **Files**.
 Browser assistant access is off by default; when enabled, the selected capabilities
 run without confirmation prompts and may open HTTP(S) URLs on the public web,
 localhost, or private networks. The switches control page opening,
@@ -105,6 +105,23 @@ width, they are arranged in up to four columns. The buttons disappear after a
 selection or any sent message, and typing a free-text reply instead always
 remains available. Each option, including its optional heading, is limited to
 100 words.
+
+The **Files** page provides separate **Read** and **Write** tools, both disabled by
+default and available in GUI and CLI mode. Read returns JSON containing the path and
+text extracted with the same engine as attachments: text and source files, HTML, PDF,
+images with OCR, Office documents, archives, and e-mail, depending on the optional
+libraries available in the build. Write creates, atomically replaces, or appends UTF-8
+text files using the explicit modes `create`, `replace`, and `append`; existing binary
+files are never modified.
+
+The same page configures the global file permissions for **all** built-in tools. The
+read-only directory list defaults to the user's home directory. The read/write list
+defaults to Okapi's `files` directory below the XDG application data directory and the
+user's Downloads directory; read/write directories are readable too. Empty lists deny
+access. Paths must be absolute and are resolved canonically, including not-yet-created
+write targets, so traversal, path-prefix tricks, and symbolic-link escapes cannot bypass
+the allowlists. Browser downloads must also target a read/write directory, regardless
+of the separately configured download folder.
 
 ## MCP servers (Model Context Protocol)
 

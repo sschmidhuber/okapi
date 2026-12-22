@@ -1,0 +1,355 @@
+#include "core/builtinsettings.h"
+#include "core/chatsession.h"
+#include "core/filetool.h"
+#include "core/textextractor.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace okapi;
+
+namespace {
+
+void writeFixture(const QString &path, const QByteArray &content) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        qFatal("Could not create file tool test fixture");
+    file.write(content);
+}
+
+QByteArray readFixture(const QString &path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        qFatal("Could not read file tool test fixture");
+    return file.readAll();
+}
+
+Message runTool(FileToolProvider &provider, ChatSession &session, const QString &name,
+                const QJsonObject &arguments) {
+    ToolCall call;
+    call.id = QStringLiteral("call-%1").arg(session.messages().size());
+    call.name = name;
+    call.arguments = arguments;
+    if (!provider.executeToolCall(&session, call))
+        qFatal("File tool did not handle its own tool call");
+    return session.messages().constLast();
+}
+
+QJsonObject readResult(const Message &message) {
+    return QJsonDocument::fromJson(message.content.toUtf8()).object();
+}
+
+} // namespace
+
+class TestFileTool : public QObject {
+    Q_OBJECT
+
+private slots:
+    void schemasAndDisabledDefaults();
+    void readReturnsExtractedText();
+    void readUsesAvailableDocumentExtractors();
+    void readEnforcesDirectoryPermissions();
+    void writeCreatesAppendsAndReplacesText();
+    void writeEnforcesPermissionsAndTextOnly();
+    void invalidAndDisabledCallsDoNotWrite();
+};
+
+void TestFileTool::schemasAndDisabledDefaults() {
+    BuiltinSettings settings;
+    FileToolProvider provider(&settings);
+    QVERIFY(provider.availableTools().isEmpty());
+
+    settings.setReadFilesEnabled(true);
+    QJsonArray tools = provider.availableTools();
+    QCOMPARE(tools.size(), 1);
+    QJsonObject function = tools.first().toObject().value(QStringLiteral("function")).toObject();
+    QCOMPARE(function.value(QStringLiteral("name")).toString(),
+             QStringLiteral("builtin__read_file"));
+    QCOMPARE(function.value(QStringLiteral("parameters"))
+                 .toObject()
+                 .value(QStringLiteral("required"))
+                 .toArray()
+                 .size(),
+             1);
+
+    settings.setWriteFilesEnabled(true);
+    tools = provider.availableTools();
+    QCOMPARE(tools.size(), 2);
+    function = tools.last().toObject().value(QStringLiteral("function")).toObject();
+    QCOMPARE(function.value(QStringLiteral("name")).toString(),
+             QStringLiteral("builtin__write_file"));
+    const QJsonObject parameters = function.value(QStringLiteral("parameters")).toObject();
+    QCOMPARE(parameters.value(QStringLiteral("required")).toArray().size(), 3);
+    QCOMPARE(parameters.value(QStringLiteral("additionalProperties")).toBool(), false);
+    const QJsonObject properties = parameters.value(QStringLiteral("properties")).toObject();
+    QCOMPARE(properties.value(QStringLiteral("mode"))
+                 .toObject()
+                 .value(QStringLiteral("enum"))
+                 .toArray()
+                 .size(),
+             3);
+}
+
+void TestFileTool::readReturnsExtractedText() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString markdown = dir.filePath(QStringLiteral("note.md"));
+    writeFixture(markdown, QByteArrayLiteral("# Title\nBody text"));
+    const QString html = dir.filePath(QStringLiteral("page.html"));
+    writeFixture(html, QByteArrayLiteral("<html><style>hidden</style><body><h1>Visible</h1>"
+                                         "<script>alsoHidden()</script><p>Text</p></body></html>"));
+
+    BuiltinSettings settings;
+    settings.setReadDirectories({dir.path()});
+    settings.setReadWriteDirectories({});
+    settings.setReadFilesEnabled(true);
+    FileToolProvider provider(&settings);
+    ChatSession session;
+
+    Message result = runTool(provider, session, QStringLiteral("builtin__read_file"),
+                             QJsonObject{{QStringLiteral("path"), markdown}});
+    QJsonObject json = readResult(result);
+    QCOMPARE(json.value(QStringLiteral("path")).toString(),
+             QFileInfo(markdown).canonicalFilePath());
+    QVERIFY(json.value(QStringLiteral("text")).toString().contains(QStringLiteral("Body text")));
+
+    result = runTool(provider, session, QStringLiteral("builtin__read_file"),
+                     QJsonObject{{QStringLiteral("path"), html}});
+    json = readResult(result);
+    const QString text = json.value(QStringLiteral("text")).toString();
+    QVERIFY(text.contains(QStringLiteral("Visible")));
+    QVERIFY(text.contains(QStringLiteral("Text")));
+    QVERIFY(!text.contains(QStringLiteral("alsoHidden")));
+    QVERIFY(!text.contains(QStringLiteral("hidden")));
+}
+
+void TestFileTool::readUsesAvailableDocumentExtractors() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    BuiltinSettings settings;
+    settings.setReadDirectories({dir.path()});
+    settings.setReadWriteDirectories({});
+    settings.setReadFilesEnabled(true);
+    FileToolProvider provider(&settings);
+    ChatSession session;
+
+    if (TextExtractor::hasPoppler()) {
+        const QString source = QFINDTESTDATA("fixtures/EU AI Act.pdf");
+        const QString target = dir.filePath(QStringLiteral("document.pdf"));
+        QVERIFY(QFile::copy(source, target));
+        const Message result = runTool(provider, session, QStringLiteral("builtin__read_file"),
+                                       QJsonObject{{QStringLiteral("path"), target}});
+        QVERIFY2(!readResult(result).value(QStringLiteral("text")).toString().isEmpty(),
+                 qPrintable(result.content));
+    }
+    if (TextExtractor::hasLibArchive()) {
+        const QStringList fixtures{QStringLiteral("der-letzte-bahnhof.docx"),
+                                   QStringLiteral("das-alte-buch.odt")};
+        for (const QString &fixture : fixtures) {
+            const QString source = QFINDTESTDATA(QStringLiteral("fixtures/") + fixture);
+            const QString target = dir.filePath(fixture);
+            QVERIFY(QFile::copy(source, target));
+            const Message result = runTool(provider, session, QStringLiteral("builtin__read_file"),
+                                           QJsonObject{{QStringLiteral("path"), target}});
+            QVERIFY2(!readResult(result).value(QStringLiteral("text")).toString().isEmpty(),
+                     qPrintable(result.content));
+        }
+    }
+}
+
+void TestFileTool::readEnforcesDirectoryPermissions() {
+    QTemporaryDir allowed;
+    QTemporaryDir outside;
+    QVERIFY(allowed.isValid());
+    QVERIFY(outside.isValid());
+    const QString secret = outside.filePath(QStringLiteral("secret.txt"));
+    writeFixture(secret, QByteArrayLiteral("secret"));
+    writeFixture(allowed.filePath(QStringLiteral("allowed.txt")), QByteArrayLiteral("allowed"));
+
+    BuiltinSettings settings;
+    settings.setReadDirectories({allowed.path()});
+    settings.setReadWriteDirectories({});
+    settings.setReadFilesEnabled(true);
+    FileToolProvider provider(&settings);
+    ChatSession session;
+
+    Message result = runTool(provider, session, QStringLiteral("builtin__read_file"),
+                             QJsonObject{{QStringLiteral("path"), secret}});
+    QVERIFY(result.content.contains(QStringLiteral("Access denied")));
+    result = runTool(provider, session, QStringLiteral("builtin__read_file"),
+                     QJsonObject{{QStringLiteral("path"), QStringLiteral("relative.txt")}});
+    QVERIFY(result.content.contains(QStringLiteral("absolute")));
+    result = runTool(provider, session, QStringLiteral("builtin__read_file"),
+                     QJsonObject{{QStringLiteral("path"), allowed.path()}});
+    QVERIFY(result.content.contains(QStringLiteral("not a regular file")));
+
+    const QString link = allowed.filePath(QStringLiteral("link.txt"));
+    if (QFile::link(secret, link)) {
+        result = runTool(provider, session, QStringLiteral("builtin__read_file"),
+                         QJsonObject{{QStringLiteral("path"), link}});
+        QVERIFY(result.content.contains(QStringLiteral("Access denied")));
+    }
+}
+
+void TestFileTool::writeCreatesAppendsAndReplacesText() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    BuiltinSettings settings;
+    settings.setReadDirectories({});
+    settings.setReadWriteDirectories({dir.path()});
+    settings.setReadFilesEnabled(true);
+    settings.setWriteFilesEnabled(true);
+    FileToolProvider provider(&settings);
+    ChatSession session;
+    const QString path = dir.filePath(QStringLiteral("new/nested/note.txt"));
+
+    Message result =
+        runTool(provider, session, QStringLiteral("builtin__write_file"),
+                QJsonObject{{QStringLiteral("path"), path},
+                            {QStringLiteral("content"), QString::fromUtf8("First \u00e4\n")},
+                            {QStringLiteral("mode"), QStringLiteral("create")}});
+    QVERIFY2(result.content.contains(QStringLiteral("create succeeded")),
+             qPrintable(result.content));
+    QCOMPARE(readFixture(path), QByteArray("First \xC3\xA4\n"));
+
+    result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                     QJsonObject{{QStringLiteral("path"), path},
+                                 {QStringLiteral("content"), QStringLiteral("replacement")},
+                                 {QStringLiteral("mode"), QStringLiteral("create")}});
+    QVERIFY(result.content.contains(QStringLiteral("already exists")));
+    QCOMPARE(readFixture(path), QByteArray("First \xC3\xA4\n"));
+
+    result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                     QJsonObject{{QStringLiteral("path"), path},
+                                 {QStringLiteral("content"), QStringLiteral("Second\n")},
+                                 {QStringLiteral("mode"), QStringLiteral("append")}});
+    QVERIFY(result.content.contains(QStringLiteral("append succeeded")));
+    QCOMPARE(readFixture(path), QByteArray("First \xC3\xA4\nSecond\n"));
+
+    result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                     QJsonObject{{QStringLiteral("path"), path},
+                                 {QStringLiteral("content"), QStringLiteral("Replacement")},
+                                 {QStringLiteral("mode"), QStringLiteral("replace")}});
+    QVERIFY(result.content.contains(QStringLiteral("replace succeeded")));
+    QCOMPARE(readFixture(path), QByteArrayLiteral("Replacement"));
+
+    result = runTool(provider, session, QStringLiteral("builtin__read_file"),
+                     QJsonObject{{QStringLiteral("path"), path}});
+    QCOMPARE(readResult(result).value(QStringLiteral("text")).toString(),
+             QStringLiteral("Replacement"));
+
+    const QString appendedNewFile = dir.filePath(QStringLiteral("append-new.json"));
+    result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                     QJsonObject{{QStringLiteral("path"), appendedNewFile},
+                                 {QStringLiteral("content"), QStringLiteral("{}")},
+                                 {QStringLiteral("mode"), QStringLiteral("append")}});
+    QVERIFY(result.content.contains(QStringLiteral("append succeeded")));
+    QCOMPARE(readFixture(appendedNewFile), QByteArrayLiteral("{}"));
+}
+
+void TestFileTool::writeEnforcesPermissionsAndTextOnly() {
+    QTemporaryDir allowed;
+    QTemporaryDir outside;
+    QVERIFY(allowed.isValid());
+    QVERIFY(outside.isValid());
+    BuiltinSettings settings;
+    settings.setReadDirectories({allowed.path()});
+    settings.setReadWriteDirectories({});
+    settings.setWriteFilesEnabled(true);
+    FileToolProvider provider(&settings);
+    ChatSession session;
+
+    const QString denied = outside.filePath(QStringLiteral("denied.txt"));
+    Message result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                             QJsonObject{{QStringLiteral("path"), denied},
+                                         {QStringLiteral("content"), QStringLiteral("no")},
+                                         {QStringLiteral("mode"), QStringLiteral("create")}});
+    QVERIFY(result.content.contains(QStringLiteral("Access denied")));
+    QVERIFY(!QFileInfo::exists(denied));
+    const QString readOnly = allowed.filePath(QStringLiteral("read-only.txt"));
+    result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                     QJsonObject{{QStringLiteral("path"), readOnly},
+                                 {QStringLiteral("content"), QStringLiteral("no")},
+                                 {QStringLiteral("mode"), QStringLiteral("create")}});
+    QVERIFY(result.content.contains(QStringLiteral("Access denied")));
+    QVERIFY(!QFileInfo::exists(readOnly));
+
+    settings.setReadWriteDirectories({allowed.path()});
+    const QString binary = allowed.filePath(QStringLiteral("binary.dat"));
+    writeFixture(binary, QByteArray("\0\x01\x02\xff", 4));
+    for (const QString &mode : {QStringLiteral("replace"), QStringLiteral("append")}) {
+        result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                         QJsonObject{{QStringLiteral("path"), binary},
+                                     {QStringLiteral("content"), QStringLiteral("no")},
+                                     {QStringLiteral("mode"), mode}});
+        QVERIFY(result.content.contains(QStringLiteral("binary or non-text")));
+        QCOMPARE(readFixture(binary), QByteArray("\0\x01\x02\xff", 4));
+    }
+
+    const QString external = outside.filePath(QStringLiteral("external.txt"));
+    writeFixture(external, QByteArrayLiteral("external"));
+    const QString link = allowed.filePath(QStringLiteral("link.txt"));
+    if (QFile::link(external, link)) {
+        result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                         QJsonObject{{QStringLiteral("path"), link},
+                                     {QStringLiteral("content"), QStringLiteral("no")},
+                                     {QStringLiteral("mode"), QStringLiteral("replace")}});
+        QVERIFY(!result.content.contains(QStringLiteral("succeeded")));
+        QCOMPARE(readFixture(external), QByteArrayLiteral("external"));
+    }
+}
+
+void TestFileTool::invalidAndDisabledCallsDoNotWrite() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    BuiltinSettings settings;
+    settings.setReadDirectories({dir.path()});
+    settings.setReadWriteDirectories({dir.path()});
+    FileToolProvider provider(&settings);
+    ChatSession session;
+    const QString path = dir.filePath(QStringLiteral("file.txt"));
+
+    Message result = runTool(provider, session, QStringLiteral("builtin__read_file"),
+                             QJsonObject{{QStringLiteral("path"), path}});
+    QVERIFY(result.content.contains(QStringLiteral("disabled")));
+    result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                     QJsonObject{{QStringLiteral("path"), path},
+                                 {QStringLiteral("content"), QStringLiteral("text")},
+                                 {QStringLiteral("mode"), QStringLiteral("create")}});
+    QVERIFY(result.content.contains(QStringLiteral("disabled")));
+    QVERIFY(!QFileInfo::exists(path));
+
+    settings.setWriteFilesEnabled(true);
+    result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                     QJsonObject{{QStringLiteral("path"), path},
+                                 {QStringLiteral("content"), QStringLiteral("text")},
+                                 {QStringLiteral("mode"), QStringLiteral("invalid")}});
+    QVERIFY(result.content.contains(QStringLiteral("create, replace, or append")));
+    result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                     QJsonObject{{QStringLiteral("path"), path},
+                                 {QStringLiteral("mode"), QStringLiteral("create")}});
+    QVERIFY(result.content.contains(QStringLiteral("content")));
+    result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                     QJsonObject{{QStringLiteral("path"), path},
+                                 {QStringLiteral("content"), QStringLiteral("text")},
+                                 {QStringLiteral("mode"), QStringLiteral("create")},
+                                 {QStringLiteral("unknown"), true}});
+    QVERIFY(result.content.contains(QStringLiteral("Unknown argument")));
+    QVERIFY(!QFileInfo::exists(path));
+
+    result = runTool(provider, session, QStringLiteral("builtin__write_file"),
+                     QJsonObject{{QStringLiteral("path"), path},
+                                 {QStringLiteral("content"), QString()},
+                                 {QStringLiteral("mode"), QStringLiteral("create")}});
+    QVERIFY(result.content.contains(QStringLiteral("create succeeded")));
+    QVERIFY(QFileInfo::exists(path));
+    QCOMPARE(QFileInfo(path).size(), 0);
+}
+
+QTEST_GUILESS_MAIN(TestFileTool)
+
+#include "tst_filetool.moc"

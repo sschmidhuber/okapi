@@ -101,7 +101,7 @@
            </item>
            <item>
             <widget class="QLabel" name="profileLabel">
-             <property name="text"><string>Each chat has its own off-the-record browser profile and independent tabs. Agent tools do not show the panel; use the show-browser tool when user input is needed.</string></property>
+             <property name="text"><string>Each chat has its own off-the-record browser profile and independent tabs. Agent tools do not show the panel; use the show-browser tool when user input is needed. Downloads are allowed only inside a Read/Write directory configured on the Files page.</string></property>
              <property name="wordWrap"><bool>true</bool></property>
             </widget>
            </item>
@@ -152,6 +152,120 @@
              <property name="orientation"><enum>Qt::Vertical</enum></property>
              <property name="sizeHint" stdset="0"><size><width>20</width><height>40</height></size></property>
             </spacer>
+           </item>
+          </layout>
+         </widget>
+         <widget class="QWidget" name="filesPage">
+          <layout class="QVBoxLayout" name="filesLayout">
+           <property name="leftMargin"><number>0</number></property>
+           <property name="topMargin"><number>0</number></property>
+           <property name="rightMargin"><number>0</number></property>
+           <property name="bottomMargin"><number>0</number></property>
+           <item>
+            <widget class="QScrollArea" name="filesScrollArea">
+             <property name="widgetResizable"><bool>true</bool></property>
+             <widget class="QWidget" name="filesScrollContents">
+              <layout class="QVBoxLayout" name="filesContentLayout">
+               <item>
+                <widget class="QLabel" name="filesDescriptionLabel">
+                 <property name="text"><string>Read extracts text from supported documents. Write creates, replaces, or appends UTF-8 text files. Both tools are disabled by default and work in the GUI and CLI.</string></property>
+                 <property name="wordWrap"><bool>true</bool></property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QCheckBox" name="readFilesEnabledBox">
+                 <property name="text"><string>Allow the Okapi assistant to read files (Read tool)</string></property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QCheckBox" name="writeFilesEnabledBox">
+                 <property name="text"><string>Allow the Okapi assistant to create, replace, and append text files (Write tool)</string></property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QGroupBox" name="fileAccessGroup">
+                 <property name="title"><string>File system permissions</string></property>
+                 <layout class="QVBoxLayout" name="fileAccessLayout">
+                  <item>
+                   <widget class="QLabel" name="fileAccessDescriptionLabel">
+                    <property name="text"><string>Built-in tools can access only the directories listed here. Read/Write directories are readable too. The default read directory is your home directory; default write directories are Okapi's XDG data directory and Downloads.</string></property>
+                    <property name="wordWrap"><bool>true</bool></property>
+                   </widget>
+                  </item>
+                  <item>
+                   <layout class="QHBoxLayout" name="directoriesLayout">
+                    <item>
+                     <widget class="QGroupBox" name="readDirectoriesGroup">
+                      <property name="title"><string>Read directories</string></property>
+                      <layout class="QVBoxLayout" name="readDirectoriesLayout">
+                       <item>
+                        <widget class="QListWidget" name="readDirectoriesList">
+                         <property name="accessibleName"><string>Read directories</string></property>
+                         <property name="minimumSize"><size><width>0</width><height>140</height></size></property>
+                        </widget>
+                       </item>
+                       <item>
+                        <layout class="QHBoxLayout" name="readDirectoriesButtonsLayout">
+                         <item>
+                          <widget class="QPushButton" name="readDirectoriesAddButton">
+                           <property name="text"><string>Add…</string></property>
+                           <property name="accessibleName"><string>Add read directory</string></property>
+                          </widget>
+                         </item>
+                         <item>
+                          <widget class="QPushButton" name="readDirectoriesRemoveButton">
+                           <property name="text"><string>Remove</string></property>
+                           <property name="accessibleName"><string>Remove read directory</string></property>
+                          </widget>
+                         </item>
+                        </layout>
+                       </item>
+                      </layout>
+                     </widget>
+                    </item>
+                    <item>
+                     <widget class="QGroupBox" name="readWriteDirectoriesGroup">
+                      <property name="title"><string>Read/Write directories</string></property>
+                      <layout class="QVBoxLayout" name="readWriteDirectoriesLayout">
+                       <item>
+                        <widget class="QListWidget" name="readWriteDirectoriesList">
+                         <property name="accessibleName"><string>Read/Write directories</string></property>
+                         <property name="minimumSize"><size><width>0</width><height>140</height></size></property>
+                        </widget>
+                       </item>
+                       <item>
+                        <layout class="QHBoxLayout" name="readWriteDirectoriesButtonsLayout">
+                         <item>
+                          <widget class="QPushButton" name="readWriteDirectoriesAddButton">
+                           <property name="text"><string>Add…</string></property>
+                           <property name="accessibleName"><string>Add read/write directory</string></property>
+                          </widget>
+                         </item>
+                         <item>
+                          <widget class="QPushButton" name="readWriteDirectoriesRemoveButton">
+                           <property name="text"><string>Remove</string></property>
+                           <property name="accessibleName"><string>Remove read/write directory</string></property>
+                          </widget>
+                         </item>
+                        </layout>
+                       </item>
+                      </layout>
+                     </widget>
+                    </item>
+                   </layout>
+                  </item>
+                  <item>
+                   <widget class="QLabel" name="fileAccessEnforcementLabel">
+                    <property name="text"><string>These permissions apply to every built-in tool, including browser downloads. Paths are resolved canonically; relative paths, traversal, and symbolic-link escapes are denied.</string></property>
+                    <property name="wordWrap"><bool>true</bool></property>
+                   </widget>
+                  </item>
+                 </layout>
+                </widget>
+               </item>
+              </layout>
+             </widget>
+            </widget>
            </item>
           </layout>
          </widget>
