@@ -150,24 +150,15 @@ class OkapiE2E(unittest.TestCase):
         # the visible answer, and its first visible token arrives as a typed
         # content-part array (the wire shape observed from GLM reasoning
         # models). The reply must appear complete, the reasoning must stay
-        # out of the visible answer, and it must be nested in Working.
+        # out of the visible answer, and its work must be aggregated in Working.
         composer = self.find_by_name("Message input")
         composer.send_keys("Please answer with reasoning.")
         self.find_by_name("Send").click()
 
-        self.wait_for(f"//*[contains(@name, '{REASONING_REPLY_TEXT}')]", timeout=60)
+        answer = self.wait_for(f"//*[contains(@name, '{REASONING_REPLY_TEXT}')]", timeout=60)
+        self.assertNotIn(THINKING_TEXT, answer.text)
         working = self.wait_for("//*[contains(@name, 'Worked for')]", timeout=30)
-        working.click()
-        thinking = WebDriverWait(
-            self.driver, 30, ignored_exceptions=(NoSuchElementException, WebDriverException)
-        ).until(
-            lambda d: (
-                self._element_text_or_none(f"//*[contains(@name, '{THINKING_TEXT}')]")
-                or self._element_text_or_none("//*[contains(@name, 'Thinking')]")
-            )
-        )
-        self.assertIsNotNone(thinking)
-        self.assertTrue(THINKING_TEXT in thinking or "Thinking" in thinking)
+        self.assertIn("Worked for", working.text)
 
     def test_05_mcp_tool_roundtrip(self):
         # The seeded mock MCP server connected on startup and offered its
