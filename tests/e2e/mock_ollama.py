@@ -88,7 +88,7 @@ class OllamaMockHandler(BaseHTTPRequestHandler):
             self._send_json({"models": [{"name": MODEL_NAME}, {"name": SECOND_MODEL_NAME}]})
         elif self.path == "/browser":
             body = b"""<!doctype html><html><head><meta charset="utf-8">
-<title>Browser fixture</title></head><body>
+<title>Browser fixture</title><script>console.warn("okapi-browser-console");</script></head><body>
 <h1>Browser fixture</h1><p>Visible browser text</p>
 <label for="browserInput">Name</label><input id="browserInput" name="username">
 <script>

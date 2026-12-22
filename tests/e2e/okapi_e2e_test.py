@@ -462,6 +462,8 @@ class OkapiE2E(unittest.TestCase):
             )
             self.assertIn(BROWSER_REPLY_TEXT, cli.stdout)
             self.assertNotIn(BROWSER_FAILURE_TEXT, cli.stdout)
+            self.assertNotIn("okapi-browser-console", cli.stderr)
+            self.assertNotIn("js:", cli.stderr)
             with open(downloaded, "rb") as download_file:
                 self.assertEqual(download_file.read(), b"browser download payload")
 

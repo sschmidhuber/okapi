@@ -31,7 +31,8 @@ class BrowserView : public QWidget {
 public:
     using ResultCallback = std::function<void(const BrowserResult &)>;
 
-    explicit BrowserView(BuiltinSettings *settings, QWidget *parent = nullptr);
+    explicit BrowserView(BuiltinSettings *settings, QWidget *parent = nullptr,
+                         bool headless = false);
     ~BrowserView() override;
 
     [[nodiscard]] QWebEngineView *webView() const;
@@ -100,6 +101,7 @@ private:
     QList<PendingDownload> m_pendingDownloads;
     QHash<quint32, ResultCallback> m_activeDownloads;
     quint64 m_nextDownloadId = 1;
+    bool m_headless = false;
     bool m_destroyed = false;
 };
 

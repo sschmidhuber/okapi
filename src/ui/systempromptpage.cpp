@@ -6,6 +6,8 @@
 #include "ui/theme.h"
 
 #include <QDir>
+#include <QEvent>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QPlainTextEdit>
@@ -13,6 +15,7 @@
 #include <QSettings>
 #include <QSizePolicy>
 #include <QStandardPaths>
+#include <QTextBrowser>
 #include <QUrl>
 #include <QWebEngineSettings>
 #include <QWebEngineView>
@@ -33,6 +36,14 @@ QString jsString(const QString &s) {
 
 SystemPromptPage::~SystemPromptPage() = default;
 
+bool SystemPromptPage::shouldUseWebEnginePreview(const QString &platformName) {
+    return !platformName.startsWith(QLatin1String("wayland"));
+}
+
+void SystemPromptPage::useMarkdownPreviewForTest() {
+    setPreviewBackend(PreviewBackend::Markdown);
+}
+
 SystemPromptPage::SystemPromptPage(SystemPrompt *systemPrompt, UiSettings *uiSettings,
                                    QWidget *parent)
     : QWidget(parent), m_systemPrompt(systemPrompt), m_uiSettings(uiSettings),
@@ -42,6 +53,10 @@ SystemPromptPage::SystemPromptPage(SystemPrompt *systemPrompt, UiSettings *uiSet
     m_preview = m_ui->preview;
     m_saveButton = m_ui->saveButton;
     m_resetButton = m_ui->resetButton;
+    m_markdownPreview = new QTextBrowser(m_ui->previewPane);
+    m_markdownPreview->setObjectName(QStringLiteral("markdownPreview"));
+    m_ui->previewPaneLayout->addWidget(m_markdownPreview);
+    m_ui->previewPaneLayout->setStretchFactor(m_markdownPreview, 1);
 
     // A horizontal splitter is only Expanding along its orientation, so
     // without this the page layout would not give it the free vertical space
@@ -56,14 +71,6 @@ SystemPromptPage::SystemPromptPage(SystemPrompt *systemPrompt, UiSettings *uiSet
     m_ui->editorPaneLayout->setStretchFactor(m_editor, 1);
     m_ui->previewPaneLayout->setStretchFactor(m_preview, 1);
 
-    // The preview must be a native window before the settings dialog's window
-    // is created. Otherwise Qt re-creates the dialog's window as soon as the
-    // preview becomes visible: the window manager then places the new window
-    // by its own policy (with two monitors the settings dialog opened on the
-    // other screen), and in an already open dialog selecting the System
-    // Prompt tab left the modal dialog unresponsive under X11/AT-SPI.
-    m_preview->setAttribute(Qt::WA_NativeWindow);
-
     m_preview->settings()->setAttribute(QWebEngineSettings::ShowScrollBars, false);
     connect(m_preview, &QWebEngineView::loadFinished, this, [this](bool ok) {
         if (!ok)
@@ -75,6 +82,9 @@ SystemPromptPage::SystemPromptPage(SystemPrompt *systemPrompt, UiSettings *uiSet
     });
 
     m_editor->setPlainText(m_systemPrompt->text());
+    setPreviewBackend(shouldUseWebEnginePreview(QGuiApplication::platformName())
+                          ? PreviewBackend::WebEngine
+                          : PreviewBackend::Markdown);
 
     connect(m_saveButton, &QPushButton::clicked, this, &SystemPromptPage::onSave);
     connect(m_resetButton, &QPushButton::clicked, this, &SystemPromptPage::onResetDefault);
@@ -88,9 +98,28 @@ SystemPromptPage::SystemPromptPage(SystemPrompt *systemPrompt, UiSettings *uiSet
     // the web view's page is what makes opening the settings dialog slow.
 }
 
+void SystemPromptPage::setPreviewBackend(PreviewBackend backend) {
+    m_previewBackend = backend;
+    const bool useWebEngine = backend == PreviewBackend::WebEngine;
+    m_preview->setAttribute(Qt::WA_NativeWindow, useWebEngine);
+    m_preview->setHidden(!useWebEngine);
+    m_markdownPreview->setHidden(useWebEngine);
+    if (!useWebEngine) {
+        m_markdownPreview->setPalette(QGuiApplication::palette());
+        updatePreview();
+    }
+}
+
+void SystemPromptPage::changeEvent(QEvent *event) {
+    QWidget::changeEvent(event);
+    if (event->type() == QEvent::ApplicationPaletteChange &&
+        m_previewBackend == PreviewBackend::Markdown)
+        m_markdownPreview->setPalette(QGuiApplication::palette());
+}
+
 void SystemPromptPage::showEvent(QShowEvent *event) {
     QWidget::showEvent(event);
-    if (!m_urlLoaded) {
+    if (m_previewBackend == PreviewBackend::WebEngine && !m_urlLoaded) {
         m_urlLoaded = true;
         m_preview->setUrl(QUrl(QStringLiteral("qrc:/resources/web/preview.html")));
     }
@@ -113,13 +142,24 @@ void SystemPromptPage::onResetDefault() {
 void SystemPromptPage::applyDarkMode() {
     m_darkMode = m_uiSettings->theme() == UiSettings::Theme::Dark ||
                  (m_uiSettings->theme() == UiSettings::Theme::Auto && systemPrefersDark());
+    if (m_previewBackend == PreviewBackend::Markdown) {
+        m_markdownPreview->setPalette(QGuiApplication::palette());
+        return;
+    }
     callJs(QStringLiteral("setTheme(%1)")
                .arg(m_darkMode ? QStringLiteral("true") : QStringLiteral("false")));
 }
 
 void SystemPromptPage::updatePreview() {
-    callJs(QStringLiteral("renderPreview(%1)")
-               .arg(jsString(SystemPrompt::substitute(m_editor->toPlainText()))));
+    const QString text = SystemPrompt::substitute(m_editor->toPlainText());
+    if (m_previewBackend == PreviewBackend::Markdown) {
+        QString markdown = text;
+        markdown.replace(QLatin1Char('&'), QStringLiteral("&amp;"));
+        markdown.replace(QLatin1Char('<'), QStringLiteral("&lt;"));
+        m_markdownPreview->setMarkdown(markdown);
+        return;
+    }
+    callJs(QStringLiteral("renderPreview(%1)").arg(jsString(text)));
 }
 
 void SystemPromptPage::callJs(const QString &expr) {

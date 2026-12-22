@@ -297,8 +297,11 @@ backend's models.
 With the default `text` format the answer streams to stdout; `json` prints one
 JSON object with `sessionId`, `messageId`, `content` and more. Reasoning
 (thinking) of models is **never printed by the CLI** in any format — it is
-still saved with the chat and visible in the GUI. With `-f markdown` (or the
-short form `-f md`) the output
+still saved with the chat and visible in the GUI. Tool calls and empty tool
+rounds do not add output or blank lines. Visible answer text streams
+immediately; if a tool call follows, text that was already streamed remains
+visible. JSON output contains only the final round's content. With
+`-f markdown` (or the short form `-f md`) the output
 is rendered **formatted in the terminal** (ANSI colors: bold headings, lists,
 tables, code blocks, blockquotes)
 when stdout is a terminal — the answer streams line by line (incomplete)
@@ -346,6 +349,13 @@ session, the full session state before each new round, and the exact
 `messages` array sent to the model on every `sendMessage` call — so it is
 visible whether tool results reached the model's context.
 The setting adds no overhead when unset.
+
+### Debugging built-in browser pages
+
+Remote websites' JavaScript console messages are suppressed in headless CLI
+mode so they do not mix with the command output. Set `OKAPI_DEBUG_BROWSER=1`
+to forward these messages to stderr while troubleshooting. Console logging in
+the GUI browser is unchanged.
 
 ### Ollama: models ignoring previous messages
 

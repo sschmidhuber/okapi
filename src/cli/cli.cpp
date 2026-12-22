@@ -6,6 +6,7 @@
 #include "core/apppaths.h"
 #include "core/backendregistry.h"
 #include "core/builtinprovider.h"
+#include "core/builtinsettings.h"
 #include "core/chatsession.h"
 #include "core/modeldefaults.h"
 #include "core/systemprompt.h"
@@ -19,7 +20,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QUuid>
 #include <QtEnvironmentVariables>
@@ -181,6 +184,72 @@ QString markdownEscape(QString text) {
         .replace(QLatin1Char('\n'), QStringLiteral(" "));
 }
 
+#ifdef Q_OS_LINUX
+void configureCliFontconfig() {
+    const QString configured = QString::fromLocal8Bit(qgetenv("FONTCONFIG_FILE"));
+    if (!configured.isEmpty()) {
+        if (QFileInfo::exists(configured))
+            return;
+    } else if (QFileInfo::exists(QStringLiteral("/etc/fonts/fonts.conf"))) {
+        return;
+    }
+
+    const QString cacheDir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (cacheDir.isEmpty() || !QDir().mkpath(cacheDir))
+        return;
+    const QString fileName = cacheDir + QStringLiteral("/fonts.conf");
+    QSaveFile file(fileName);
+    if (!file.open(QIODevice::WriteOnly))
+        return;
+    const QString document = QStringLiteral(R"XML(<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <dir>/usr/share/fonts</dir>
+  <dir>/usr/local/share/fonts</dir>
+  <dir prefix="xdg">fonts</dir>
+  <include ignore_missing="yes">/etc/fonts/conf.d</include>
+  <cachedir>%1</cachedir>
+</fontconfig>
+)XML")
+                                 .arg(cacheDir.toHtmlEscaped());
+    const QByteArray xml = document.toUtf8();
+    if (file.write(xml) != xml.size()) {
+        file.cancelWriting();
+        return;
+    }
+    if (!file.commit())
+        return;
+    qputenv("FONTCONFIG_FILE", fileName.toLocal8Bit());
+}
+
+QString findLavapipeIcd() {
+    QStringList directories;
+    const QStringList dataLocations =
+        QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
+    for (const QString &location : dataLocations)
+        directories.append(location + QStringLiteral("/vulkan/icd.d"));
+    directories.append(QStringLiteral("/etc/vulkan/icd.d"));
+
+    for (const QString &directory : directories) {
+        const QDir dir(directory);
+        const QStringList matches = dir.entryList({QStringLiteral("lvp_icd*.json")},
+                                                  QDir::Files | QDir::Readable, QDir::Name);
+        if (!matches.isEmpty())
+            return dir.absoluteFilePath(matches.first());
+    }
+    return {};
+}
+
+void configureCliVulkan() {
+    if (!qEnvironmentVariableIsEmpty("VK_ICD_FILENAMES") ||
+        !qEnvironmentVariableIsEmpty("VK_DRIVER_FILES"))
+        return;
+    const QString icd = findLavapipeIcd();
+    if (!icd.isEmpty())
+        qputenv("VK_ICD_FILENAMES", icd.toLocal8Bit());
+}
+#endif
+
 } // namespace
 
 QString cliHelpText() {
@@ -258,6 +327,52 @@ bool parseCliArguments(const QStringList &arguments, CliOptions &options, QStrin
         return false;
     }
     return true;
+}
+
+bool cliNeedsGuiApplication(const CliOptions &options, const BuiltinSettings &settings) {
+    if (options.helpRequested || options.versionRequested || options.positional.isEmpty() ||
+        isChatsCommand(options.positional) || isModelsCommand(options.positional) ||
+        isSessionCommand(options.positional))
+        return false;
+    if (!settings.assistantEnabled())
+        return false;
+    return settings.openUrlsEnabled() || settings.clickingEnabled() || settings.formsEnabled() ||
+           settings.downloadsEnabled() || settings.tabManagementEnabled();
+}
+
+void configureCliGraphicsEnvironment() {
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM") && qEnvironmentVariableIsEmpty("DISPLAY")) {
+        if (qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY"))
+            qputenv("QT_QPA_PLATFORM", "offscreen");
+        else
+            qputenv("QT_QPA_PLATFORM", "wayland");
+    }
+    const bool offscreen = qgetenv("QT_QPA_PLATFORM") == "offscreen";
+
+#ifdef Q_OS_LINUX
+    if (offscreen) {
+        if (qEnvironmentVariableIsEmpty("LIBGL_ALWAYS_SOFTWARE"))
+            qputenv("LIBGL_ALWAYS_SOFTWARE", "1");
+        if (qEnvironmentVariableIsEmpty("GALLIUM_DRIVER"))
+            qputenv("GALLIUM_DRIVER", "llvmpipe");
+        if (qEnvironmentVariableIsEmpty("QT_XCB_FORCE_SOFTWARE_OPENGL"))
+            qputenv("QT_XCB_FORCE_SOFTWARE_OPENGL", "1");
+    }
+    configureCliVulkan();
+#endif
+
+    QByteArray flags = qgetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+    const QList<QByteArray> flagList = flags.simplified().split(' ');
+    if (!flagList.contains("--disable-gpu") && !flagList.contains("--disable-gpu-compositing")) {
+        if (!flags.trimmed().isEmpty())
+            flags.append(' ');
+        flags.append(offscreen ? "--disable-gpu" : "--disable-gpu-compositing");
+        qputenv("QTWEBENGINE_CHROMIUM_FLAGS", flags);
+    }
+
+#ifdef Q_OS_LINUX
+    configureCliFontconfig();
+#endif
 }
 
 QByteArray formatSessionList(const QVector<CliSessionEntry> &entries, CliFormat format) {
@@ -906,11 +1021,9 @@ int CliRunner::streamTurn() {
     QEventLoop loop;
     m_loop = &loop;
     m_exitCode = -1;
-    if (terminalMarkdown()) {
-        m_mdStream = std::make_unique<TerminalMarkdownStream>(colorOutput);
-        m_mdRendered.clear();
-        m_mdEmitted = 0;
-    }
+    m_answerEndsNewline = true;
+    if (terminalMarkdown())
+        resetMarkdownStream();
     connect(backend.get(), &IBackend::tokenReceived, this, &CliRunner::onTokenReceived);
     connect(backend.get(), &IBackend::reasoningReceived, this, &CliRunner::onReasoningReceived);
     connect(backend.get(), &IBackend::finished, this, &CliRunner::onFinished);
@@ -938,13 +1051,17 @@ void CliRunner::sendBackendRound(const QUuid &continueMessageId) {
         m_backend->setAvailableTools(m_builtinTools ? m_builtinTools->availableTools()
                                                     : QJsonArray{});
     }
+    m_roundContentOffset = messageContent(continueMessageId).size();
+    m_roundHasVisibleOutput = false;
     const qsizetype countBefore = m_session->messages().size();
     m_backend->sendMessage(m_session, m_model, continueMessageId);
     if (m_session->messages().size() > countBefore) {
         const Message &assistant = m_session->messages().constLast();
         if (assistant.role == Role::Assistant) {
-            if (assistant.id != m_streamedMessageId)
+            if (assistant.id != m_streamedMessageId) {
                 m_streamedLength = 0;
+                m_roundContentOffset = 0;
+            }
             m_streamedMessageId = assistant.id;
         }
     }
@@ -972,15 +1089,17 @@ void CliRunner::onTokenReceived(const QUuid &messageId, const QString &accumulat
         return;
     if (accumulated.size() < m_streamedLength)
         m_streamedLength = 0;
-    const QString delta = accumulated.mid(m_streamedLength);
+    const qsizetype deltaOffset = qMax(m_streamedLength, m_roundContentOffset);
+    const QString delta = accumulated.mid(qMin(deltaOffset, accumulated.size()));
     m_streamedLength = accumulated.size();
+    if (!delta.isEmpty())
+        m_roundHasVisibleOutput = true;
     if (terminalMarkdown()) {
         // Rendered markdown streams line by line.
         feedMarkdownDelta(delta);
         return;
     }
-    *m_out << delta;
-    m_out->flush();
+    writeAnswerOutput(delta);
 }
 
 void CliRunner::onReasoningReceived(const QUuid &messageId, const QString &accumulated) {
@@ -1008,11 +1127,15 @@ void CliRunner::onFinished(const QUuid &messageId) {
     m_session->setReasoningStreaming(messageId, false);
     if (m_runningTools) {
         persistStreamResult(messageId, content, -1.0);
-        if (m_format != CliFormat::Json && m_streamedLength > 0 &&
-            !content.endsWith(QLatin1Char('\n'))) {
-            *m_out << QLatin1Char('\n');
-            m_out->flush();
+        if (m_format != CliFormat::Json && m_roundHasVisibleOutput) {
+            if (terminalMarkdown()) {
+                finishMarkdownStream();
+                resetMarkdownStream();
+            } else if (!m_answerEndsNewline) {
+                writeAnswerOutput(QStringLiteral("\n"));
+            }
         }
+        m_roundHasVisibleOutput = false;
         return;
     }
     double tokensPerSecond = -1.0;
@@ -1196,15 +1319,31 @@ void CliRunner::finishMarkdownStream() {
     m_out->flush();
 }
 
+void CliRunner::resetMarkdownStream() {
+    m_mdStream = std::make_unique<TerminalMarkdownStream>(colorOutput);
+    m_mdRendered.clear();
+    m_mdEmitted = 0;
+}
+
 void CliRunner::writeNewRendered() {
     if (m_mdEmitted >= m_mdRendered.size())
         return;
-    *m_out << m_mdRendered.mid(m_mdEmitted);
+    const QString output = m_mdRendered.mid(m_mdEmitted);
     m_mdEmitted = m_mdRendered.size();
+    writeAnswerOutput(output);
+}
+
+void CliRunner::writeAnswerOutput(const QString &text) {
+    if (text.isEmpty())
+        return;
+    *m_out << text;
     m_out->flush();
+    m_answerEndsNewline = text.endsWith(QLatin1Char('\n'));
 }
 
 void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) {
+    const qsizetype contentOffset = qMin(m_roundContentOffset, content.size());
+    const QString roundContent = content.mid(contentOffset);
     if (m_format == CliFormat::Json) {
         for (const auto &message : m_session->messages()) {
             if (message.id == messageId) {
@@ -1212,31 +1351,30 @@ void CliRunner::printTurnOutput(const QUuid &messageId, const QString &content) 
                 info.sessionId = m_session->id().toString(QUuid::WithoutBraces);
                 info.backendName = m_backendConfig.name;
                 info.model = m_model;
-                *m_out << formatAssistantMessage(message, CliFormat::Json, info);
+                Message outputMessage = message;
+                outputMessage.content = roundContent;
+                *m_out << formatAssistantMessage(outputMessage, CliFormat::Json, info);
                 break;
             }
         }
         m_out->flush();
         return;
     }
-    if (content.isEmpty()) {
+    const qsizetype streamedOffset = qBound(contentOffset, m_streamedLength, content.size());
+    const QString unstreamedContent = content.mid(streamedOffset);
+    if (!unstreamedContent.isEmpty()) {
+        m_roundHasVisibleOutput = true;
+        if (terminalMarkdown())
+            feedMarkdownDelta(unstreamedContent);
+        else
+            writeAnswerOutput(unstreamedContent);
+    }
+    if (m_roundHasVisibleOutput) {
         if (terminalMarkdown())
             finishMarkdownStream();
-        m_out->flush();
-        return;
+        else if (!m_answerEndsNewline)
+            writeAnswerOutput(QStringLiteral("\n"));
     }
-    if (terminalMarkdown()) {
-        // The turn was streamed through the markdown renderer; flush the
-        // remaining buffered lines (and a pending table).
-        finishMarkdownStream();
-        return;
-    }
-    if (m_streamedLength == 0) {
-        // The backend finished without emitting tokens: print the content.
-        *m_out << content;
-    }
-    if (!content.endsWith(QLatin1Char('\n')))
-        *m_out << QLatin1Char('\n');
     m_out->flush();
 }
 

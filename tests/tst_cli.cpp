@@ -6,9 +6,12 @@
 #include "core/backendconfig.h"
 #include "core/backendregistry.h"
 #include "core/builtinprovider.h"
+#include "core/builtinsettings.h"
 #include "core/chatsession.h"
 #include "storage/chatdatabase.h"
 
+#include <QDir>
+#include <QFile>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -35,11 +38,14 @@ struct FakeState {
     QVector<ToolCall> toolCalls;
     QJsonArray offeredTools;
     int sendCount = 0;
+    int toolRounds = 1;
+    int silentToolRound = -1;
     bool newMessagePerRound = false;
     bool contentWithoutTokens = false;
     bool suppressReply = false;
     const QString *output = nullptr;
     QString outputAtSecondRound;
+    QString outputAfterFirstChunk;
     bool chunked = false;
     QStringList models = {QStringLiteral("fake-model"), QStringLiteral("fake-model-2")};
     // Optional per-backend model lists, keyed by backend id (with braces).
@@ -71,16 +77,21 @@ public:
             continuation = {};
         const QUuid id =
             beginAssistantMessage(session, continuation, accumulated, accumulatedReasoning);
-        QTimer::singleShot(0, this, [this, id, round, session] {
+        QTimer::singleShot(0, this, [this, id, round, session, accumulated] mutable {
             if (!m_state->failWith.isEmpty()) {
                 emit failed(id, m_state->failWith, m_state->failStatus);
                 return;
             }
-            if (round == 1 && !m_state->toolCalls.isEmpty()) {
-                if (m_state->contentWithoutTokens)
-                    session->updateMessage(id, m_state->reply, false);
-                else if (!m_state->reply.isEmpty())
-                    emit tokenReceived(id, m_state->reply);
+            if (round <= m_state->toolRounds && !m_state->toolCalls.isEmpty()) {
+                if (!m_state->reasoning.isEmpty())
+                    emit reasoningReceived(id, m_state->reasoning);
+                if (round != m_state->silentToolRound) {
+                    accumulated += m_state->reply;
+                    if (m_state->contentWithoutTokens)
+                        session->updateMessage(id, accumulated, false);
+                    else if (!m_state->reply.isEmpty())
+                        emit tokenReceived(id, accumulated);
+                }
                 emit toolCallsRequested(id, m_state->toolCalls);
                 emit finished(id);
                 return;
@@ -89,17 +100,22 @@ public:
                 emit reasoningReceived(id, m_state->reasoning);
             QString reply =
                 m_state->reply.isEmpty() ? QStringLiteral("Hello, world") : m_state->reply;
-            if (round > 1 && !m_state->toolReply.isEmpty())
+            if (round > m_state->toolRounds && !m_state->toolReply.isEmpty())
                 reply = m_state->toolReply;
             if (m_state->suppressReply) {
                 emit finished(id);
                 return;
             }
             if (m_state->chunked && reply.size() > 1) {
-                emit tokenReceived(id, reply.left(reply.size() / 2));
-                emit tokenReceived(id, reply);
+                accumulated += reply.left(reply.size() / 2);
+                emit tokenReceived(id, accumulated);
+                if (m_state->output)
+                    m_state->outputAfterFirstChunk = *m_state->output;
+                accumulated += reply.mid(reply.size() / 2);
+                emit tokenReceived(id, accumulated);
             } else {
-                emit tokenReceived(id, reply);
+                accumulated += reply;
+                emit tokenReceived(id, accumulated);
             }
             emit finished(id);
         });
@@ -223,6 +239,23 @@ QString firstSessionId(const QString &databasePath) {
     return sessions.isEmpty() ? QString() : sessions.first().id;
 }
 
+class EnvVarRestore {
+public:
+    explicit EnvVarRestore(const char *name)
+        : m_name(name), m_wasSet(qEnvironmentVariableIsSet(name)), m_value(qgetenv(name)) {}
+    ~EnvVarRestore() {
+        if (m_wasSet)
+            qputenv(m_name, m_value);
+        else
+            qunsetenv(m_name);
+    }
+
+private:
+    const char *m_name;
+    bool m_wasSet;
+    QByteArray m_value;
+};
+
 } // namespace
 
 class TestCli : public QObject {
@@ -244,6 +277,8 @@ private slots:
     void parseSessionCommand();
     void parseSessionCommandArgumentCount();
     void parseHelpAndVersion();
+    void cliApplicationChoiceMatchesToolNeeds();
+    void cliGraphicsEnvironmentRespectsDisplayAndFlags();
     void helpListsCommandsBelowMessage();
     void formatTextOutput();
     void formatMarkdownOutput();
@@ -255,10 +290,13 @@ private slots:
     void attachmentsMissingFile();
     void runnerSendsMessageAndPersists();
     void runnerBuiltinToolRoundTrip();
-    void runnerAddsNewlineAfterEachAssistantMessage();
+    void runnerStreamsVisibleToolRoundOutput();
     void runnerMarkdownOmitsThinking();
-    void runnerMarkdownOmitsToolCallNewlines();
+    void runnerMarkdownOmitsUnstreamedToolRounds();
     void runnerJsonFormat();
+    void runnerJsonOmitsIntermediateToolRounds();
+    void runnerOmitsEmptyFinalToolRound();
+    void runnerDoesNotAddNewlineForEmptyToolRounds();
     void runnerReasoningExcludedFromOutput();
     void runnerContinuesLastActiveSession();
     void runnerNewFlagStartsNewSession();
@@ -465,6 +503,150 @@ void TestCli::parseHelpAndVersion() {
     QVERIFY(!options.helpRequested);
 }
 
+void TestCli::cliApplicationChoiceMatchesToolNeeds() {
+    BuiltinSettings settings;
+    CliOptions options = messageOptions(QStringLiteral("weather"));
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
+
+    settings.setAssistantEnabled(true);
+    QVERIFY(cliNeedsGuiApplication(options, settings));
+
+    options.positional = {QStringLiteral("chats")};
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
+    options = messageOptions(QStringLiteral("weather"));
+    options.helpRequested = true;
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
+    options.helpRequested = false;
+    options.versionRequested = true;
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
+
+    options = messageOptions(QStringLiteral("weather"));
+    settings.setOpenUrlsEnabled(false);
+    settings.setClickingEnabled(false);
+    settings.setFormsEnabled(false);
+    settings.setDownloadsEnabled(false);
+    settings.setTabManagementEnabled(false);
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
+    settings.setTabManagementEnabled(true);
+    QVERIFY(cliNeedsGuiApplication(options, settings));
+}
+
+void TestCli::cliGraphicsEnvironmentRespectsDisplayAndFlags() {
+    EnvVarRestore platform("QT_QPA_PLATFORM");
+    EnvVarRestore display("DISPLAY");
+    EnvVarRestore waylandDisplay("WAYLAND_DISPLAY");
+    EnvVarRestore flags("QTWEBENGINE_CHROMIUM_FLAGS");
+#ifdef Q_OS_LINUX
+    EnvVarRestore softwareOpenGl("LIBGL_ALWAYS_SOFTWARE");
+    EnvVarRestore galliumDriver("GALLIUM_DRIVER");
+    EnvVarRestore xcbSoftwareOpenGl("QT_XCB_FORCE_SOFTWARE_OPENGL");
+    EnvVarRestore vulkanIcd("VK_ICD_FILENAMES");
+    EnvVarRestore vulkanDriverFiles("VK_DRIVER_FILES");
+    EnvVarRestore dataHome("XDG_DATA_HOME");
+    EnvVarRestore dataDirs("XDG_DATA_DIRS");
+    EnvVarRestore fontconfig("FONTCONFIG_FILE");
+    EnvVarRestore cacheHome("XDG_CACHE_HOME");
+    QString fallbackFontconfig;
+#endif
+
+    qunsetenv("QT_QPA_PLATFORM");
+    qunsetenv("DISPLAY");
+    qunsetenv("WAYLAND_DISPLAY");
+    qunsetenv("QTWEBENGINE_CHROMIUM_FLAGS");
+#ifdef Q_OS_LINUX
+    qunsetenv("LIBGL_ALWAYS_SOFTWARE");
+    qunsetenv("GALLIUM_DRIVER");
+    qunsetenv("QT_XCB_FORCE_SOFTWARE_OPENGL");
+    qunsetenv("VK_ICD_FILENAMES");
+    qunsetenv("VK_DRIVER_FILES");
+    const QString icdDirectory = m_home.path() + QStringLiteral("/vulkan-data/vulkan/icd.d");
+    QVERIFY(QDir().mkpath(icdDirectory));
+    const QString icdPath = icdDirectory + QStringLiteral("/lvp_icd.x86_64.json");
+    QFile icdFile(icdPath);
+    QVERIFY(icdFile.open(QIODevice::WriteOnly));
+    QVERIFY(icdFile.write("{\"ICD\":{\"library_path\":\"libvulkan_lvp.so\"}}") > 0);
+    icdFile.close();
+    QVERIFY(QDir().mkpath(m_home.path() + QStringLiteral("/empty-system-data")));
+    qputenv("XDG_DATA_HOME", (m_home.path() + QStringLiteral("/vulkan-data")).toLocal8Bit());
+    qputenv("XDG_DATA_DIRS", (m_home.path() + QStringLiteral("/empty-system-data")).toLocal8Bit());
+    const QString missingFontconfig = m_home.path() + QStringLiteral("/missing/fonts.conf");
+    qputenv("FONTCONFIG_FILE", missingFontconfig.toLocal8Bit());
+    qputenv("XDG_CACHE_HOME", (m_home.path() + QStringLiteral("/cache")).toLocal8Bit());
+#endif
+    configureCliGraphicsEnvironment();
+    QCOMPARE(qgetenv("QT_QPA_PLATFORM"), QByteArray("offscreen"));
+    QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"), QByteArray("--disable-gpu"));
+#ifdef Q_OS_LINUX
+    QCOMPARE(qgetenv("LIBGL_ALWAYS_SOFTWARE"), QByteArray("1"));
+    QCOMPARE(qgetenv("GALLIUM_DRIVER"), QByteArray("llvmpipe"));
+    QCOMPARE(qgetenv("QT_XCB_FORCE_SOFTWARE_OPENGL"), QByteArray("1"));
+    QCOMPARE(qgetenv("VK_ICD_FILENAMES"), icdPath.toLocal8Bit());
+    QVERIFY(qgetenv("VK_DRIVER_FILES").isEmpty());
+
+    fallbackFontconfig = QString::fromLocal8Bit(qgetenv("FONTCONFIG_FILE"));
+    QVERIFY(!fallbackFontconfig.isEmpty());
+    QVERIFY(fallbackFontconfig != missingFontconfig);
+    QVERIFY(fallbackFontconfig.startsWith(m_home.path()));
+    QFile file(fallbackFontconfig);
+    QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString contents = QString::fromUtf8(file.readAll());
+    QVERIFY(contents.contains(QStringLiteral("<fontconfig>")));
+    QVERIFY(contents.contains(QStringLiteral("<cachedir>")));
+#endif
+
+    qunsetenv("QT_QPA_PLATFORM");
+    qputenv("DISPLAY", ":42");
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox");
+#ifdef Q_OS_LINUX
+    qunsetenv("LIBGL_ALWAYS_SOFTWARE");
+    qunsetenv("GALLIUM_DRIVER");
+    qunsetenv("QT_XCB_FORCE_SOFTWARE_OPENGL");
+#endif
+    configureCliGraphicsEnvironment();
+    QVERIFY(qgetenv("QT_QPA_PLATFORM").isEmpty());
+    QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"),
+             QByteArray("--no-sandbox --disable-gpu-compositing"));
+#ifdef Q_OS_LINUX
+    QVERIFY(qgetenv("LIBGL_ALWAYS_SOFTWARE").isEmpty());
+    QVERIFY(qgetenv("GALLIUM_DRIVER").isEmpty());
+    QVERIFY(qgetenv("QT_XCB_FORCE_SOFTWARE_OPENGL").isEmpty());
+    QCOMPARE(qgetenv("FONTCONFIG_FILE"), fallbackFontconfig.toLocal8Bit());
+#endif
+    configureCliGraphicsEnvironment();
+    QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"),
+             QByteArray("--no-sandbox --disable-gpu-compositing"));
+
+    qunsetenv("DISPLAY");
+    qputenv("WAYLAND_DISPLAY", "wayland-0");
+    configureCliGraphicsEnvironment();
+    QCOMPARE(qgetenv("QT_QPA_PLATFORM"), QByteArray("wayland"));
+
+    qunsetenv("WAYLAND_DISPLAY");
+    qputenv("QT_QPA_PLATFORM", "minimal");
+#ifdef Q_OS_LINUX
+    qputenv("LIBGL_ALWAYS_SOFTWARE", "0");
+    qputenv("GALLIUM_DRIVER", "custom");
+    qputenv("VK_ICD_FILENAMES", "/custom/vulkan.json");
+#endif
+    configureCliGraphicsEnvironment();
+    QCOMPARE(qgetenv("QT_QPA_PLATFORM"), QByteArray("minimal"));
+#ifdef Q_OS_LINUX
+    QCOMPARE(qgetenv("LIBGL_ALWAYS_SOFTWARE"), QByteArray("0"));
+    QCOMPARE(qgetenv("GALLIUM_DRIVER"), QByteArray("custom"));
+    QCOMPARE(qgetenv("VK_ICD_FILENAMES"), QByteArray("/custom/vulkan.json"));
+
+    qunsetenv("VK_ICD_FILENAMES");
+    qputenv("VK_DRIVER_FILES", "/custom/driver.json");
+    configureCliGraphicsEnvironment();
+    QVERIFY(qgetenv("VK_ICD_FILENAMES").isEmpty());
+    QCOMPARE(qgetenv("VK_DRIVER_FILES"), QByteArray("/custom/driver.json"));
+#endif
+
+    qputenv("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu");
+    configureCliGraphicsEnvironment();
+    QCOMPARE(qgetenv("QTWEBENGINE_CHROMIUM_FLAGS"), QByteArray("--disable-gpu"));
+}
+
 void TestCli::formatTextOutput() {
     Message message;
     message.role = Role::Assistant;
@@ -642,6 +824,7 @@ void TestCli::runnerBuiltinToolRoundTrip() {
     FakeState state;
     state.toolCalls = {first, second};
     state.toolReply = QStringLiteral("Built-in answer");
+    state.chunked = true;
     FakeBuiltinProvider provider;
     QJsonObject function;
     function.insert(QStringLiteral("name"), QStringLiteral("builtin__browser_open"));
@@ -651,6 +834,7 @@ void TestCli::runnerBuiltinToolRoundTrip() {
     provider.tools.append(tool);
 
     QString outString;
+    state.output = &outString;
     QString errString;
     QTextStream out(&outString);
     QTextStream err(&errString);
@@ -662,6 +846,9 @@ void TestCli::runnerBuiltinToolRoundTrip() {
 
     QCOMPARE(runner.run(), 0);
     QCOMPARE(outString, QStringLiteral("Built-in answer\n"));
+    QVERIFY(!state.outputAfterFirstChunk.isEmpty());
+    QVERIFY(state.outputAfterFirstChunk.size() < outString.size());
+    QVERIFY(outString.startsWith(state.outputAfterFirstChunk));
     QCOMPARE(state.sendCount, 2);
     QCOMPARE(state.lastHistorySize, 5);
     QCOMPARE(provider.calls.size(), 2);
@@ -680,48 +867,55 @@ void TestCli::runnerBuiltinToolRoundTrip() {
     QCOMPARE(messages.at(3).role, QStringLiteral("tool"));
 }
 
-void TestCli::runnerAddsNewlineAfterEachAssistantMessage() {
-    QTemporaryDir dir;
-    QVERIFY(dir.isValid());
-    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
-    const QString backendId = makeDatabaseWithBackend(dbPath);
-    QVERIFY(!backendId.isEmpty());
-    setCliDefault(backendId, QStringLiteral("fake-model"));
+void TestCli::runnerStreamsVisibleToolRoundOutput() {
+    for (bool newMessagePerRound : {false, true}) {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+        const QString backendId = makeDatabaseWithBackend(dbPath);
+        QVERIFY(!backendId.isEmpty());
+        setCliDefault(backendId, QStringLiteral("fake-model"));
 
-    ToolCall call;
-    call.id = QStringLiteral("call-new-line");
-    call.name = QStringLiteral("builtin__browser_list_tabs");
-    FakeState state;
-    state.newMessagePerRound = true;
-    state.reply = QStringLiteral("First answer");
-    state.toolReply = QStringLiteral("Second answer");
-    state.toolCalls = {call};
-    FakeBuiltinProvider provider;
+        ToolCall call;
+        call.id = QStringLiteral("call-new-line");
+        call.name = QStringLiteral("builtin__browser_list_tabs");
+        FakeState state;
+        state.newMessagePerRound = newMessagePerRound;
+        state.reply = QStringLiteral("First answer");
+        state.toolReply = QStringLiteral("Second answer");
+        state.toolCalls = {call};
+        FakeBuiltinProvider provider;
 
-    QString outString;
-    state.output = &outString;
-    QString errString;
-    QTextStream out(&outString);
-    QTextStream err(&errString);
-    CliRunner runner(messageOptions(QStringLiteral("Use the browser")), dbPath, &out, &err);
-    runner.setBuiltinToolProvider(&provider);
-    runner.backendFactory = [&state](const BackendConfig &config) {
-        return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
-    };
+        QString outString;
+        state.output = &outString;
+        QString errString;
+        QTextStream out(&outString);
+        QTextStream err(&errString);
+        CliRunner runner(messageOptions(QStringLiteral("Use the browser")), dbPath, &out, &err);
+        runner.setBuiltinToolProvider(&provider);
+        runner.backendFactory = [&state](const BackendConfig &config) {
+            return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+        };
 
-    QCOMPARE(runner.run(), 0);
-    QCOMPARE(outString, QStringLiteral("First answer\nSecond answer\n"));
-    QCOMPARE(state.outputAtSecondRound, QStringLiteral("First answer\n"));
-    QCOMPARE(state.sendCount, 2);
-    QCOMPARE(provider.calls.size(), 1);
+        QCOMPARE(runner.run(), 0);
+        QCOMPARE(outString, QStringLiteral("First answer\nSecond answer\n"));
+        QCOMPARE(state.outputAtSecondRound, QStringLiteral("First answer\n"));
+        QCOMPARE(state.sendCount, 2);
+        QCOMPARE(provider.calls.size(), 1);
 
-    ChatDatabase db;
-    QVERIFY(db.open(dbPath));
-    const QVector<StoredMessage> messages = db.messagesForSession(db.loadSessions().first().id);
-    QCOMPARE(messages.size(), 4);
-    QCOMPARE(messages.at(1).content, QStringLiteral("First answer"));
-    QCOMPARE(messages.at(3).content, QStringLiteral("Second answer"));
-    QVERIFY(messages.at(1).id != messages.at(3).id);
+        ChatDatabase db;
+        QVERIFY(db.open(dbPath));
+        const QVector<StoredMessage> messages = db.messagesForSession(db.loadSessions().first().id);
+        if (newMessagePerRound) {
+            QCOMPARE(messages.size(), 4);
+            QCOMPARE(messages.at(1).content, QStringLiteral("First answer"));
+            QCOMPARE(messages.at(3).content, QStringLiteral("Second answer"));
+            QVERIFY(messages.at(1).id != messages.at(3).id);
+        } else {
+            QCOMPARE(messages.size(), 3);
+            QCOMPARE(messages.at(1).content, QStringLiteral("First answerSecond answer"));
+        }
+    }
 }
 
 void TestCli::runnerMarkdownOmitsThinking() {
@@ -753,7 +947,7 @@ void TestCli::runnerMarkdownOmitsThinking() {
     }
 }
 
-void TestCli::runnerMarkdownOmitsToolCallNewlines() {
+void TestCli::runnerMarkdownOmitsUnstreamedToolRounds() {
     for (bool terminal : {false, true}) {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -766,7 +960,8 @@ void TestCli::runnerMarkdownOmitsToolCallNewlines() {
         call.id = QStringLiteral("call-markdown");
         call.name = QStringLiteral("builtin__browser_list_tabs");
         FakeState state;
-        state.newMessagePerRound = true;
+        state.toolRounds = 3;
+        state.reasoning = QStringLiteral("Hidden thinking");
         state.contentWithoutTokens = true;
         state.reply = QStringLiteral("Hidden tool call text");
         state.toolReply = QStringLiteral("Visible answer");
@@ -781,17 +976,21 @@ void TestCli::runnerMarkdownOmitsToolCallNewlines() {
         CliRunner runner(options, dbPath, &out, &err);
         runner.setBuiltinToolProvider(&provider);
         runner.terminalOutput = terminal;
+        runner.colorOutput = false;
         runner.backendFactory = [&state](const BackendConfig &config) {
             return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
         };
 
         QCOMPARE(runner.run(), 0);
-        QVERIFY(!outString.startsWith(QLatin1Char('\n')));
-        QVERIFY(outString.contains(QStringLiteral("Visible answer")));
+        QCOMPARE(state.sendCount, 4);
+        QCOMPARE(provider.calls.size(), 3);
+        QVERIFY(!outString.contains(QStringLiteral("Hidden thinking")));
         QVERIFY(!outString.contains(QStringLiteral("Hidden tool call text")));
         QVERIFY(!outString.contains(QStringLiteral("builtin__browser")));
-        if (!terminal)
-            QCOMPARE(outString, QStringLiteral("Visible answer\n"));
+        const QString expected = terminal ? QString::fromUtf8(renderMarkdownTerminal(
+                                                QStringLiteral("Visible answer"), {.color = false}))
+                                          : QStringLiteral("Visible answer\n");
+        QCOMPARE(outString, expected);
     }
 }
 
@@ -816,6 +1015,128 @@ void TestCli::runnerJsonFormat() {
     QCOMPARE(object.value(QStringLiteral("sessionId")).toString(), sessionId);
     QCOMPARE(object.value(QStringLiteral("model")).toString(), QStringLiteral("fake-model"));
     QCOMPARE(object.value(QStringLiteral("role")).toString(), QStringLiteral("assistant"));
+}
+
+void TestCli::runnerJsonOmitsIntermediateToolRounds() {
+    for (bool newMessagePerRound : {false, true}) {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+        const QString backendId = makeDatabaseWithBackend(dbPath);
+        QVERIFY(!backendId.isEmpty());
+        setCliDefault(backendId, QStringLiteral("fake-model"));
+
+        ToolCall call;
+        call.id = QStringLiteral("call-json");
+        call.name = QStringLiteral("builtin__browser_list_tabs");
+        FakeState state;
+        state.newMessagePerRound = newMessagePerRound;
+        state.reply = QStringLiteral("Hidden tool call text");
+        state.toolReply = QStringLiteral("Visible answer");
+        state.toolCalls = {call};
+        FakeBuiltinProvider provider;
+        QString outString;
+        QString errString;
+        QTextStream out(&outString);
+        QTextStream err(&errString);
+        CliRunner runner(jsonMessageOptions(QStringLiteral("Use the browser")), dbPath, &out, &err);
+        runner.setBuiltinToolProvider(&provider);
+        runner.backendFactory = [&state](const BackendConfig &config) {
+            return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+        };
+
+        QCOMPARE(runner.run(), 0);
+        const QJsonObject object = QJsonDocument::fromJson(outString.toUtf8()).object();
+        QCOMPARE(object.value(QStringLiteral("content")).toString(),
+                 QStringLiteral("Visible answer"));
+        QVERIFY(!outString.contains(QStringLiteral("Hidden tool call text")));
+    }
+}
+
+void TestCli::runnerOmitsEmptyFinalToolRound() {
+    for (bool newMessagePerRound : {false, true}) {
+        for (bool terminal : {false, true}) {
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+            const QString backendId = makeDatabaseWithBackend(dbPath);
+            QVERIFY(!backendId.isEmpty());
+            setCliDefault(backendId, QStringLiteral("fake-model"));
+
+            ToolCall call;
+            call.id = QStringLiteral("call-empty");
+            call.name = QStringLiteral("builtin__browser_list_tabs");
+            FakeState state;
+            state.newMessagePerRound = newMessagePerRound;
+            state.contentWithoutTokens = true;
+            state.reply = QStringLiteral("Hidden tool call text");
+            state.suppressReply = true;
+            state.toolCalls = {call};
+            FakeBuiltinProvider provider;
+            CliOptions options = messageOptions(QStringLiteral("Use the browser"));
+            options.format = QStringLiteral("markdown");
+            QString outString;
+            QString errString;
+            QTextStream out(&outString);
+            QTextStream err(&errString);
+            CliRunner runner(options, dbPath, &out, &err);
+            runner.setBuiltinToolProvider(&provider);
+            runner.terminalOutput = terminal;
+            runner.backendFactory = [&state](const BackendConfig &config) {
+                return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+            };
+
+            QCOMPARE(runner.run(), 0);
+            QVERIFY2(outString.isEmpty(), qPrintable(outString));
+        }
+    }
+}
+
+void TestCli::runnerDoesNotAddNewlineForEmptyToolRounds() {
+    for (bool newMessagePerRound : {false, true}) {
+        for (bool terminal : {false, true}) {
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+            const QString backendId = makeDatabaseWithBackend(dbPath);
+            QVERIFY(!backendId.isEmpty());
+            setCliDefault(backendId, QStringLiteral("fake-model"));
+
+            ToolCall call;
+            call.id = QStringLiteral("call-empty-round");
+            call.name = QStringLiteral("builtin__browser_list_tabs");
+            FakeState state;
+            state.newMessagePerRound = newMessagePerRound;
+            state.toolRounds = 3;
+            state.silentToolRound = 2;
+            state.reply = QStringLiteral("Visible tool round");
+            state.suppressReply = true;
+            state.toolCalls = {call};
+            FakeBuiltinProvider provider;
+            CliOptions options = messageOptions(QStringLiteral("Use the browser"));
+            options.format = QStringLiteral("markdown");
+            QString outString;
+            QString errString;
+            QTextStream out(&outString);
+            QTextStream err(&errString);
+            CliRunner runner(options, dbPath, &out, &err);
+            runner.setBuiltinToolProvider(&provider);
+            runner.terminalOutput = terminal;
+            runner.colorOutput = false;
+            runner.backendFactory = [&state](const BackendConfig &config) {
+                return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
+            };
+
+            QCOMPARE(runner.run(), 0);
+            QCOMPARE(state.sendCount, 4);
+            const QString rendered =
+                QString::fromUtf8(renderMarkdownTerminal(state.reply, {.color = false}));
+            const QString expected =
+                terminal ? rendered + rendered
+                         : state.reply + QStringLiteral("\n") + state.reply + QStringLiteral("\n");
+            QCOMPARE(outString, expected);
+        }
+    }
 }
 
 void TestCli::runnerReasoningExcludedFromOutput() {
@@ -1453,15 +1774,20 @@ void TestCli::runnerMarkdownTerminalStreamsChunks() {
     FakeState state;
     state.reply = QStringLiteral("# Answer\n\nSome **bold** and `code` reply\n");
     state.chunked = true;
+    state.output = &outString;
+    FakeBuiltinProvider provider;
     CliOptions options = messageOptions(QStringLiteral("hi"));
     options.format = QStringLiteral("markdown");
     CliRunner runner(options, dbPath, &out, &err);
+    runner.setBuiltinToolProvider(&provider);
     runner.terminalOutput = true;
     runner.colorOutput = true;
     runner.backendFactory = [&state](const BackendConfig &config) {
         return std::unique_ptr<IBackend>(new FakeBackend(config, &state));
     };
     QCOMPARE(runner.run(), 0);
+    QVERIFY(state.outputAfterFirstChunk.contains(QStringLiteral("Answer")));
+    QVERIFY(!state.outputAfterFirstChunk.contains(QStringLiteral("bold")));
     QVERIFY(outString.contains(QStringLiteral("\x1b[")));
     QVERIFY(outString.contains(QStringLiteral("Answer")));
     QVERIFY(outString.contains(QStringLiteral("bold")));

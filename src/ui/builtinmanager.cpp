@@ -92,7 +92,7 @@ BuiltinManager::SessionState *BuiltinManager::ensureSession(ChatSession *session
         return state;
 
     auto *state = new SessionState();
-    state->view = new BrowserView(m_settings);
+    state->view = new BrowserView(m_settings, nullptr, m_headless);
     m_sessions.insert(id, state);
     m_browserStack->addWidget(state->view);
     connect(state->view, &BrowserView::showRequested, this,

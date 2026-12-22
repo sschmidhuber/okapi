@@ -20,6 +20,7 @@
 namespace okapi {
 
 class BackendRegistry;
+class BuiltinSettings;
 class BuiltinToolProvider;
 class IBackend;
 struct BackendConfig;
@@ -45,6 +46,10 @@ struct CliOptions {
 // fills \p error on usage errors (unknown option, invalid format, ...).
 [[nodiscard]] bool parseCliArguments(const QStringList &arguments, CliOptions &options,
                                      QString &error);
+
+[[nodiscard]] bool cliNeedsGuiApplication(const CliOptions &options,
+                                          const BuiltinSettings &settings);
+void configureCliGraphicsEnvironment();
 
 // The full --help text: usage, options, and the arguments with the commands
 // (chats, models, session) listed below "message".
@@ -189,7 +194,9 @@ private:
     // Streaming markdown renderer output (terminalMarkdown() mode).
     void feedMarkdownDelta(const QString &delta);
     void finishMarkdownStream();
+    void resetMarkdownStream();
     void writeNewRendered();
+    void writeAnswerOutput(const QString &text);
     [[nodiscard]] QString messageContent(const QUuid &messageId) const;
     void quitLoop(int exitCode);
 
@@ -210,6 +217,9 @@ private:
     QString m_model;
     QUuid m_streamedMessageId;
     qsizetype m_streamedLength = 0;
+    qsizetype m_roundContentOffset = 0;
+    bool m_roundHasVisibleOutput = false;
+    bool m_answerEndsNewline = true;
     int m_streamedTokens = 0;
     QDateTime m_firstToken;
     QEventLoop *m_loop = nullptr;

@@ -11,11 +11,16 @@
 #include "ui/builtinmanager.h"
 
 #include <QApplication>
+#include <QCoreApplication>
 #include <QDir>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStyleFactory>
 #include <QUrl>
+
+#include <cstddef>
+#include <memory>
+#include <span>
 
 namespace {
 
@@ -99,6 +104,18 @@ void applyDesktopStyle(QApplication &app) {
         QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
 }
 
+void setApplicationMetadata() {
+    QCoreApplication::setApplicationName(QStringLiteral("okapi"));
+    QCoreApplication::setOrganizationName(QStringLiteral("sschmidhuber"));
+    QCoreApplication::setApplicationVersion(QStringLiteral(OKAPI_VERSION));
+}
+
+void initializeApplication() {
+    setApplicationMetadata();
+    if (qEnvironmentVariableIsSet("OKAPI_E2E_MOCK_BACKEND"))
+        seedE2eMockBackend();
+}
+
 } // namespace
 
 int main(int argc, char *argv[]) {
@@ -107,20 +124,32 @@ int main(int argc, char *argv[]) {
     // Both modes share the same application/organization name, so the CLI
     // reads and writes the same database and config as the GUI.
     const bool cliMode = argc > 1;
-    if (cliMode && qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
-        qputenv("QT_QPA_PLATFORM", "offscreen");
+    std::unique_ptr<okapi::BuiltinSettings> cliSettings;
+    if (cliMode) {
+        setApplicationMetadata();
+        QStringList arguments;
+        arguments.reserve(argc - 1);
+        const std::span<char *> rawArguments(argv, static_cast<std::size_t>(argc));
+        for (const char *argument : rawArguments.subspan(1))
+            arguments.append(QString::fromLocal8Bit(argument));
+        okapi::CliOptions options;
+        QString error;
+        const bool parsed = okapi::parseCliArguments(arguments, options, error);
+        cliSettings = std::make_unique<okapi::BuiltinSettings>();
+        QSettings settings(okapi::defaultConfigPath(), QSettings::IniFormat);
+        cliSettings->load(settings);
+        if (!parsed || !okapi::cliNeedsGuiApplication(options, *cliSettings)) {
+            QCoreApplication app(argc, argv);
+            initializeApplication();
+            return okapi::runCli();
+        }
+        okapi::configureCliGraphicsEnvironment();
+    }
 
     QApplication app(argc, argv);
-    QApplication::setApplicationName(QStringLiteral("okapi"));
-    QApplication::setOrganizationName(QStringLiteral("sschmidhuber"));
-    QApplication::setApplicationVersion(QStringLiteral(OKAPI_VERSION));
-    if (qEnvironmentVariableIsSet("OKAPI_E2E_MOCK_BACKEND"))
-        seedE2eMockBackend();
+    initializeApplication();
     if (cliMode) {
-        okapi::BuiltinSettings builtinSettings;
-        QSettings settings(okapi::defaultConfigPath(), QSettings::IniFormat);
-        builtinSettings.load(settings);
-        okapi::BuiltinManager builtinManager(&builtinSettings);
+        okapi::BuiltinManager builtinManager(cliSettings.get());
         builtinManager.setHeadless(true);
         return okapi::runCli(&builtinManager);
     }

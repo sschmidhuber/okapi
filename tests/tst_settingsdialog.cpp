@@ -39,6 +39,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTextBrowser>
 #include <QTimer>
 #include <QUrl>
 #include <QWebEnginePage>
@@ -108,6 +109,8 @@ private slots:
     void systemPromptPageFillsTabArea();
     void initialTabBuiltOnShowNotInCtor();
     void webPreviewIsANativeWindow();
+    void previewBackendMatchesPlatform();
+    void markdownPreviewFallbackRendersLive();
 
 private:
     SettingsDialog *makeDialog();
@@ -369,7 +372,8 @@ void TestSettingsDialog::sidebarKeepsMaxWidthWhenDialogGrows() {
 }
 
 int main(int argc, char *argv[]) {
-    qputenv("QT_QPA_PLATFORM", "offscreen");
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
     // WebEngine needs these flags in containers without a user namespace
     // (e.g. the sandbox); harmless on a normal desktop runner.
     if (qEnvironmentVariableIsEmpty("QTWEBENGINE_CHROMIUM_FLAGS"))
@@ -636,13 +640,11 @@ void TestSettingsDialog::initialTabBuiltOnShowNotInCtor() {
     QVERIFY(dialog->findChild<SystemPromptPage *>());
 }
 
-// The web preview must be a native child window before the dialog is shown:
-// Qt otherwise re-creates the dialog's native window as soon as the preview
-// becomes visible. The window manager places that new window by its own
-// policy (with two monitors the settings dialog opened on the other screen),
-// and selecting the System Prompt tab in an already open dialog left the
-// modal dialog unresponsive under X11/AT-SPI.
+// On platforms using the WebEngine preview, it must be a native child window
+// before the dialog is shown to avoid the X11 window-recreation freeze.
 void TestSettingsDialog::webPreviewIsANativeWindow() {
+    if (!SystemPromptPage::shouldUseWebEnginePreview(QGuiApplication::platformName()))
+        QSKIP("Wayland uses the non-native Markdown preview");
     std::unique_ptr<SettingsDialog> dialog(makeDialog());
     dialog->show();
     QVERIFY(QTest::qWaitForWindowExposed(dialog.get()));
@@ -651,6 +653,72 @@ void TestSettingsDialog::webPreviewIsANativeWindow() {
     auto *preview = page->findChild<QWebEngineView *>(QStringLiteral("preview"));
     QVERIFY(preview);
     QVERIFY(preview->testAttribute(Qt::WA_NativeWindow));
+}
+
+void TestSettingsDialog::previewBackendMatchesPlatform() {
+    SystemPrompt prompt;
+    UiSettings uiSettings;
+    SystemPromptPage page(&prompt, &uiSettings);
+    auto *webPreview = page.findChild<QWebEngineView *>(QStringLiteral("preview"));
+    auto *markdownPreview = page.findChild<QTextBrowser *>(QStringLiteral("markdownPreview"));
+    QVERIFY(webPreview && markdownPreview);
+
+    const bool useWebEngine =
+        SystemPromptPage::shouldUseWebEnginePreview(QGuiApplication::platformName());
+    QCOMPARE(webPreview->isHidden(), !useWebEngine);
+    QCOMPARE(markdownPreview->isHidden(), useWebEngine);
+    QVERIFY(SystemPromptPage::shouldUseWebEnginePreview(QStringLiteral("xcb")));
+    QVERIFY(SystemPromptPage::shouldUseWebEnginePreview(QStringLiteral("offscreen")));
+    QVERIFY(!SystemPromptPage::shouldUseWebEnginePreview(QStringLiteral("wayland")));
+    QVERIFY(!SystemPromptPage::shouldUseWebEnginePreview(QStringLiteral("wayland-egl")));
+}
+
+void TestSettingsDialog::markdownPreviewFallbackRendersLive() {
+    SystemPrompt prompt;
+    prompt.setText(QStringLiteral(
+        "# Title & <b>raw</b>\n\n> Quoted **text**\n\nSome **bold** text with {{date}}"));
+    UiSettings uiSettings;
+    SystemPromptPage page(&prompt, &uiSettings);
+    page.useMarkdownPreviewForTest();
+    auto *webPreview = page.findChild<QWebEngineView *>(QStringLiteral("preview"));
+    auto *markdownPreview = page.findChild<QTextBrowser *>(QStringLiteral("markdownPreview"));
+    auto *editor = page.findChild<QPlainTextEdit *>(QStringLiteral("editor"));
+    QVERIFY(webPreview && markdownPreview && editor);
+    QVERIFY(webPreview->isHidden());
+    QVERIFY(!markdownPreview->isHidden());
+
+    page.resize(800, 500);
+    page.show();
+    QCOMPARE(webPreview->url(), QUrl());
+    QVERIFY(!webPreview->testAttribute(Qt::WA_NativeWindow));
+    for (QObject *object : webPreview->children()) {
+        if (auto *widget = qobject_cast<QWidget *>(object))
+            QVERIFY(!widget->testAttribute(Qt::WA_NativeWindow));
+    }
+    const QString initial = markdownPreview->toPlainText();
+    QVERIFY(initial.contains(QStringLiteral("Title & <b>raw</b>")));
+    QVERIFY(initial.contains(QStringLiteral("Title")));
+    QVERIFY(initial.contains(QStringLiteral("Quoted text")));
+    QVERIFY(initial.contains(QStringLiteral("bold")));
+    QVERIFY(!initial.contains(QStringLiteral("**")));
+    QVERIFY(!initial.contains(QStringLiteral("{{")));
+
+    editor->setPlainText(QStringLiteral("Plain line\n\n- bullet **x**"));
+    const QString updated = markdownPreview->toPlainText();
+    QVERIFY(updated.contains(QStringLiteral("Plain line")));
+    QVERIFY(updated.contains(QStringLiteral("bullet x")));
+    QVERIFY(!updated.contains(QStringLiteral("Title")));
+    QVERIFY(!updated.contains(QStringLiteral("**")));
+
+    const QPalette originalPalette = QGuiApplication::palette();
+    QPalette changedPalette = originalPalette;
+    const QColor baseColor(12, 34, 56);
+    changedPalette.setColor(QPalette::Base, baseColor);
+    QGuiApplication::setPalette(changedPalette);
+    QCoreApplication::processEvents();
+    const QColor previewBaseColor = markdownPreview->palette().color(QPalette::Base);
+    QGuiApplication::setPalette(originalPalette);
+    QCOMPARE(previewBaseColor, baseColor);
 }
 
 // Inside the real settings dialog the system prompt page must fill the tab
