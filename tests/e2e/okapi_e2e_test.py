@@ -421,9 +421,17 @@ class OkapiE2E(unittest.TestCase):
                 " and contains(@states, 'showing')]"
             ).click()
             self.wait_for(
+                "//dialog[@name='Settings']//list"
+                "[@name='Built-in tools' and contains(@states, 'showing')]"
+            )
+            self._press_key("\ue004")
+            self._press_key("\ue015")
+            self._press_key("\ue004")
+            self._press_key("\ue015")
+            self.wait_for(
                 "//dialog[@name='Settings']//list_item"
-                "[@name='Browser' and contains(@states, 'showing')]"
-            ).click()
+                "[@name='Browser' and contains(@states, 'selected')]"
+            )
             assistant = self.wait_for(
                 "//dialog[@name='Settings']//check_box"
                 "[@name='Allow the Okapi assistant to use the browser'"
