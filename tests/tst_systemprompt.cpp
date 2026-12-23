@@ -1,5 +1,7 @@
 #include "core/systemprompt.h"
 
+#include "core/builtinsettings.h"
+
 #include <QLocale>
 #include <QSettings>
 #include <QSysInfo>
@@ -17,6 +19,8 @@ private slots:
     void substituteLeavesUnknownFieldsIntact();
     void substituteLeavesTimeFieldIntact();
     void substituteIsCaseInsensitive();
+    void substituteReplacesFilePermissions();
+    void substitutedUsesCurrentFilePermissions();
     void loadSaveRoundtrip();
     void loadFallsBackToDefault();
 };
@@ -27,6 +31,7 @@ void TestSystemPrompt::defaultTemplateContainsSupportedFields() {
     QVERIFY(!templ.contains(QStringLiteral("{{time}}")));
     QVERIFY(templ.contains(QStringLiteral("{{language}}")));
     QVERIFY(templ.contains(QStringLiteral("{{os}}")));
+    QVERIFY(templ.contains(QStringLiteral("{{file_permissions}}")));
     QVERIFY(templ.contains(QStringLiteral("Time tool")));
 }
 
@@ -59,9 +64,45 @@ void TestSystemPrompt::substituteLeavesTimeFieldIntact() {
 }
 
 void TestSystemPrompt::substituteIsCaseInsensitive() {
-    const QString out = SystemPrompt::substitute(QStringLiteral("{{DATE}} {{Os}}"),
-                                                 QDateTime(QDate(2026, 1, 1), QTime(0, 0)));
+    const QString out =
+        SystemPrompt::substitute(QStringLiteral("{{DATE}} {{Os}} {{FILE_PERMISSIONS}}"),
+                                 QDateTime(QDate(2026, 1, 1), QTime(0, 0)));
     QVERIFY(!out.contains(QStringLiteral("{{")));
+    QVERIFY(out.contains(QStringLiteral("No file permission information")));
+}
+
+void TestSystemPrompt::substituteReplacesFilePermissions() {
+    BuiltinSettings settings;
+    settings.setReadDirectories({QStringLiteral("/read"), QStringLiteral("/shared")});
+    settings.setReadWriteDirectories({QStringLiteral("/write")});
+    const QDateTime now(QDate(2026, 1, 1), QTime(0, 0));
+    QString out = SystemPrompt::substitute(QStringLiteral("{{file_permissions}}"), now, &settings);
+    QVERIFY(out.contains(QStringLiteral("Read directories: /read, /shared")));
+    QVERIFY(out.contains(QStringLiteral("Read/write directories: /write")));
+    QVERIFY(out.contains(QStringLiteral("Read/write directories are also readable")));
+    QVERIFY(!out.contains(QStringLiteral("{{")));
+
+    settings.setReadDirectories({});
+    settings.setReadWriteDirectories({});
+    out = SystemPrompt::substitute(QStringLiteral("{{FILE_PERMISSIONS}}"), now, &settings);
+    QVERIFY(out.contains(QStringLiteral("Read directories: none")));
+    QVERIFY(out.contains(QStringLiteral("Read/write directories: none")));
+}
+
+void TestSystemPrompt::substitutedUsesCurrentFilePermissions() {
+    BuiltinSettings settings;
+    settings.setReadDirectories({QStringLiteral("/first")});
+    SystemPrompt prompt;
+    prompt.setBuiltinSettings(&settings);
+    prompt.setText(QStringLiteral("{{file_permissions}}"));
+    QVERIFY(prompt.substituted().contains(QStringLiteral("/first")));
+
+    settings.setReadDirectories({QStringLiteral("/second")});
+    settings.setReadWriteDirectories({QStringLiteral("/write")});
+    const QString out = prompt.substituted();
+    QVERIFY(out.contains(QStringLiteral("/second")));
+    QVERIFY(out.contains(QStringLiteral("/write")));
+    QVERIFY(!out.contains(QStringLiteral("/first")));
 }
 
 void TestSystemPrompt::loadSaveRoundtrip() {

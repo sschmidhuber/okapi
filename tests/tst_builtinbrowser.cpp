@@ -1,4 +1,5 @@
 #include "core/builtinsettings.h"
+#include "core/builtintoolcatalog.h"
 #include "core/chatsession.h"
 #include "ui/browserview.h"
 #include "ui/builtinmanager.h"
@@ -8,6 +9,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -146,11 +148,13 @@ private slots:
     void clickAndEnterDataOperateOnPage();
     void nativeFormControlsOperateOnPage();
     void downloadUsesConfiguredDirectory();
+    void downloadRejectsDirectoryWithoutWritePermission();
     void headlessToolsOnlyShowOnRequest();
     void multipleTabsCanBeManagedIndependently();
     void managerControlsSchemasAndErrors();
     void managerHeadlessModeOmitsBrowserPanel();
     void managerDelegatesTimeTool();
+    void managerDelegatesFileTools();
     void managerAppendsBrowserResults();
     void managerKeepsChatBrowsersIndependent();
 
@@ -487,6 +491,7 @@ void TestBuiltinBrowser::downloadUsesConfiguredDirectory() {
     QVERIFY(dir.isValid());
     BuiltinSettings settings;
     settings.setDownloadDirectory(dir.path());
+    settings.setReadWriteDirectories({dir.path()});
     BrowserView view(&settings);
     QSignalSpy showSpy(&view, &BrowserView::showRequested);
     const BrowserResult result = awaitResult([&](BrowserView::ResultCallback callback) {
@@ -500,6 +505,25 @@ void TestBuiltinBrowser::downloadUsesConfiguredDirectory() {
     QCOMPARE(file.readAll(), QByteArray("download payload"));
     QVERIFY(result.text.contains(file.fileName()));
     QCOMPARE(showSpy.count(), 0);
+}
+
+void TestBuiltinBrowser::downloadRejectsDirectoryWithoutWritePermission() {
+    if (!httpRenderingAvailable())
+        QSKIP("Plain Qt WebEngine cannot render loopback HTTP in this environment");
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    BuiltinSettings settings;
+    settings.setReadDirectories({});
+    settings.setReadWriteDirectories({});
+    settings.setDownloadDirectory(dir.path());
+    BrowserView view(&settings);
+    const BrowserResult result = awaitResult([&](BrowserView::ResultCallback callback) {
+        view.download(url(QStringLiteral("/file.txt")), QStringLiteral("denied.txt"),
+                      std::move(callback));
+    });
+    QVERIFY(!result.success);
+    QVERIFY(result.error.contains(QStringLiteral("Access denied")));
+    QVERIFY(!QFileInfo::exists(dir.filePath(QStringLiteral("denied.txt"))));
 }
 
 void TestBuiltinBrowser::headlessToolsOnlyShowOnRequest() {
@@ -618,12 +642,15 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     const QJsonArray tools = manager.availableTools();
     QCOMPARE(tools.size(), 11);
     QSet<QString> names;
-    for (const auto &value : tools)
-        names.insert(value.toObject()
-                         .value(QStringLiteral("function"))
-                         .toObject()
-                         .value(QStringLiteral("name"))
-                         .toString());
+    for (const auto &value : tools) {
+        const QString name = value.toObject()
+                                 .value(QStringLiteral("function"))
+                                 .toObject()
+                                 .value(QStringLiteral("name"))
+                                 .toString();
+        names.insert(name);
+        QVERIFY(value.toObject() == BuiltinToolCatalog::tool(name));
+    }
     QVERIFY(names.contains(QStringLiteral("builtin__time")));
     QVERIFY(names.contains(QStringLiteral("builtin__follow_up")));
     QVERIFY(names.contains(QStringLiteral("builtin__browser_open")));
@@ -666,6 +693,10 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     QCOMPARE(manager.availableTools().size(), 6);
     settings.setShowBrowserEnabled(false);
     QCOMPARE(manager.availableTools().size(), 5);
+    settings.setReadFilesEnabled(true);
+    QCOMPARE(manager.availableTools().size(), 6);
+    settings.setWriteFilesEnabled(true);
+    QCOMPARE(manager.availableTools().size(), 7);
 }
 
 void TestBuiltinBrowser::managerHeadlessModeOmitsBrowserPanel() {
@@ -735,6 +766,44 @@ void TestBuiltinBrowser::managerDelegatesTimeTool() {
              QString::fromUtf8(QTimeZone::systemTimeZoneId()));
     QCOMPARE(resultSpy.count(), 1);
     QCOMPARE(resultSpy.first().at(3).toBool(), false);
+    QCOMPARE(manager.browserStack()->count(), 0);
+}
+
+void TestBuiltinBrowser::managerDelegatesFileTools() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    BuiltinSettings settings;
+    settings.setReadDirectories({dir.path()});
+    settings.setReadWriteDirectories({dir.path()});
+    settings.setReadFilesEnabled(true);
+    settings.setWriteFilesEnabled(true);
+    BuiltinManager manager(&settings);
+    manager.setHeadless(true);
+    QCOMPARE(manager.availableTools().size(), 3);
+
+    ChatSession session;
+    const QString path = dir.filePath(QStringLiteral("manager.txt"));
+    ToolCall write;
+    write.id = QStringLiteral("call-manager-write");
+    write.name = QStringLiteral("builtin__write_file");
+    write.arguments = QJsonObject{{QStringLiteral("path"), path},
+                                  {QStringLiteral("content"), QStringLiteral("manager text")},
+                                  {QStringLiteral("mode"), QStringLiteral("create")}};
+    QSignalSpy resultSpy(&manager, &BuiltinManager::toolResultReady);
+    QVERIFY(manager.executeToolCall(&session, write));
+    QCOMPARE(session.messages().size(), 1);
+    QVERIFY(session.messages().constLast().content.contains(QStringLiteral("create succeeded")));
+
+    ToolCall read;
+    read.id = QStringLiteral("call-manager-read");
+    read.name = QStringLiteral("builtin__read_file");
+    read.arguments = QJsonObject{{QStringLiteral("path"), path}};
+    QVERIFY(manager.executeToolCall(&session, read));
+    QCOMPARE(session.messages().size(), 2);
+    const QJsonObject result =
+        QJsonDocument::fromJson(session.messages().constLast().content.toUtf8()).object();
+    QCOMPARE(result.value(QStringLiteral("text")).toString(), QStringLiteral("manager text"));
+    QCOMPARE(resultSpy.count(), 2);
     QCOMPARE(manager.browserStack()->count(), 0);
 }
 

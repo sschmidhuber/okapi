@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QSettings>
 #include <QString>
+#include <QStringList>
 
 namespace okapi {
 
@@ -20,6 +21,18 @@ public:
 
     [[nodiscard]] bool followUpEnabled() const { return m_followUpEnabled; }
     void setFollowUpEnabled(bool enabled);
+
+    [[nodiscard]] bool readFilesEnabled() const { return m_readFilesEnabled; }
+    void setReadFilesEnabled(bool enabled);
+
+    [[nodiscard]] bool writeFilesEnabled() const { return m_writeFilesEnabled; }
+    void setWriteFilesEnabled(bool enabled);
+
+    [[nodiscard]] QStringList readDirectories() const { return m_readDirectories; }
+    void setReadDirectories(const QStringList &directories);
+
+    [[nodiscard]] QStringList readWriteDirectories() const { return m_readWriteDirectories; }
+    void setReadWriteDirectories(const QStringList &directories);
 
     [[nodiscard]] bool openUrlsEnabled() const { return m_openUrlsEnabled; }
     void setOpenUrlsEnabled(bool enabled);
@@ -53,12 +66,16 @@ private:
     bool m_assistantEnabled = false;
     bool m_timeEnabled = true;
     bool m_followUpEnabled = true;
+    bool m_readFilesEnabled = false;
+    bool m_writeFilesEnabled = false;
     bool m_openUrlsEnabled = true;
     bool m_clickingEnabled = true;
     bool m_formsEnabled = true;
     bool m_downloadsEnabled = true;
     bool m_tabManagementEnabled = true;
     bool m_showBrowserEnabled = true;
+    QStringList m_readDirectories;
+    QStringList m_readWriteDirectories;
     QString m_downloadDirectory;
     QString m_persistPath;
     QSettings::Format m_persistFormat = QSettings::IniFormat;

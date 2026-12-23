@@ -1,6 +1,7 @@
 #include "core/timetool.h"
 
 #include "core/builtinsettings.h"
+#include "core/builtintoolcatalog.h"
 #include "core/chatsession.h"
 #include "core/message.h"
 
@@ -25,27 +26,7 @@ bool TimeToolProvider::handlesToolCall(const QString &name) {
 QJsonArray TimeToolProvider::availableTools() const {
     if (!m_settings->timeEnabled())
         return {};
-    const QJsonObject parameters{
-        {QStringLiteral("type"), QStringLiteral("object")},
-        {QStringLiteral("properties"), QJsonObject{}},
-        {QStringLiteral("required"), QJsonArray{}},
-        {QStringLiteral("additionalProperties"), false},
-    };
-    const QJsonObject function{
-        {QStringLiteral("name"), QString::fromLatin1(kTimeTool)},
-        {
-            QStringLiteral("description"),
-            tr("Get the current local time as ISO 8601 with its UTC offset and the system "
-               "timezone."),
-        },
-        {QStringLiteral("parameters"), parameters},
-    };
-    return QJsonArray{
-        QJsonObject{
-            {QStringLiteral("type"), QStringLiteral("function")},
-            {QStringLiteral("function"), function},
-        },
-    };
+    return {BuiltinToolCatalog::tool(QString::fromLatin1(kTimeTool))};
 }
 
 bool TimeToolProvider::executeToolCall(ChatSession *session, const ToolCall &call) {

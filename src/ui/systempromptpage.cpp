@@ -123,6 +123,7 @@ void SystemPromptPage::showEvent(QShowEvent *event) {
         m_urlLoaded = true;
         m_preview->setUrl(QUrl(QStringLiteral("qrc:/resources/web/preview.html")));
     }
+    updatePreview();
 }
 
 void SystemPromptPage::onSave() {
@@ -151,7 +152,7 @@ void SystemPromptPage::applyDarkMode() {
 }
 
 void SystemPromptPage::updatePreview() {
-    const QString text = SystemPrompt::substitute(m_editor->toPlainText());
+    const QString text = m_systemPrompt->substituted(m_editor->toPlainText());
     if (m_previewBackend == PreviewBackend::Markdown) {
         QString markdown = text;
         markdown.replace(QLatin1Char('&'), QStringLiteral("&amp;"));

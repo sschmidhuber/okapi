@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/builtinprovider.h"
+#include "core/filetool.h"
 #include "core/followuptool.h"
 #include "core/message.h"
 #include "core/timetool.h"
@@ -64,6 +65,7 @@ private:
 
     BuiltinSettings *m_settings;
     TimeToolProvider m_timeToolProvider;
+    FileToolProvider m_fileToolProvider;
     FollowUpToolProvider m_followUpToolProvider;
     QStackedWidget *m_browserStack;
     QHash<QUuid, SessionState *> m_sessions;

@@ -19,7 +19,7 @@ class SystemPrompt;
 class UiSettings;
 
 // Settings page for the system prompt: edit the template (with the dynamic
-// fields {{date}}, {{language}}, {{os}}) in the left pane; the
+// fields {{date}}, {{language}}, {{os}}, {{file_permissions}}) in the left pane; the
 // right pane shows the substituted prompt rendered as Markdown in a preview,
 // updated live on every keystroke.
 class SystemPromptPage : public QWidget {

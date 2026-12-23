@@ -1,6 +1,7 @@
 #include "ui/builtinmanager.h"
 
 #include "core/builtinsettings.h"
+#include "core/builtintoolcatalog.h"
 #include "core/chatsession.h"
 #include "ui/browserview.h"
 
@@ -21,37 +22,6 @@ constexpr auto kSelectTabTool = "builtin__browser_select_tab";
 constexpr auto kListTabsTool = "builtin__browser_list_tabs";
 constexpr auto kShowTool = "builtin__browser_show";
 
-QJsonObject stringProperty(const QString &description) {
-    return QJsonObject{
-        {QStringLiteral("type"), QStringLiteral("string")},
-        {QStringLiteral("description"), description},
-    };
-}
-
-QJsonObject tabIdProperty() {
-    return stringProperty(QObject::tr("Optional stable tab ID returned by open, new_tab, or "
-                                      "list_tabs. The active tab is used when omitted."));
-}
-
-QJsonObject toolSchema(const QString &name, const QString &description,
-                       const QJsonObject &properties, const QJsonArray &required) {
-    const QJsonObject parameters{
-        {QStringLiteral("type"), QStringLiteral("object")},
-        {QStringLiteral("properties"), properties},
-        {QStringLiteral("required"), required},
-        {QStringLiteral("additionalProperties"), false},
-    };
-    const QJsonObject function{
-        {QStringLiteral("name"), name},
-        {QStringLiteral("description"), description},
-        {QStringLiteral("parameters"), parameters},
-    };
-    return QJsonObject{
-        {QStringLiteral("type"), QStringLiteral("function")},
-        {QStringLiteral("function"), function},
-    };
-}
-
 bool isTabManagementTool(const QString &name) {
     return name == QLatin1String(kNewTabTool) || name == QLatin1String(kCloseTabTool) ||
            name == QLatin1String(kSelectTabTool) || name == QLatin1String(kListTabsTool);
@@ -67,10 +37,13 @@ bool isKnownTool(const QString &name) {
 
 BuiltinManager::BuiltinManager(BuiltinSettings *settings, QObject *parent)
     : BuiltinToolProvider(parent), m_settings(settings), m_timeToolProvider(settings),
-      m_followUpToolProvider(settings), m_browserStack(new QStackedWidget()) {
+      m_fileToolProvider(settings), m_followUpToolProvider(settings),
+      m_browserStack(new QStackedWidget()) {
     m_browserStack->setObjectName(QStringLiteral("browserSessionStack"));
     connect(m_settings, &BuiltinSettings::changed, this, &BuiltinManager::toolsChanged);
     connect(&m_timeToolProvider, &BuiltinToolProvider::toolResultReady, this,
+            &BuiltinToolProvider::toolResultReady);
+    connect(&m_fileToolProvider, &BuiltinToolProvider::toolResultReady, this,
             &BuiltinToolProvider::toolResultReady);
     connect(&m_followUpToolProvider, &BuiltinToolProvider::toolResultReady, this,
             &BuiltinToolProvider::toolResultReady);
@@ -142,6 +115,9 @@ bool BuiltinManager::handlesToolCall(const QString &name) {
 
 QJsonArray BuiltinManager::availableTools() const {
     QJsonArray tools = m_timeToolProvider.availableTools();
+    const QJsonArray fileTools = m_fileToolProvider.availableTools();
+    for (const auto &tool : fileTools)
+        tools.append(tool);
     if (!m_headless) {
         const QJsonArray followUpTools = m_followUpToolProvider.availableTools();
         for (const auto &tool : followUpTools)
@@ -149,109 +125,22 @@ QJsonArray BuiltinManager::availableTools() const {
     }
     if (!m_settings->assistantEnabled())
         return tools;
-    if (m_settings->openUrlsEnabled()) {
-        tools.append(toolSchema(
-            QString::fromLatin1(kOpenTool),
-            tr("Open an HTTP(S) URL in this chat's browser without showing the browser panel. "
-               "Uses the active tab or tab_id and returns a bounded Markdown snapshot with text, "
-               "links, form controls, CSS selectors, and the stable tab ID."),
-            QJsonObject{
-                {QStringLiteral("url"), stringProperty(tr("The absolute HTTP(S) URL to open."))},
-                {QStringLiteral("tab_id"), tabIdProperty()},
-            },
-            QJsonArray{QStringLiteral("url")}));
-    }
-    if (m_settings->clickingEnabled()) {
-        tools.append(toolSchema(
-            QString::fromLatin1(kClickTool),
-            tr("Click a link, button, or other element without showing the browser panel."),
-            QJsonObject{
-                {
-                    QStringLiteral("selector"),
-                    stringProperty(tr("CSS selector of the element to click.")),
-                },
-                {QStringLiteral("tab_id"), tabIdProperty()},
-            },
-            QJsonArray{QStringLiteral("selector")}));
-    }
-    if (m_settings->formsEnabled()) {
-        tools.append(toolSchema(
-            QString::fromLatin1(kEnterDataTool),
-            tr("Enter data into a form control or editable element without showing the browser "
-               "panel."),
-            QJsonObject{
-                {
-                    QStringLiteral("selector"),
-                    stringProperty(tr("CSS selector of the form control.")),
-                },
-                {
-                    QStringLiteral("value"),
-                    stringProperty(tr("Text or option value to enter. For checkboxes and radio "
-                                      "buttons, use true or false.")),
-                },
-                {QStringLiteral("tab_id"), tabIdProperty()},
-            },
-            QJsonArray{QStringLiteral("selector"), QStringLiteral("value")}));
-    }
-    if (m_settings->downloadsEnabled()) {
-        tools.append(toolSchema(
-            QString::fromLatin1(kDownloadTool),
-            tr("Download an HTTP(S) file with this chat's browser profile into the configured "
-               "download folder without showing the browser panel."),
-            QJsonObject{
-                {QStringLiteral("url"), stringProperty(tr("Absolute HTTP(S) URL of the file."))},
-                {
-                    QStringLiteral("filename"),
-                    stringProperty(tr("Optional file name without directory components.")),
-                },
-                {QStringLiteral("tab_id"), tabIdProperty()},
-            },
-            QJsonArray{QStringLiteral("url")}));
-    }
+    if (m_settings->openUrlsEnabled())
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kOpenTool)));
+    if (m_settings->clickingEnabled())
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kClickTool)));
+    if (m_settings->formsEnabled())
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kEnterDataTool)));
+    if (m_settings->downloadsEnabled())
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kDownloadTool)));
     if (m_settings->tabManagementEnabled()) {
-        tools.append(toolSchema(
-            QString::fromLatin1(kNewTabTool),
-            tr("Create a tab in this chat's browser without showing the browser panel. With a "
-               "URL, returns a page snapshot; without one, returns the tab list."),
-            QJsonObject{
-                {QStringLiteral("url"), stringProperty(tr("Optional absolute HTTP(S) URL."))},
-            },
-            QJsonArray{}));
-        tools.append(toolSchema(
-            QString::fromLatin1(kCloseTabTool),
-            tr("Close a tab in this chat's browser without showing the panel and return the "
-               "remaining tab list."),
-            QJsonObject{
-                {QStringLiteral("tab_id"), tabIdProperty()},
-            },
-            QJsonArray{}));
-        tools.append(toolSchema(
-            QString::fromLatin1(kSelectTabTool),
-            tr("Select a tab in this chat's browser without showing the panel and return its "
-               "page snapshot."),
-            QJsonObject{
-                {
-                    QStringLiteral("tab_id"),
-                    stringProperty(tr("Stable tab ID returned by new_tab or list_tabs.")),
-                },
-            },
-            QJsonArray{QStringLiteral("tab_id")}));
-        tools.append(toolSchema(
-            QString::fromLatin1(kListTabsTool),
-            tr("List this chat's browser tabs as JSON, including stable IDs, titles, URLs, and "
-               "the active tab, without showing the panel."),
-            QJsonObject{}, QJsonArray{}));
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kNewTabTool)));
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kCloseTabTool)));
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kSelectTabTool)));
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kListTabsTool)));
     }
-    if (!m_headless && m_settings->showBrowserEnabled()) {
-        tools.append(toolSchema(
-            QString::fromLatin1(kShowTool),
-            tr("Show this chat's browser panel so the user can interact with it, for example to "
-               "enter credentials. Other browser tools do not show the panel."),
-            QJsonObject{
-                {QStringLiteral("tab_id"), tabIdProperty()},
-            },
-            QJsonArray{}));
-    }
+    if (!m_headless && m_settings->showBrowserEnabled())
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kShowTool)));
     return tools;
 }
 
@@ -278,6 +167,8 @@ bool BuiltinManager::executeToolCall(ChatSession *session, const ToolCall &call)
         return false;
     if (TimeToolProvider::handlesToolCall(call.name))
         return m_timeToolProvider.executeToolCall(session, call);
+    if (FileToolProvider::handlesToolCall(call.name))
+        return m_fileToolProvider.executeToolCall(session, call);
     if (!session)
         return false;
     if (FollowUpToolProvider::handlesToolCall(call.name)) {

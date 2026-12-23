@@ -334,6 +334,8 @@ bool cliNeedsGuiApplication(const CliOptions &options, const BuiltinSettings &se
         isChatsCommand(options.positional) || isModelsCommand(options.positional) ||
         isSessionCommand(options.positional))
         return false;
+    if (settings.readFilesEnabled() || settings.writeFilesEnabled())
+        return true;
     if (!settings.assistantEnabled())
         return false;
     return settings.openUrlsEnabled() || settings.clickingEnabled() || settings.formsEnabled() ||
@@ -1001,6 +1003,9 @@ void CliRunner::injectSystemPrompt(QSettings &settings) {
     // is not persisted and not printed.
     SystemPrompt systemPrompt;
     systemPrompt.load(settings);
+    BuiltinSettings builtinSettings;
+    builtinSettings.load(settings);
+    systemPrompt.setBuiltinSettings(&builtinSettings);
     const QString substituted = systemPrompt.substituted();
     if (substituted.isEmpty())
         return;

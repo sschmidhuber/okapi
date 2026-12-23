@@ -409,7 +409,10 @@ class OkapiE2E(unittest.TestCase):
 
     def test_11_builtin_browser_tool_roundtrip(self):
         self.wait_for("//label[@name='Built-in: 2 tool(s)']")
-        with tempfile.TemporaryDirectory() as download_dir:
+        data_home = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
+        okapi_files = os.path.join(data_home, "sschmidhuber", "okapi", "files")
+        os.makedirs(okapi_files, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=okapi_files) as download_dir:
             self.find_by_name("Settings").click()
             self.wait_for("//dialog[@name='Settings']")
             self._press_key("\ue015\ue015")
@@ -417,6 +420,18 @@ class OkapiE2E(unittest.TestCase):
                 "//dialog[@name='Settings']//page_tab[@name='Built-in'"
                 " and contains(@states, 'showing')]"
             ).click()
+            self.wait_for(
+                "//dialog[@name='Settings']//list"
+                "[@name='Built-in tools' and contains(@states, 'showing')]"
+            )
+            self._press_key("\ue004")
+            self._press_key("\ue015")
+            self._press_key("\ue004")
+            self._press_key("\ue015")
+            self.wait_for(
+                "//dialog[@name='Settings']//list_item"
+                "[@name='Browser' and contains(@states, 'selected')]"
+            )
             assistant = self.wait_for(
                 "//dialog[@name='Settings']//check_box"
                 "[@name='Allow the Okapi assistant to use the browser'"

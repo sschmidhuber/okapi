@@ -145,6 +145,7 @@ MainWindow::MainWindow(QWidget *parent)
     loadShortcuts();
     loadUiSettings();
     loadBuiltinSettings();
+    m_systemPrompt.setBuiltinSettings(&m_builtinSettings);
     // Apply the theme before setupUi() creates any widgets, so icons created
     // in constructors (themedIcon) already use the correct palette.
     m_darkMode = applyTheme(m_uiSettings.theme());

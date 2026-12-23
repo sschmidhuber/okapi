@@ -1,5 +1,6 @@
 #include "core/builtinsettings.h"
 
+#include <QDir>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -12,6 +13,7 @@ class TestBuiltinSettings : public QObject {
 private slots:
     void defaults();
     void roundtrip();
+    void directoryListsNormalizeAndAllowEmpty();
     void changesAreEmittedAndPersisted();
 };
 
@@ -20,6 +22,11 @@ void TestBuiltinSettings::defaults() {
     QVERIFY(!settings.assistantEnabled());
     QVERIFY(settings.timeEnabled());
     QVERIFY(settings.followUpEnabled());
+    QVERIFY(!settings.readFilesEnabled());
+    QVERIFY(!settings.writeFilesEnabled());
+    QCOMPARE(settings.readDirectories(), QStringList{QDir::homePath()});
+    QVERIFY(!settings.readWriteDirectories().isEmpty());
+    QVERIFY(settings.readWriteDirectories().constFirst().endsWith(QStringLiteral("/files")));
     QVERIFY(settings.openUrlsEnabled());
     QVERIFY(settings.clickingEnabled());
     QVERIFY(settings.formsEnabled());
@@ -42,6 +49,10 @@ void TestBuiltinSettings::roundtrip() {
     settings.setAssistantEnabled(true);
     settings.setTimeEnabled(false);
     settings.setFollowUpEnabled(false);
+    settings.setReadFilesEnabled(true);
+    settings.setWriteFilesEnabled(true);
+    settings.setReadDirectories({dir.path(), dir.filePath(QStringLiteral("readable"))});
+    settings.setReadWriteDirectories({dir.filePath(QStringLiteral("writable"))});
     settings.setOpenUrlsEnabled(false);
     settings.setClickingEnabled(false);
     settings.setFormsEnabled(false);
@@ -56,6 +67,11 @@ void TestBuiltinSettings::roundtrip() {
     QVERIFY(loaded.assistantEnabled());
     QVERIFY(!loaded.timeEnabled());
     QVERIFY(!loaded.followUpEnabled());
+    QVERIFY(loaded.readFilesEnabled());
+    QVERIFY(loaded.writeFilesEnabled());
+    QCOMPARE(loaded.readDirectories(),
+             QStringList({dir.path(), dir.filePath(QStringLiteral("readable"))}));
+    QCOMPARE(loaded.readWriteDirectories(), QStringList{dir.filePath(QStringLiteral("writable"))});
     QVERIFY(!loaded.openUrlsEnabled());
     QVERIFY(!loaded.clickingEnabled());
     QVERIFY(!loaded.formsEnabled());
@@ -63,6 +79,31 @@ void TestBuiltinSettings::roundtrip() {
     QVERIFY(!loaded.tabManagementEnabled());
     QVERIFY(!loaded.showBrowserEnabled());
     QCOMPARE(loaded.downloadDirectory(), dir.filePath(QStringLiteral("files")));
+}
+
+void TestBuiltinSettings::directoryListsNormalizeAndAllowEmpty() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString configPath = dir.filePath(QStringLiteral("okapi.conf"));
+    BuiltinSettings settings;
+    {
+        QSettings file(configPath, QSettings::IniFormat);
+        settings.load(file);
+    }
+    const QString nested = dir.filePath(QStringLiteral("nested/../files"));
+    settings.setReadDirectories({nested, nested, QStringLiteral("relative"), dir.path()});
+    QCOMPARE(settings.readDirectories(),
+             QStringList({dir.filePath(QStringLiteral("files")), dir.path()}));
+    settings.setReadDirectories({});
+    QVERIFY(settings.readDirectories().isEmpty());
+    settings.setReadWriteDirectories({});
+    QVERIFY(settings.readWriteDirectories().isEmpty());
+
+    BuiltinSettings loaded;
+    QSettings file(configPath, QSettings::IniFormat);
+    loaded.load(file);
+    QVERIFY(loaded.readDirectories().isEmpty());
+    QVERIFY(loaded.readWriteDirectories().isEmpty());
 }
 
 void TestBuiltinSettings::changesAreEmittedAndPersisted() {

@@ -1,6 +1,7 @@
 #include "core/followuptool.h"
 
 #include "core/builtinsettings.h"
+#include "core/builtintoolcatalog.h"
 #include "core/chatsession.h"
 #include "core/message.h"
 
@@ -88,64 +89,7 @@ bool FollowUpToolProvider::handlesToolCall(const QString &name) {
 QJsonArray FollowUpToolProvider::availableTools() const {
     if (!m_settings->followUpEnabled())
         return {};
-    const QJsonObject heading{
-        {QStringLiteral("type"), QStringLiteral("string")},
-        {QStringLiteral("description"), tr("Optional short heading displayed above the option.")},
-    };
-    const QJsonObject text{
-        {QStringLiteral("type"), QStringLiteral("string")},
-        {QStringLiteral("description"),
-         tr("The message sent as a normal user message when the user selects this option.")},
-    };
-    const QJsonObject option{
-        {QStringLiteral("type"), QStringLiteral("object")},
-        {QStringLiteral("properties"),
-         QJsonObject{
-             {QStringLiteral("heading"), heading},
-             {QStringLiteral("text"), text},
-         }},
-        {QStringLiteral("required"), QJsonArray{QStringLiteral("text")}},
-        {QStringLiteral("additionalProperties"), false},
-    };
-    const QJsonObject parameters{
-        {QStringLiteral("type"), QStringLiteral("object")},
-        {QStringLiteral("properties"),
-         QJsonObject{
-             {QStringLiteral("question"),
-              QJsonObject{
-                  {QStringLiteral("type"), QStringLiteral("string")},
-                  {QStringLiteral("description"),
-                   tr("Optional follow-up question. When set, provide 2 to 4 answer options.")},
-              }},
-             {QStringLiteral("options"),
-              QJsonObject{
-                  {QStringLiteral("type"), QStringLiteral("array")},
-                  {QStringLiteral("description"),
-                   tr("Use 1 to 3 suggestions without a question, or 2 to 4 answers with a "
-                      "question. Each option, including its heading, must contain at most 100 "
-                      "words.")},
-                  {QStringLiteral("minItems"), 1},
-                  {QStringLiteral("maxItems"), 4},
-                  {QStringLiteral("items"), option},
-              }},
-         }},
-        {QStringLiteral("required"), QJsonArray{QStringLiteral("options")}},
-        {QStringLiteral("additionalProperties"), false},
-    };
-    const QJsonObject function{
-        {QStringLiteral("name"), QString::fromLatin1(kFollowUpTool)},
-        {QStringLiteral("description"),
-         tr("Ask a follow-up question or offer optional next steps as native buttons above the "
-            "chat input. The user can select an option or type any reply instead. The current "
-            "turn waits for that reply; do not call this tool again in the same turn.")},
-        {QStringLiteral("parameters"), parameters},
-    };
-    return QJsonArray{
-        QJsonObject{
-            {QStringLiteral("type"), QStringLiteral("function")},
-            {QStringLiteral("function"), function},
-        },
-    };
+    return {BuiltinToolCatalog::tool(QString::fromLatin1(kFollowUpTool))};
 }
 
 bool FollowUpToolProvider::executeToolCall(ChatSession *session, const ToolCall &call) {
@@ -165,10 +109,10 @@ bool FollowUpToolProvider::executeToolCall(ChatSession *session, const ToolCall 
     }
 
     emit followUpRequested(session->id(), request);
-    appendResult(session, call,
-                 tr("Follow-up request accepted. Wait for the user's next message; do not "
-                    "continue automatically."),
-                 false);
+    appendResult(
+        session, call,
+        BuiltinToolCatalog::prompt(QString::fromLatin1(kFollowUpTool), QStringLiteral("accepted")),
+        false);
     return true;
 }
 

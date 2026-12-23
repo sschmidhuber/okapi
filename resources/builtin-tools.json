@@ -1,0 +1,287 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__time",
+        "description": "Get the current local time as ISO 8601 with its UTC offset and the system timezone.",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__follow_up",
+        "description": "Ask a follow-up question or offer optional next steps as native buttons above the chat input. The user can select an option or type any reply instead. The current turn waits for that reply; do not call this tool again in the same turn.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "description": "Optional follow-up question. When set, provide 2 to 4 answer options."
+            },
+            "options": {
+              "type": "array",
+              "description": "Use 1 to 3 suggestions without a question, or 2 to 4 answers with a question. Each option, including its heading, must contain at most 100 words.",
+              "minItems": 1,
+              "maxItems": 4,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "heading": {
+                    "type": "string",
+                    "description": "Optional short heading displayed above the option."
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "The message sent as a normal user message when the user selects this option."
+                  }
+                },
+                "required": ["text"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["options"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__read_file",
+        "description": "Read a file from an allowed directory and return JSON containing its path and extracted text. Supports the same text, HTML, PDF, image/OCR, Office, archive, and e-mail formats as Okapi attachments, subject to the features available in this build. Read/write directories are readable as well.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path of the file to read."
+            }
+          },
+          "required": ["path"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__write_file",
+        "description": "Create, replace, or append a UTF-8 text file in an allowed read/write directory. Suitable for plain text, Markdown, JSON, XML, source code, and other text formats. Existing binary files are never modified.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path of the text file to write."
+            },
+            "content": {
+              "type": "string",
+              "description": "The complete UTF-8 text content."
+            },
+            "mode": {
+              "type": "string",
+              "description": "create fails when the file exists, replace atomically replaces or creates it, and append adds to it or creates it.",
+              "enum": ["create", "replace", "append"]
+            }
+          },
+          "required": ["path", "content", "mode"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__browser_open",
+        "description": "Open an HTTP(S) URL in this chat's browser without showing the browser panel. Uses the active tab or tab_id and returns a bounded Markdown snapshot with text, links, form controls, CSS selectors, and the stable tab ID.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "The absolute HTTP(S) URL to open."
+            },
+            "tab_id": {
+              "type": "string",
+              "description": "Optional stable tab ID returned by open, new_tab, or list_tabs. The active tab is used when omitted."
+            }
+          },
+          "required": ["url"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__browser_click",
+        "description": "Click a link, button, or other element without showing the browser panel.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "selector": {
+              "type": "string",
+              "description": "CSS selector of the element to click."
+            },
+            "tab_id": {
+              "type": "string",
+              "description": "Optional stable tab ID returned by open, new_tab, or list_tabs. The active tab is used when omitted."
+            }
+          },
+          "required": ["selector"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__browser_enter_data",
+        "description": "Enter data into a form control or editable element without showing the browser panel.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "selector": {
+              "type": "string",
+              "description": "CSS selector of the form control."
+            },
+            "value": {
+              "type": "string",
+              "description": "Text or option value to enter. For checkboxes and radio buttons, use true or false."
+            },
+            "tab_id": {
+              "type": "string",
+              "description": "Optional stable tab ID returned by open, new_tab, or list_tabs. The active tab is used when omitted."
+            }
+          },
+          "required": ["selector", "value"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__browser_download",
+        "description": "Download an HTTP(S) file with this chat's browser profile into the configured download folder without showing the browser panel.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "Absolute HTTP(S) URL of the file."
+            },
+            "filename": {
+              "type": "string",
+              "description": "Optional file name without directory components."
+            },
+            "tab_id": {
+              "type": "string",
+              "description": "Optional stable tab ID returned by open, new_tab, or list_tabs. The active tab is used when omitted."
+            }
+          },
+          "required": ["url"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__browser_new_tab",
+        "description": "Create a tab in this chat's browser without showing the browser panel. With a URL, returns a page snapshot; without one, returns the tab list.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "description": "Optional absolute HTTP(S) URL."
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__browser_close_tab",
+        "description": "Close a tab in this chat's browser without showing the panel and return the remaining tab list.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "tab_id": {
+              "type": "string",
+              "description": "Optional stable tab ID returned by open, new_tab, or list_tabs. The active tab is used when omitted."
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__browser_select_tab",
+        "description": "Select a tab in this chat's browser without showing the panel and return its page snapshot.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "tab_id": {
+              "type": "string",
+              "description": "Stable tab ID returned by new_tab or list_tabs."
+            }
+          },
+          "required": ["tab_id"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__browser_list_tabs",
+        "description": "List this chat's browser tabs as JSON, including stable IDs, titles, URLs, and the active tab, without showing the panel.",
+        "parameters": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__browser_show",
+        "description": "Show this chat's browser panel so the user can interact with it, for example to enter credentials. Other browser tools do not show the panel.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "tab_id": {
+              "type": "string",
+              "description": "Optional stable tab ID returned by open, new_tab, or list_tabs. The active tab is used when omitted."
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        }
+      }
+    }
+  ],
+  "prompts": {
+    "builtin__follow_up": {
+      "accepted": "Follow-up request accepted. Wait for the user's next message; do not continue automatically."
+    }
+  }
+}

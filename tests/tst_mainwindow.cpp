@@ -811,10 +811,14 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     const bool assistantEnabled = settings.assistantEnabled();
     const bool timeEnabled = settings.timeEnabled();
     const bool followUpEnabled = settings.followUpEnabled();
+    const bool readFilesEnabled = settings.readFilesEnabled();
+    const bool writeFilesEnabled = settings.writeFilesEnabled();
     const bool openUrlsEnabled = settings.openUrlsEnabled();
 
     settings.setTimeEnabled(true);
     settings.setFollowUpEnabled(true);
+    settings.setReadFilesEnabled(false);
+    settings.setWriteFilesEnabled(false);
     settings.setAssistantEnabled(false);
     QCOMPARE(label->text(), QStringLiteral("Built-in: 2 tool(s)"));
     settings.setAssistantEnabled(true);
@@ -827,9 +831,17 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     QCOMPARE(label->text(), QStringLiteral("Built-in: 1 tool(s)"));
     settings.setFollowUpEnabled(false);
     QCOMPARE(label->text(), QStringLiteral("Built-in: no tools"));
+    settings.setReadFilesEnabled(true);
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 1 tool(s)"));
+    settings.setWriteFilesEnabled(true);
+    QCOMPARE(label->text(), QStringLiteral("Built-in: 2 tool(s)"));
+    settings.setReadFilesEnabled(false);
+    settings.setWriteFilesEnabled(false);
 
     settings.setTimeEnabled(timeEnabled);
     settings.setFollowUpEnabled(followUpEnabled);
+    settings.setReadFilesEnabled(readFilesEnabled);
+    settings.setWriteFilesEnabled(writeFilesEnabled);
     settings.setOpenUrlsEnabled(openUrlsEnabled);
     settings.setAssistantEnabled(assistantEnabled);
 }
