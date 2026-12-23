@@ -52,6 +52,7 @@ private slots:
     void workingMergesRoundsUntilAssistantAnswer();
     void workingFormatsDurationsAndLegacyOrder();
     void removingMessageTailAlsoRemovesWorking();
+    void streamingUpdatePreservesUnchangedHistoryDom();
     void sessionBridgePassesWorkingDuration();
 
 private:
@@ -257,6 +258,49 @@ void TestWebChatView::removingMessageTailAlsoRemovesWorking() {
     QCOMPARE(evalBool(QStringLiteral("Boolean(document.getElementById('msg-a'))")), false);
     QCOMPARE(evalBool(QStringLiteral("Boolean(document.getElementById('msg-a-working'))")), false);
     QCOMPARE(evalBool(QStringLiteral("Boolean(document.getElementById('msg-later'))")), false);
+}
+
+void TestWebChatView::streamingUpdatePreservesUnchangedHistoryDom() {
+    evalString(QStringLiteral(
+        "setMessage('old', 'assistant', 'Old answer', false, ['old thinking'], false, "
+        "[{id: 'old-call', name: 'server__echo', arguments: {value: 1}, status: 'done', "
+        "result: 'old result'}], ['thinking:0', 'tool:0', 'text'], -1, {}, 1000)"));
+    evalString(QStringLiteral(
+        "window.historyNodes = ["
+        "document.getElementById('msg-old-thinking:0').querySelector('.reasoning-body').firstChild,"
+        "document.getElementById('msg-old-tool:0').querySelector('.tc-params').firstChild,"
+        "document.getElementById('msg-old-tool:0').querySelector('.tc-result').firstChild,"
+        "document.querySelector('#msg-old-working .working-label').firstChild];"));
+
+    evalString(QStringLiteral(
+        "setMessage('new', 'assistant', 'New answer', true, [], false, [], [], -1, {}, -1)"));
+
+    QCOMPARE(evalString(QStringLiteral(
+                 "JSON.stringify(["
+                 "window.historyNodes[0] === "
+                 "document.getElementById('msg-old-thinking:0').querySelector('.reasoning-body')"
+                 ".firstChild,"
+                 "window.historyNodes[1] === "
+                 "document.getElementById('msg-old-tool:0').querySelector('.tc-params').firstChild,"
+                 "window.historyNodes[2] === "
+                 "document.getElementById('msg-old-tool:0').querySelector('.tc-result').firstChild,"
+                 "window.historyNodes[3] === "
+                 "document.querySelector('#msg-old-working .working-label').firstChild])")),
+             QStringLiteral("[true,true,true,true]"));
+
+    evalString(QStringLiteral(
+        "setMessage('old', 'assistant', 'Old answer', false, ['old thinking'], false, "
+        "[{id: 'old-call', name: 'server__echo', arguments: {value: 1}, status: 'done', "
+        "result: 'updated result'}], ['thinking:0', 'tool:0', 'text'], -1, {}, 1000)"));
+    QCOMPARE(
+        evalBool(QStringLiteral(
+            "window.historyNodes[2] === "
+            "document.getElementById('msg-old-tool:0').querySelector('.tc-result').firstChild")),
+        false);
+    QCOMPARE(
+        evalString(QStringLiteral(
+            "document.getElementById('msg-old-tool:0').querySelector('.tc-result').textContent")),
+        QStringLiteral("updated result\n"));
 }
 
 void TestWebChatView::sessionBridgePassesWorkingDuration() {
