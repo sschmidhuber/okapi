@@ -1003,6 +1003,9 @@ void CliRunner::injectSystemPrompt(QSettings &settings) {
     // is not persisted and not printed.
     SystemPrompt systemPrompt;
     systemPrompt.load(settings);
+    BuiltinSettings builtinSettings;
+    builtinSettings.load(settings);
+    systemPrompt.setBuiltinSettings(&builtinSettings);
     const QString substituted = systemPrompt.substituted();
     if (substituted.isEmpty())
         return;

@@ -1,4 +1,5 @@
 #include "core/builtinsettings.h"
+#include "core/builtintoolcatalog.h"
 #include "core/chatsession.h"
 #include "ui/browserview.h"
 #include "ui/builtinmanager.h"
@@ -641,12 +642,15 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     const QJsonArray tools = manager.availableTools();
     QCOMPARE(tools.size(), 11);
     QSet<QString> names;
-    for (const auto &value : tools)
-        names.insert(value.toObject()
-                         .value(QStringLiteral("function"))
-                         .toObject()
-                         .value(QStringLiteral("name"))
-                         .toString());
+    for (const auto &value : tools) {
+        const QString name = value.toObject()
+                                 .value(QStringLiteral("function"))
+                                 .toObject()
+                                 .value(QStringLiteral("name"))
+                                 .toString();
+        names.insert(name);
+        QVERIFY(value.toObject() == BuiltinToolCatalog::tool(name));
+    }
     QVERIFY(names.contains(QStringLiteral("builtin__time")));
     QVERIFY(names.contains(QStringLiteral("builtin__follow_up")));
     QVERIFY(names.contains(QStringLiteral("builtin__browser_open")));

@@ -133,6 +133,7 @@ private:
 };
 
 SettingsDialog *TestSettingsDialog::makeDialog() {
+    m_systemPrompt.setBuiltinSettings(&m_builtinSettings);
     return new SettingsDialog(&m_backends, &m_mcpRegistry, &m_mcpManager, &m_sttRegistry,
                               &m_ttsRegistry, &m_systemPrompt, &m_shortcutRegistry, &m_uiSettings,
                               &m_builtinSettings, &m_promptTemplates, &m_modelDefaults,
@@ -279,14 +280,21 @@ void TestSettingsDialog::builtinPageConfiguresTools() {
     auto *capabilities = page->findChild<QGroupBox *>(QStringLiteral("capabilitiesGroup"));
     auto *directory = page->findChild<QLineEdit *>(QStringLiteral("downloadDirectoryEdit"));
     auto *toolList = page->findChild<QListWidget *>(QStringLiteral("toolsList"));
+    auto *toolStack = page->findChild<QStackedWidget *>(QStringLiteral("toolStack"));
     QVERIFY(assistant && time && followUp && readFiles && writeFiles && readList && writeList &&
             removeRead && removeWrite && openUrls && tabs && show && capabilities && directory &&
-            toolList);
+            toolList && toolStack);
     QCOMPARE(toolList->count(), 4);
-    QCOMPARE(toolList->item(0)->text(), QStringLiteral("Browser"));
-    QCOMPARE(toolList->item(1)->text(), QStringLiteral("Time"));
-    QCOMPARE(toolList->item(2)->text(), QStringLiteral("Follow-ups"));
-    QCOMPARE(toolList->item(3)->text(), QStringLiteral("Files"));
+    QCOMPARE(toolList->item(0)->text(), QStringLiteral("Files"));
+    QCOMPARE(toolList->item(1)->text(), QStringLiteral("Browser"));
+    QCOMPARE(toolList->item(2)->text(), QStringLiteral("Time"));
+    QCOMPARE(toolList->item(3)->text(), QStringLiteral("Follow-ups"));
+    QCOMPARE(toolList->currentRow(), 0);
+    QCOMPARE(toolStack->currentIndex(), 0);
+    QCOMPARE(toolStack->currentWidget()->objectName(), QStringLiteral("filesPage"));
+    toolList->setCurrentRow(1);
+    QCOMPARE(toolStack->currentIndex(), 1);
+    QCOMPARE(toolStack->currentWidget()->objectName(), QStringLiteral("browserPage"));
     QVERIFY(!assistant->isChecked());
     QVERIFY(!capabilities->isEnabled());
     QVERIFY(time->isChecked());
@@ -633,8 +641,13 @@ void TestSettingsDialog::mcpTransportSwitchHidesOtherGroupIncludingLabels() {
 // by side in a horizontal splitter, and the preview is a web view that
 // renders the substituted prompt as Markdown, updated live on every edit.
 void TestSettingsDialog::systemPromptPagePreviewsMarkdownLive() {
+    BuiltinSettings builtinSettings;
+    builtinSettings.setReadDirectories({QStringLiteral("/preview-read")});
+    builtinSettings.setReadWriteDirectories({QStringLiteral("/preview-write")});
     SystemPrompt prompt;
-    prompt.setText(QStringLiteral("# Title\n\nSome **bold** text with {{date}}"));
+    prompt.setBuiltinSettings(&builtinSettings);
+    prompt.setText(
+        QStringLiteral("# Title\n\nSome **bold** text with {{date}}\n\n{{file_permissions}}"));
     UiSettings uiSettings;
     SystemPromptPage page(&prompt, &uiSettings);
     auto *preview = page.findChild<QWebEngineView *>(QStringLiteral("preview"));
@@ -673,7 +686,14 @@ void TestSettingsDialog::systemPromptPagePreviewsMarkdownLive() {
     QVERIFY(waitForJs(preview->page(), contentExpr, QStringLiteral("<h1")));
     const QString initial = evalJs(preview->page(), contentExpr);
     QVERIFY(initial.contains(QStringLiteral("<strong>bold</strong>")));
+    QVERIFY(initial.contains(QStringLiteral("/preview-read")));
+    QVERIFY(initial.contains(QStringLiteral("/preview-write")));
     QVERIFY(!initial.contains(QStringLiteral("{{")));
+
+    builtinSettings.setReadDirectories({QStringLiteral("/updated-read")});
+    page.hide();
+    page.show();
+    QVERIFY(waitForJs(preview->page(), contentExpr, QStringLiteral("/updated-read")));
 
     // Live update: editing re-renders the preview without pressing a button.
     editor->setPlainText(QStringLiteral("Plain line\n\n- bullet **x**"));

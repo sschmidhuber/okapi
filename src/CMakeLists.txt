@@ -86,6 +86,8 @@ set(OKAPI_CORE_SOURCES
     core/uisettings.cpp
     core/builtinsettings.h
     core/builtinsettings.cpp
+    core/builtintoolcatalog.h
+    core/builtintoolcatalog.cpp
     core/fileaccess.h
     core/fileaccess.cpp
     core/filetool.h
@@ -163,6 +165,12 @@ set(OKAPI_CORE_SOURCES
 add_library(okapi-core STATIC ${OKAPI_CORE_SOURCES})
 target_include_directories(okapi-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(okapi-core PUBLIC Qt6::Core Qt6::Network Qt6::Sql Qt6::Gui Qt6::Multimedia Qt6::WebSockets Qt6::Svg)
+
+set_source_files_properties(${CMAKE_SOURCE_DIR}/resources/builtin-tools.json
+    PROPERTIES QT_RESOURCE_ALIAS "resources/builtin-tools.json")
+qt_add_resources(okapi-core "okapi_builtin_tool_resources"
+    PREFIX "/"
+    FILES ${CMAKE_SOURCE_DIR}/resources/builtin-tools.json)
 
 set(OKAPI_FILEPREVIEW_ICONS
     application-x-gzip

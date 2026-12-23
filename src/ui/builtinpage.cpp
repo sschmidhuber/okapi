@@ -15,11 +15,13 @@ BuiltinPage::BuiltinPage(BuiltinSettings *settings, QWidget *parent)
     m_ui->setupUi(this);
     m_ui->leftWidget->setMaximumWidth(m_ui->toolsList->maximumWidth() + 20);
     m_ui->splitter->setStretchFactor(0, 1);
+    m_ui->toolStack->insertWidget(0, m_ui->filesPage);
+    new QListWidgetItem(tr("Files"), m_ui->toolsList);
     new QListWidgetItem(tr("Browser"), m_ui->toolsList);
     new QListWidgetItem(tr("Time"), m_ui->toolsList);
     new QListWidgetItem(tr("Follow-ups"), m_ui->toolsList);
-    new QListWidgetItem(tr("Files"), m_ui->toolsList);
     m_ui->toolsList->setCurrentRow(0);
+    m_ui->toolStack->setCurrentIndex(0);
     syncToSettings();
 
     connect(m_ui->toolsList, &QListWidget::currentRowChanged, m_ui->toolStack,

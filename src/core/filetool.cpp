@@ -1,6 +1,7 @@
 #include "core/filetool.h"
 
 #include "core/builtinsettings.h"
+#include "core/builtintoolcatalog.h"
 #include "core/chatsession.h"
 #include "core/fileaccess.h"
 #include "core/message.h"
@@ -22,32 +23,6 @@ namespace {
 
 constexpr auto kReadTool = "builtin__read_file";
 constexpr auto kWriteTool = "builtin__write_file";
-
-QJsonObject stringProperty(const QString &description) {
-    return QJsonObject{
-        {QStringLiteral("type"), QStringLiteral("string")},
-        {QStringLiteral("description"), description},
-    };
-}
-
-QJsonObject toolSchema(const QString &name, const QString &description,
-                       const QJsonObject &properties, const QJsonArray &required) {
-    const QJsonObject parameters{
-        {QStringLiteral("type"), QStringLiteral("object")},
-        {QStringLiteral("properties"), properties},
-        {QStringLiteral("required"), required},
-        {QStringLiteral("additionalProperties"), false},
-    };
-    const QJsonObject function{
-        {QStringLiteral("name"), name},
-        {QStringLiteral("description"), description},
-        {QStringLiteral("parameters"), parameters},
-    };
-    return QJsonObject{
-        {QStringLiteral("type"), QStringLiteral("function")},
-        {QStringLiteral("function"), function},
-    };
-}
 
 bool validateReadArguments(const QJsonObject &arguments, QString *path, QString *error) {
     for (auto it = arguments.constBegin(); it != arguments.constEnd(); ++it) {
@@ -215,38 +190,10 @@ bool FileToolProvider::handlesToolCall(const QString &name) {
 
 QJsonArray FileToolProvider::availableTools() const {
     QJsonArray tools;
-    if (m_settings->readFilesEnabled()) {
-        tools.append(toolSchema(
-            QString::fromLatin1(kReadTool),
-            tr("Read a file from an allowed directory and return JSON containing its path and "
-               "extracted text. Supports the same text, HTML, PDF, image/OCR, Office, archive, "
-               "and e-mail formats as Okapi attachments, subject to the features available in "
-               "this build. Read/write directories are readable as well."),
-            QJsonObject{
-                {QStringLiteral("path"), stringProperty(tr("Absolute path of the file to read."))},
-            },
-            QJsonArray{QStringLiteral("path")}));
-    }
-    if (m_settings->writeFilesEnabled()) {
-        QJsonObject mode = stringProperty(
-            tr("create fails when the file exists, replace atomically replaces or creates it, "
-               "and append adds to it or creates it."));
-        mode.insert(QStringLiteral("enum"),
-                    QJsonArray{QStringLiteral("create"), QStringLiteral("replace"),
-                               QStringLiteral("append")});
-        tools.append(toolSchema(
-            QString::fromLatin1(kWriteTool),
-            tr("Create, replace, or append a UTF-8 text file in an allowed read/write "
-               "directory. Suitable for plain text, Markdown, JSON, XML, source code, and other "
-               "text formats. Existing binary files are never modified."),
-            QJsonObject{
-                {QStringLiteral("path"),
-                 stringProperty(tr("Absolute path of the text file to write."))},
-                {QStringLiteral("content"), stringProperty(tr("The complete UTF-8 text content."))},
-                {QStringLiteral("mode"), mode},
-            },
-            QJsonArray{QStringLiteral("path"), QStringLiteral("content"), QStringLiteral("mode")}));
-    }
+    if (m_settings->readFilesEnabled())
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kReadTool)));
+    if (m_settings->writeFilesEnabled())
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kWriteTool)));
     return tools;
 }
 

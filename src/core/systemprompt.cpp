@@ -1,5 +1,7 @@
 #include "core/systemprompt.h"
 
+#include "core/builtinsettings.h"
+
 #include <QLocale>
 #include <QSettings>
 #include <QSysInfo>
@@ -8,7 +10,22 @@ namespace okapi {
 
 namespace {
 constexpr auto kSettingsKey = "systemPrompt/text";
+
+QString directoryNames(const QStringList &directories) {
+    return directories.isEmpty() ? QStringLiteral("none") : directories.join(QStringLiteral(", "));
 }
+
+QString filePermissions(const BuiltinSettings *settings) {
+    if (!settings)
+        return QStringLiteral("  - No file permission information is available.");
+    return QStringLiteral(
+               "  - Read directories: %1\n"
+               "  - Read/write directories: %2\n"
+               "  - Read/write directories are also readable; all other paths are denied.")
+        .arg(directoryNames(settings->readDirectories()),
+             directoryNames(settings->readWriteDirectories()));
+}
+} // namespace
 
 QString SystemPrompt::defaultTemplate() {
     return QStringLiteral(
@@ -56,10 +73,13 @@ QString SystemPrompt::defaultTemplate() {
 ### Additional Context
 - Current date: {{date}}.
 - The user's system language is {{language}}.
-- The operating system is {{os}}.)");
+- The operating system is {{os}}.
+- Built-in tool file permissions:
+{{file_permissions}})");
 }
 
-QString SystemPrompt::substitute(const QString &templ, const QDateTime &now) {
+QString SystemPrompt::substitute(const QString &templ, const QDateTime &now,
+                                 const BuiltinSettings *builtinSettings) {
     const QLocale locale = QLocale::system();
     QString result = templ;
     const QString date = QStringLiteral("%1, %2").arg(
@@ -67,6 +87,8 @@ QString SystemPrompt::substitute(const QString &templ, const QDateTime &now) {
     result.replace(QStringLiteral("{{date}}"), date, Qt::CaseInsensitive);
     result.replace(QStringLiteral("{{language}}"), locale.name(), Qt::CaseInsensitive);
     result.replace(QStringLiteral("{{os}}"), QSysInfo::prettyProductName(), Qt::CaseInsensitive);
+    result.replace(QStringLiteral("{{file_permissions}}"), filePermissions(builtinSettings),
+                   Qt::CaseInsensitive);
     return result;
 }
 

@@ -73,7 +73,11 @@ responses aloud**; the 🔊 button in the chat footer toggles it per session.
 
 ## Built-in tools
 
-**Settings → Tools → Built-in** lists **Browser**, **Time**, **Follow-ups**, and **Files**.
+**Settings → Tools → Built-in** lists **Files**, **Browser**, **Time**, and **Follow-ups**.
+All model-facing built-in tool schemas, parameter descriptions, and fixed prompt texts
+are maintained together in [`resources/builtin-tools.json`](resources/builtin-tools.json).
+The file is embedded as a Qt resource, so reviewing or changing a prompt does not
+require touching the individual C++ providers.
 Browser assistant access is off by default; when enabled, the selected capabilities
 run without confirmation prompts and may open HTTP(S) URLs on the public web,
 localhost, or private networks. The switches control page opening,
@@ -122,6 +126,12 @@ access. Paths must be absolute and are resolved canonically, including not-yet-c
 write targets, so traversal, path-prefix tricks, and symbolic-link escapes cannot bypass
 the allowlists. Browser downloads must also target a read/write directory, regardless
 of the separately configured download folder.
+
+The default system prompt contains `{{file_permissions}}`. This dynamic field lists
+the current read and read/write directories, marks empty lists as `none`, and explains
+that read/write directories are also readable while all other paths are denied. Custom
+system prompt templates can use the same case-insensitive variable; GUI, CLI, and the
+settings preview always substitute the current settings.
 
 ## MCP servers (Model Context Protocol)
 

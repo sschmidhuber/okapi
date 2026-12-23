@@ -30,6 +30,7 @@ namespace {
 struct FakeState {
     int lastHistorySize = 0;
     QString lastModel;
+    QString lastSystemPrompt;
     QString failWith;
     int failStatus = 0;
     QString reasoning;
@@ -70,6 +71,12 @@ public:
             m_state->outputAtSecondRound = *m_state->output;
         m_state->lastHistorySize = static_cast<int>(session->messages().size());
         m_state->lastModel = model;
+        for (const auto &message : session->messages()) {
+            if (message.role == Role::System) {
+                m_state->lastSystemPrompt = message.content;
+                break;
+            }
+        }
         QString accumulated;
         QString accumulatedReasoning;
         QUuid continuation = continueMessageId;
@@ -289,6 +296,7 @@ private slots:
     void attachmentsFromImage();
     void attachmentsMissingFile();
     void runnerSendsMessageAndPersists();
+    void runnerSystemPromptContainsFilePermissions();
     void runnerBuiltinToolRoundTrip();
     void runnerStreamsVisibleToolRoundOutput();
     void runnerMarkdownOmitsThinking();
@@ -814,6 +822,32 @@ void TestCli::runnerSendsMessageAndPersists() {
     QCOMPARE(messages.at(0).content, QStringLiteral("Hi there"));
     QCOMPARE(messages.at(1).role, QStringLiteral("assistant"));
     QCOMPARE(messages.at(1).content, QStringLiteral("Hello, world"));
+}
+
+void TestCli::runnerSystemPromptContainsFilePermissions() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+    setCliDefault(backendId, QStringLiteral("fake-model"));
+    const QString writeDirectory = dir.filePath(QStringLiteral("write"));
+    {
+        QSettings settings(defaultConfigPath(), QSettings::IniFormat);
+        settings.setValue(QStringLiteral("systemPrompt/text"),
+                          QStringLiteral("Permissions:\n{{file_permissions}}"));
+        settings.setValue(QStringLiteral("builtin/readDirectories"), QStringList{dir.path()});
+        settings.setValue(QStringLiteral("builtin/readWriteDirectories"),
+                          QStringList{writeDirectory});
+        settings.sync();
+    }
+
+    const RunResult result = runRunner(messageOptions(QStringLiteral("Hi")), dbPath);
+    QCOMPARE(result.exitCode, 0);
+    QVERIFY(result.state.lastSystemPrompt.contains(QStringLiteral("Permissions:")));
+    QVERIFY(result.state.lastSystemPrompt.contains(dir.path()));
+    QVERIFY(result.state.lastSystemPrompt.contains(writeDirectory));
+    QVERIFY(!result.state.lastSystemPrompt.contains(QStringLiteral("{{file_permissions}}")));
 }
 
 void TestCli::runnerBuiltinToolRoundTrip() {
