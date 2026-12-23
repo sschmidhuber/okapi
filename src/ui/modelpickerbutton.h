@@ -26,6 +26,7 @@ public:
     // models known for that backend.
     void setBackends(const QVector<QPair<QString, QString>> &backends,
                      const QHash<QString, QStringList> &models);
+    void setFrequentlyUsedModels(const QVector<QPair<QString, QString>> &models);
 
     // Adds models for one backend (e.g. detected via listModels) and rebuilds
     // the menu, keeping the current selection.
@@ -33,19 +34,26 @@ public:
 
     [[nodiscard]] const QVector<QPair<QString, QString>> &backends() const { return m_backends; }
     [[nodiscard]] const QHash<QString, QStringList> &backendModels() const { return m_models; }
+    [[nodiscard]] const QVector<QPair<QString, QString>> &frequentlyUsedModels() const {
+        return m_frequentlyUsedModels;
+    }
     [[nodiscard]] QString backendName() const { return m_backendName; }
 
 signals:
+    void menuAboutToBeShown();
     void backendSelected(const QString &backendId);
     void modelSelected(const QString &backendId, const QString &model);
 
 private:
+    void showMenuAndRefresh();
     void rebuildMenu();
     QString m_backendName;
     QString m_backendId;
     QString m_model;
     QVector<QPair<QString, QString>> m_backends;
     QHash<QString, QStringList> m_models;
+    QVector<QPair<QString, QString>> m_frequentlyUsedModels;
+    bool m_showFrequentlyUsedModels = false;
 };
 
 } // namespace okapi

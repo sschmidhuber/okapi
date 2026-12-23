@@ -9,12 +9,31 @@
 
 namespace okapi {
 
+namespace {
+
+constexpr int kMaxFrequentlyUsedModels = 5;
+
+QString backendDisplayName(const QVector<QPair<QString, QString>> &backends, const QString &id) {
+    for (const auto &[name, backendId] : backends) {
+        if (backendId == id)
+            return name;
+    }
+    return {};
+}
+
+} // namespace
+
 ModelPickerButton::ModelPickerButton(QWidget *parent) : QToolButton(parent) {
     setPopupMode(QToolButton::InstantPopup);
     setToolButtonStyle(Qt::ToolButtonTextOnly);
     // No explicit accessible name: AT-SPI then exposes the button text
     // ("Backend | model"), which the E2E test relies on.
-    connect(this, &QToolButton::clicked, this, &ModelPickerButton::showMenu);
+    connect(this, &QToolButton::clicked, this, &ModelPickerButton::showMenuAndRefresh);
+}
+
+void ModelPickerButton::showMenuAndRefresh() {
+    emit menuAboutToBeShown();
+    QToolButton::showMenu();
 }
 
 void ModelPickerButton::setBackendAndModel(const QString &backendName, const QString &backendId,
@@ -64,6 +83,12 @@ void ModelPickerButton::setBackends(const QVector<QPair<QString, QString>> &back
     rebuildMenu();
 }
 
+void ModelPickerButton::setFrequentlyUsedModels(const QVector<QPair<QString, QString>> &models) {
+    m_frequentlyUsedModels = models.mid(0, kMaxFrequentlyUsedModels);
+    m_showFrequentlyUsedModels = true;
+    rebuildMenu();
+}
+
 void ModelPickerButton::addModels(const QString &backendId, const QStringList &models) {
     if (qEnvironmentVariableIsSet("OKAPI_DEBUG_MODELS"))
         qWarning().noquote() << "[okapi models] addModels called for" << backendId
@@ -94,6 +119,30 @@ void ModelPickerButton::rebuildMenu() {
                              << m_model << "entries=" << perBackend.join(QLatin1Char(' '));
     }
     auto *menu = new QMenu(this);
+    if (m_showFrequentlyUsedModels) {
+        auto *frequentAction = menu->addAction(tr("Frequently Used"));
+        auto *section = new QMenu(tr("Frequently Used"), menu);
+        frequentAction->setMenu(section);
+        int added = 0;
+        for (const auto &[id, model] : m_frequentlyUsedModels) {
+            const QString name = backendDisplayName(m_backends, id);
+            if (name.isEmpty())
+                continue;
+            auto *action = section->addAction(tr("%1 | %2").arg(name, model));
+            action->setCheckable(true);
+            action->setChecked(id == m_backendId && model == m_model);
+            connect(action, &QAction::triggered, this, [this, id, name, model](bool) {
+                setBackendAndModel(name, id, model);
+                emit modelSelected(id, model);
+            });
+            ++added;
+        }
+        if (added == 0) {
+            auto *none = section->addAction(tr("No recently used models"));
+            none->setEnabled(false);
+        }
+        menu->addSeparator();
+    }
     for (const auto &[name, id] : m_backends) {
         auto *backendAction = menu->addAction(name);
         backendAction->setCheckable(true);

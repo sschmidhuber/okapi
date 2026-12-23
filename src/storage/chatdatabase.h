@@ -42,6 +42,13 @@ struct StoredSession {
     QString topicId;
 };
 
+struct StoredModelUsage {
+    QString backendId;
+    QString model;
+    int chatCount = 0;
+    QDateTime lastActivityAt;
+};
+
 // One user-created topic row (sidebar "Topic" section).
 struct StoredTopic {
     QString id;
@@ -114,6 +121,7 @@ public:
     [[nodiscard]] QStringList sessionIds() const;
     // All sessions ordered by last activity, newest first.
     [[nodiscard]] QVector<StoredSession> loadSessions() const;
+    [[nodiscard]] QVector<StoredModelUsage> frequentlyUsedModels() const;
     bool insertSession(const ChatSession &session);
     bool updateSession(const ChatSession &session);
     // Persists only the unsent composer draft of a session (lightweight

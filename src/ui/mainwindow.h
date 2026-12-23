@@ -305,6 +305,7 @@ private:
     void selectFallbackSession();
     void refreshSidebar();
     void refreshBackendSelector();
+    void refreshFrequentlyUsedModels();
     // Previously detected models for one backend (plus the persisted
     // last-selected model, which is kept even when the backend is offline).
     [[nodiscard]] QStringList knownModelsForBackend(const BackendConfig &config) const;

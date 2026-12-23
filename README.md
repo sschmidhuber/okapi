@@ -35,6 +35,10 @@ current chat's model instead), the *CLI default* used by the
 a *Cheap default* — a model which can be used by okapi for simple tasks
 without direct user interaction (only used if set).
 
+The main window's model picker starts with **Frequently Used**, listing up to five
+backend/model pairs most frequently used across the 50 most recently active, non-deleted
+chats. Ties are ordered by latest activity, and the list refreshes every time the menu opens.
+
 ## Speech-to-text (dictation)
 
 ocapi can transcribe speech to text so chat messages can be dictated instead

@@ -42,6 +42,19 @@ using namespace okapi;
 
 namespace {
 
+class ScopedEnvVar {
+public:
+    ScopedEnvVar(const char *name, const QByteArray &value)
+        : m_name(name), m_previous(qgetenv(name)) {
+        qputenv(m_name, value);
+    }
+    ~ScopedEnvVar() { qputenv(m_name, m_previous); }
+
+private:
+    QByteArray m_name;
+    QByteArray m_previous;
+};
+
 // Whether the sidebar tree still lists the session with the given id. (All
 // MainWindow instances of the test process share one temp database, so
 // counting items would include sessions of earlier tests; assert on the
@@ -165,6 +178,7 @@ private slots:
     void newChatUsesConfiguredDefaultModel();
     void switchingToNewBackendDoesNotLeakOldModel();
     void reconfiguredBackendDropsStaleDetectedModels();
+    void frequentlyUsedModelsRefreshWhenPickerOpens();
     void streamErrorSurvivesLateFinished();
     void transientStatusFallsBackToGenerating();
     void toolCallFailureAppendsToolMessageWithoutCrashing();
@@ -400,6 +414,69 @@ void TestMainWindow::reconfiguredBackendDropsStaleDetectedModels() {
     // ...and a fresh detection result replaces it.
     window.simulateModelsDetectedForTest(freshId, {QStringLiteral("fresh-model")});
     QCOMPARE(picker->backendModels().value(freshId), QStringList{QStringLiteral("fresh-model")});
+}
+
+void TestMainWindow::frequentlyUsedModelsRefreshWhenPickerOpens() {
+    QTemporaryDir isolated;
+    QVERIFY(isolated.isValid());
+    ScopedEnvVar configPath("XDG_CONFIG_HOME",
+                            (isolated.path() + QStringLiteral("/.config")).toUtf8());
+    ScopedEnvVar dataPath("XDG_DATA_HOME",
+                          (isolated.path() + QStringLiteral("/.local/share")).toUtf8());
+    BackendConfig backend;
+    backend.name = QStringLiteral("Frequent backend");
+    backend.kind = BackendKind::Ollama;
+    const QDateTime base = QDateTime::currentDateTime();
+    const auto seed = [](ChatDatabase &db, const BackendConfig &config, const QString &model,
+                         const QDateTime &activity) {
+        ChatSession session(QStringLiteral("Chat"), config.id.toString());
+        session.setModel(model);
+        session.setCreatedAt(activity);
+        session.setLastActivityAt(activity);
+        QVERIFY2(db.insertSession(session), db.lastError().toUtf8().constData());
+    };
+    {
+        ChatDatabase db;
+        QVERIFY2(db.open(defaultDatabasePath()), db.lastError().toUtf8().constData());
+        db.insertBackend(backend);
+        seed(db, backend, QStringLiteral("alpha"), base.addSecs(1));
+        seed(db, backend, QStringLiteral("alpha"), base.addSecs(2));
+        seed(db, backend, QStringLiteral("beta"), base.addSecs(3));
+    }
+
+    MainWindow window;
+    auto *picker = window.modelPickerForTest();
+    QVERIFY(picker);
+    QCOMPARE(picker->frequentlyUsedModels().size(), 2);
+    QCOMPARE(picker->frequentlyUsedModels().at(0).first, backend.id.toString());
+    QCOMPARE(picker->frequentlyUsedModels().at(0).second, QStringLiteral("alpha"));
+    QCOMPARE(picker->frequentlyUsedModels().at(1).second, QStringLiteral("beta"));
+    QCOMPARE(picker->menu()->actions().constFirst()->text(), QStringLiteral("Frequently Used"));
+
+    {
+        ChatDatabase db;
+        QVERIFY2(db.open(defaultDatabasePath()), db.lastError().toUtf8().constData());
+        seed(db, backend, QStringLiteral("beta"), base.addSecs(10));
+        seed(db, backend, QStringLiteral("beta"), base.addSecs(11));
+    }
+    QVERIFY(QMetaObject::invokeMethod(picker, "menuAboutToBeShown", Qt::DirectConnection));
+    QCOMPARE(picker->frequentlyUsedModels().size(), 2);
+    QCOMPARE(picker->frequentlyUsedModels().at(0).second, QStringLiteral("beta"));
+    QCOMPARE(picker->frequentlyUsedModels().at(1).second, QStringLiteral("alpha"));
+
+    QAction *frequentAction = picker->menu()->actions().constFirst();
+    QVERIFY(frequentAction->menu());
+    QCOMPARE(frequentAction->menu()->actions().size(), 2);
+    QCOMPARE(frequentAction->menu()->actions().constFirst()->text(),
+             QStringLiteral("Frequent backend | beta"));
+    frequentAction->menu()->actions().constFirst()->trigger();
+    QVERIFY(window.currentSession());
+    QCOMPARE(window.currentSession()->backendId(), backend.id.toString());
+    QCOMPARE(window.currentSession()->model(), QStringLiteral("beta"));
+    ChatDatabase db;
+    QVERIFY2(db.open(defaultDatabasePath()), db.lastError().toUtf8().constData());
+    QCOMPARE(db.sessionModel(window.currentSession()->id().toString(QUuid::WithoutBraces)),
+             QStringLiteral("beta"));
 }
 
 // Regression test: when a backend reports failed() and then a late

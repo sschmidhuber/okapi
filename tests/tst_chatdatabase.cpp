@@ -21,6 +21,8 @@ private slots:
     void sessionMetadataRoundTrip();
     void loadSessionsReturnsTimestampsOrderedByActivity();
     void lastActivityColumnDefaultsToCreatedAt();
+    void frequentlyUsedModelsRanksTopFiveFromLastFiftyChats();
+    void frequentlyUsedModelsSeparatesBackendsAndSkipsUnavailableChats();
     void insertAndLoadMessages();
     void reasoningRoundTrip();
     void elementOrderRoundTrip();
@@ -887,6 +889,104 @@ void TestChatDatabase::lastActivityColumnDefaultsToCreatedAt() {
     const auto sessions = db().loadSessions();
     QCOMPARE(sessions.size(), 1);
     QCOMPARE(sessions.at(0).lastActivityAt, sessions.at(0).createdAt);
+}
+
+void TestChatDatabase::frequentlyUsedModelsRanksTopFiveFromLastFiftyChats() {
+    BackendConfig backend;
+    backend.name = QStringLiteral("Backend");
+    db().insertBackend(backend);
+    const QString backendId = backend.id.toString(QUuid::WithoutBraces);
+    const QStringList models{
+        QStringLiteral("model-a"), QStringLiteral("model-b"), QStringLiteral("model-c"),
+        QStringLiteral("model-d"), QStringLiteral("model-e"), QStringLiteral("model-f"),
+    };
+    const QVector<int> counts{6, 5, 4, 3, 2, 1};
+    qint64 timestamp = 1000;
+    for (qsizetype i = 0; i < models.size(); ++i) {
+        for (int j = 0; j < counts.at(i); ++j) {
+            ChatSession session(QStringLiteral("Chat"), backendId);
+            session.setModel(models.at(i));
+            const QDateTime activity = QDateTime::fromSecsSinceEpoch(timestamp++);
+            session.setCreatedAt(activity);
+            session.setLastActivityAt(activity);
+            QVERIFY(db().insertSession(session));
+        }
+    }
+    for (int i = 0; i < 29; ++i) {
+        ChatSession session(QStringLiteral("Empty model"), backendId);
+        const QDateTime activity = QDateTime::fromSecsSinceEpoch(timestamp++);
+        session.setCreatedAt(activity);
+        session.setLastActivityAt(activity);
+        QVERIFY(db().insertSession(session));
+    }
+    for (int i = 0; i < 5; ++i) {
+        ChatSession session(QStringLiteral("Old chat"), backendId);
+        session.setModel(QStringLiteral("old-model"));
+        const QDateTime activity = QDateTime::fromSecsSinceEpoch(i + 1);
+        session.setCreatedAt(activity);
+        session.setLastActivityAt(activity);
+        QVERIFY(db().insertSession(session));
+    }
+
+    const QVector<StoredModelUsage> usage = db().frequentlyUsedModels();
+    QCOMPARE(usage.size(), 5);
+    for (int i = 0; i < usage.size(); ++i) {
+        QCOMPARE(usage.at(i).backendId, backendId);
+        QCOMPARE(usage.at(i).model, models.at(i));
+        QCOMPARE(usage.at(i).chatCount, counts.at(i));
+        QVERIFY(usage.at(i).lastActivityAt.isValid());
+    }
+}
+
+void TestChatDatabase::frequentlyUsedModelsSeparatesBackendsAndSkipsUnavailableChats() {
+    BackendConfig backendA;
+    backendA.name = QStringLiteral("A");
+    BackendConfig backendB;
+    backendB.name = QStringLiteral("B");
+    db().insertBackend(backendA);
+    db().insertBackend(backendB);
+    const QString idA = backendA.id.toString(QUuid::WithoutBraces);
+    const QString idB = backendB.id.toString(QUuid::WithoutBraces);
+    const auto insert = [this](const QString &backendId, const QString &model, qint64 timestamp) {
+        ChatSession session(QStringLiteral("Chat"), backendId);
+        session.setModel(model);
+        const QDateTime activity = QDateTime::fromSecsSinceEpoch(timestamp);
+        session.setCreatedAt(activity);
+        session.setLastActivityAt(activity);
+        QVERIFY(db().insertSession(session));
+    };
+
+    insert(idA, QStringLiteral("shared"), 100);
+    insert(backendA.id.toString(), QStringLiteral("shared"), 200);
+    insert(idB, QStringLiteral("shared"), 300);
+    insert(idA, QStringLiteral("beta"), 400);
+    insert(idA, QStringLiteral("alpha"), 100);
+    insert(QStringLiteral("unknown"), QStringLiteral("unknown-model"), 600);
+    insert(idA, QString(), 700);
+    insert(idA, QStringLiteral("   "), 800);
+
+    ChatSession deleted(QStringLiteral("Deleted"), idA);
+    deleted.setModel(QStringLiteral("deleted-model"));
+    const QDateTime deletedActivity = QDateTime::fromSecsSinceEpoch(500);
+    deleted.setCreatedAt(deletedActivity);
+    deleted.setLastActivityAt(deletedActivity);
+    QVERIFY(db().insertSession(deleted));
+    QVERIFY(db().setSessionDeletedAt(deleted.id().toString(QUuid::WithoutBraces), deletedActivity));
+
+    const QVector<StoredModelUsage> usage = db().frequentlyUsedModels();
+    QCOMPARE(usage.size(), 4);
+    QCOMPARE(usage.at(0).backendId, idA);
+    QCOMPARE(usage.at(0).model, QStringLiteral("shared"));
+    QCOMPARE(usage.at(0).chatCount, 2);
+    QCOMPARE(usage.at(1).backendId, idA);
+    QCOMPARE(usage.at(1).model, QStringLiteral("beta"));
+    QCOMPARE(usage.at(1).chatCount, 1);
+    QCOMPARE(usage.at(2).backendId, idB);
+    QCOMPARE(usage.at(2).model, QStringLiteral("shared"));
+    QCOMPARE(usage.at(2).chatCount, 1);
+    QCOMPARE(usage.at(3).backendId, idA);
+    QCOMPARE(usage.at(3).model, QStringLiteral("alpha"));
+    QCOMPARE(usage.at(3).chatCount, 1);
 }
 
 void TestChatDatabase::openUsesWalAndNormalSync() {
