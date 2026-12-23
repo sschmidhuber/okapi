@@ -18,6 +18,7 @@
 #include <QApplication>
 #include <QCommandLinkButton>
 #include <QDateTime>
+#include <QDir>
 #include <QItemSelectionModel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -211,6 +212,7 @@ private slots:
     void promptTemplateToolbarMenuNewEntryOpensPromptTemplatesPage();
     void startupShowsNewChatAndLoadsOldChatsOnDemand();
     void recentChatsArePrefetchedInBackground();
+    void sendLoadsFullHistoryBeforeInjectingSystemPrompt();
     void composerDraftIsPerChatAndRestoredOnSwitch();
     void composerDraftSurvivesRestart();
     void pinChatMovesItToPinnedSection();
@@ -1608,6 +1610,77 @@ void TestMainWindow::recentChatsArePrefetchedInBackground() {
     QCOMPARE(recent->messages().constFirst().content, QStringLiteral("hello recent"));
     // Prefetching must not change which chat is shown: still the new chat.
     QCOMPARE(window.currentSession()->title(), QStringLiteral("New chat"));
+}
+
+void TestMainWindow::sendLoadsFullHistoryBeforeInjectingSystemPrompt() {
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QVERIFY(QDir().mkpath(dataDir));
+    const QString dbPath = dataDir + QStringLiteral("/okapi.sqlite");
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+
+    BackendConfig backend;
+    backend.name = QStringLiteral("Paged history backend");
+    backend.kind = BackendKind::Ollama;
+    backend.baseUrl = QStringLiteral("http://127.0.0.1:9");
+    db.insertBackend(backend);
+
+    const QUuid chatId = QUuid::createUuid();
+    const QString sessionId = chatId.toString(QUuid::WithoutBraces);
+    const QDateTime timestamp = QDateTime::currentDateTime().addDays(-5);
+    ChatSession storedChat(chatId, QStringLiteral("Paged tool history"), backend.id.toString());
+    storedChat.setModel(QStringLiteral("mock-model"));
+    storedChat.setCreatedAt(timestamp);
+    storedChat.setLastActivityAt(timestamp);
+    QVERIFY(db.insertSession(storedChat));
+
+    const auto insertMessage = [&](int index, Role role, const QString &content,
+                                   const QVector<ToolCall> &toolCalls = {}) {
+        Message message;
+        message.role = role;
+        message.content = content;
+        message.timestamp = timestamp.addSecs(index);
+        message.toolCalls = toolCalls;
+        QVERIFY(db.insertMessage(sessionId, message.id.toString(QUuid::WithoutBraces),
+                                 message.roleName(), message.content, message.timestamp, {}, {},
+                                 message.toolCalls));
+    };
+
+    ToolCall call;
+    call.id = QStringLiteral("call-1");
+    call.name = QStringLiteral("Mock MCP__echo");
+    call.status = ToolCallStatus::Done;
+    call.result = QStringLiteral("echo: hi");
+    insertMessage(0, Role::User, QStringLiteral("first question"));
+    insertMessage(1, Role::Assistant, QString(), {call});
+    insertMessage(2, Role::Tool, QStringLiteral("echo: hi"));
+    for (int i = 3; i < 52; ++i) {
+        insertMessage(i, i % 2 == 0 ? Role::User : Role::Assistant,
+                      QStringLiteral("message %1").arg(i));
+    }
+    db.close();
+
+    MainWindow window;
+    window.show();
+    window.selectSessionForTest(chatId);
+    ChatSession *session = window.currentSession();
+    QVERIFY(session);
+    QCOMPARE(session->messages().size(), 50);
+    QCOMPARE(session->messages().constFirst().role, Role::Tool);
+
+    window.sendTextForTest(QStringLiteral("next question"));
+
+    const auto &messages = session->messages();
+    QCOMPARE(messages.constFirst().role, Role::System);
+    QCOMPARE(messages.at(1).role, Role::User);
+    QCOMPARE(messages.at(1).content, QStringLiteral("first question"));
+    QCOMPARE(messages.at(2).role, Role::Assistant);
+    QVERIFY(messages.at(2).hasToolCalls());
+    QCOMPARE(messages.at(3).role, Role::Tool);
+    QCOMPARE(messages.size(), 55);
+    QCOMPARE(std::ranges::count_if(
+                 messages, [](const Message &message) { return message.role == Role::System; }),
+             1);
 }
 
 // The sidebar's search field filters the chat tree by chat title and by

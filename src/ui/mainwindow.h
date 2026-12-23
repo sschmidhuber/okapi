@@ -340,6 +340,7 @@ private:
     void configureTts();
     void loadMcpServersFromDatabase();
     void loadOlderMessages(ChatSession *session);
+    void ensureFullHistoryLoaded(ChatSession *session);
     // Loads the newest message page of a chat on demand (first selection).
     void loadInitialMessages(ChatSession *session);
     // Background-prefetches the chats of today and yesterday after startup
@@ -348,8 +349,7 @@ private:
     void prefetchSession(const QString &sessionId);
     // Applies prefetch results queued from worker threads on the UI thread.
     void drainPrefetchResults();
-    void applyPrefetchedMessages(const QString &sessionId, const QVector<StoredMessage> &messages,
-                                 int loadedCount);
+    void applyPrefetchedMessages(const QString &sessionId, const QVector<StoredMessage> &messages);
     void persistSession(ChatSession *session);
     // Per-chat composer drafts: the composer content belongs to the current
     // chat and unsent text is kept as a draft (persisted in the sessions
@@ -526,7 +526,6 @@ private:
     struct PrefetchResult {
         QString sessionId;
         QVector<StoredMessage> messages;
-        int loadedCount = 0;
     };
     // Shared with the thread-pool workers so they can queue results without
     // touching this window (which may already be destroyed by then).
