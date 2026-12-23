@@ -909,6 +909,12 @@ void TestCli::runnerBuiltinToolRoundTrip() {
     QCOMPARE(messages.at(1).toolCalls.at(1).status, ToolCallStatus::Done);
     QCOMPARE(messages.at(2).role, QStringLiteral("tool"));
     QCOMPARE(messages.at(3).role, QStringLiteral("tool"));
+    const Message firstResult = messageFromStored(messages.at(2));
+    const Message secondResult = messageFromStored(messages.at(3));
+    QCOMPARE(firstResult.toolCallId, first.id);
+    QCOMPARE(firstResult.toolName, first.name);
+    QCOMPARE(secondResult.toolCallId, second.id);
+    QCOMPARE(secondResult.toolName, second.name);
 }
 
 void TestCli::runnerStreamsVisibleToolRoundOutput() {

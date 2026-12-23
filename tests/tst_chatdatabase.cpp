@@ -2,6 +2,7 @@
 
 #include "core/chatsession.h"
 #include <QDateTime>
+#include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -37,6 +38,7 @@ private slots:
     void setSessionDraftUpdatesDraftOnly();
     void updateSessionPersistsDraft();
     void migratesLegacySchemaWithoutDraft();
+    void migratesLegacyToolResultMetadata();
     void sessionPinnedRoundTrip();
     void sessionDeletedAtRoundTrip();
     void sessionTopicRoundTrip();
@@ -57,6 +59,7 @@ private slots:
     void deleteSessionRemovesFiles();
     void fileThumbnailSurvivesRoundTrip();
     void attachmentsLoadedOnlyForRequestedMessages();
+    void toolResultMetadataRoundTrip();
     void toolCallsRoundTrip();
     void toolCallsSurviveReinsertUpsert();
     void toolCallStatusUpdatePersists();
@@ -366,6 +369,72 @@ void TestChatDatabase::migratesLegacySchemaWithoutDraft() {
     // ... and the topic assignment.
     QVERIFY(db().setSessionTopic(QStringLiteral("legacy-1"), QStringLiteral("topic-1")));
     QCOMPARE(db().loadSessions().first().topicId, QStringLiteral("topic-1"));
+}
+
+void TestChatDatabase::migratesLegacyToolResultMetadata() {
+    db().close();
+    const QString legacyPath = m_tempDir.filePath(QStringLiteral("legacy-tool-results.sqlite"));
+    {
+        QSqlDatabase raw = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),
+                                                     QStringLiteral("legacy-tool-results"));
+        raw.setDatabaseName(legacyPath);
+        QVERIFY(raw.open());
+        {
+            QSqlQuery query(raw);
+            QVERIFY(query.exec(QStringLiteral(
+                "CREATE TABLE sessions ("
+                "id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL, backend_id TEXT NOT NULL, "
+                "model TEXT, created_at INTEGER NOT NULL, "
+                "last_activity_at INTEGER NOT NULL DEFAULT 0)")));
+            QVERIFY(query.exec(QStringLiteral(
+                "CREATE TABLE messages ("
+                "id TEXT PRIMARY KEY NOT NULL, session_id TEXT NOT NULL, role TEXT NOT NULL, "
+                "content TEXT NOT NULL, streaming INTEGER NOT NULL DEFAULT 0, "
+                "tokens_per_second REAL NOT NULL DEFAULT -1, error TEXT NOT NULL DEFAULT '', "
+                "timestamp INTEGER NOT NULL, position INTEGER NOT NULL, "
+                "tool_calls TEXT NOT NULL DEFAULT '[]', reasoning TEXT NOT NULL DEFAULT '', "
+                "element_order TEXT NOT NULL DEFAULT '', "
+                "working_duration_ms INTEGER NOT NULL DEFAULT -1)")));
+            QVERIFY(query.exec(
+                QStringLiteral("INSERT INTO sessions (id, title, backend_id, model, created_at) "
+                               "VALUES ('legacy-1', 'legacy chat', 'backend-1', 'm', 1000)")));
+
+            const QString calls = QStringLiteral(
+                R"json([{"id":"call-first","name":"srv__first","arguments":{},"status":"done","result":"first result"},{"id":"call-second","name":"srv__second","arguments":{},"status":"done","result":"second result"}])json");
+            query.prepare(QStringLiteral("INSERT INTO messages (id, session_id, role, content, "
+                                         "timestamp, position, tool_calls) "
+                                         "VALUES (?, 'legacy-1', ?, ?, ?, ?, ?)"));
+            const auto insert = [&](const QString &id, const QString &role, const QString &content,
+                                    int position, const QString &toolCalls = QStringLiteral("[]")) {
+                query.bindValue(0, id);
+                query.bindValue(1, role);
+                query.bindValue(2, content);
+                query.bindValue(3, 1000 + position);
+                query.bindValue(4, position);
+                query.bindValue(5, toolCalls);
+                QVERIFY2(query.exec(), qPrintable(query.lastError().text()));
+            };
+            insert(QStringLiteral("assistant-1"), QStringLiteral("assistant"), QStringLiteral(""),
+                   0, calls);
+            insert(QStringLiteral("tool-1"), QStringLiteral("tool"),
+                   QStringLiteral("second result"), 1);
+            insert(QStringLiteral("tool-2"), QStringLiteral("tool"), QStringLiteral("first result"),
+                   2);
+            query.finish();
+        }
+        raw.close();
+    }
+    QSqlDatabase::removeDatabase(QStringLiteral("legacy-tool-results"));
+
+    QVERIFY2(db().open(legacyPath), db().lastError().toUtf8().constData());
+    const auto stored = db().messagesForSession(QStringLiteral("legacy-1"));
+    QCOMPARE(stored.size(), 3);
+    const Message secondResult = messageFromStored(stored.at(1));
+    const Message firstResult = messageFromStored(stored.at(2));
+    QCOMPARE(secondResult.toolCallId, QStringLiteral("call-second"));
+    QCOMPARE(secondResult.toolName, QStringLiteral("srv__second"));
+    QCOMPARE(firstResult.toolCallId, QStringLiteral("call-first"));
+    QCOMPARE(firstResult.toolName, QStringLiteral("srv__first"));
 }
 
 void TestChatDatabase::sessionPinnedRoundTrip() {
@@ -722,6 +791,28 @@ void TestChatDatabase::fileThumbnailSurvivesRoundTrip() {
     QCOMPARE(stored.at(0).files.size(), 1);
     QCOMPARE(stored.at(0).files.at(0).thumbnail, png);
     QVERIFY(!stored.at(0).files.at(0).decodeThumbnail().isNull());
+}
+
+void TestChatDatabase::toolResultMetadataRoundTrip() {
+    ChatSession session(QStringLiteral("Tools"), QStringLiteral("backend-1"));
+    const auto sessionId = session.id().toString(QUuid::WithoutBraces);
+    QVERIFY(db().insertSession(session));
+
+    Message message;
+    message.role = Role::Tool;
+    message.content = QStringLiteral("echo: hi");
+    message.toolCallId = QStringLiteral("call-1");
+    message.toolName = QStringLiteral("srv__echo");
+    QVERIFY2(db().insertMessage(sessionId, message.id.toString(QUuid::WithoutBraces),
+                                message.roleName(), message.content, message.timestamp, {}, {}, {},
+                                {}, {}, -1, message.toolCallId, message.toolName),
+             db().lastError().toUtf8().constData());
+
+    const auto stored = db().messagesForSession(sessionId);
+    QCOMPARE(stored.size(), 1);
+    const Message reloaded = messageFromStored(stored.first());
+    QCOMPARE(reloaded.toolCallId, message.toolCallId);
+    QCOMPARE(reloaded.toolName, message.toolName);
 }
 
 void TestChatDatabase::toolCallsRoundTrip() {

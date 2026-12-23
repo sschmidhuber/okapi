@@ -954,7 +954,7 @@ void CliRunner::persistMessage(const Message &message) {
                         message.id.toString(QUuid::WithoutBraces), message.roleName(),
                         message.content, message.timestamp, message.images, message.files,
                         message.toolCalls, message.reasoningSegments, message.elementOrder,
-                        message.workingDurationMs);
+                        message.workingDurationMs, message.toolCallId, message.toolName);
     m_session->setLastActivityAt(message.timestamp.isValid() ? message.timestamp
                                                              : QDateTime::currentDateTime());
     m_db->updateSession(*m_session);

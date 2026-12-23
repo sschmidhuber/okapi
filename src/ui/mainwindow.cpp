@@ -111,6 +111,11 @@ void appendStoredMessage(ChatSession *session, const StoredMessage &stored) {
         session->appendMessage(message);
 }
 
+int historyMessageCount(const ChatSession *session) {
+    return static_cast<int>(std::ranges::count_if(
+        session->messages(), [](const Message &message) { return message.role != Role::System; }));
+}
+
 } // namespace
 
 // Per-chat state of one in-flight model turn: the backend instance streaming
@@ -670,10 +675,7 @@ void MainWindow::createSession(const QString &backendId, const QString &model) {
     if (!effectiveModel.isEmpty())
         session->setModel(effectiveModel);
     // The session starts empty and every message is persisted live, so the
-    // database already holds all of them; initialize the pagination counter
-    // to the live message count (0 here) so loadOlderMessages() never
-    // re-loads messages the session already has.
-    session->setProperty("okapi_loadedCount", 0);
+    // database already holds all of them.
     session->setProperty("okapi_messagesLoaded", true);
     // Persist the row only once the chat gets content, so starting on a new
     // chat does not leave an empty row behind on every launch.
@@ -1577,7 +1579,6 @@ bool MainWindow::openDatabase() {
         session->setDeletedAt(stored.deletedAt);
         session->setTopicId(stored.topicId);
         session->setTitleUserSet(stored.titleUserSet);
-        session->setProperty("okapi_loadedCount", 0);
         session->setProperty("okapi_messagesLoaded", false);
         session->setProperty("okapi_persisted", true);
         connect(session, &ChatSession::messageAdded, this, [this, session](const Message &message) {
@@ -1598,13 +1599,7 @@ void MainWindow::loadOlderMessages(ChatSession *session) {
         return;
     const QString sessionId = session->id().toString(QUuid::WithoutBraces);
     const int total = m_database.messageCount(sessionId);
-    // Sessions created live persist every message as it arrives, so the
-    // database count includes messages the session already holds. The
-    // pagination offset must account for the live tail: messages already in
-    // the session are the newest ones, and the offset skips exactly that
-    // many rows from the top (the query returns newest-first).
-    const int liveCount = static_cast<int>(session->messages().size());
-    const int loaded = session->property("okapi_loadedCount").toInt() + liveCount;
+    const int loaded = historyMessageCount(session);
     if (loaded >= total)
         return;
     m_loadingOlder = true;
@@ -1622,12 +1617,21 @@ void MainWindow::loadOlderMessages(ChatSession *session) {
     if (!older.isEmpty()) {
         session->prependMessages(older);
         m_chatView->prependMessages(older);
-        // Track how many DB rows sit above the live tail: previously paged-in
-        // history plus the live messages themselves.
-        session->setProperty("okapi_loadedCount", session->property("okapi_loadedCount").toInt() +
-                                                      liveCount + static_cast<int>(older.size()));
     }
     m_loadingOlder = false;
+}
+
+void MainWindow::ensureFullHistoryLoaded(ChatSession *session) {
+    if (!m_database.isOpen() || !session)
+        return;
+    const QString sessionId = session->id().toString(QUuid::WithoutBraces);
+    const int total = m_database.messageCount(sessionId);
+    while (historyMessageCount(session) < total) {
+        const int loaded = historyMessageCount(session);
+        loadOlderMessages(session);
+        if (historyMessageCount(session) <= loaded)
+            return;
+    }
 }
 
 void MainWindow::loadInitialMessages(ChatSession *session) {
@@ -1640,7 +1644,6 @@ void MainWindow::loadInitialMessages(ChatSession *session) {
     const int initial = qMin(total, kMessagesPerPage);
     for (const auto &message : m_database.messagesForSession(sessionId, initial, 0))
         appendStoredMessage(session, message);
-    session->setProperty("okapi_loadedCount", initial);
     session->setProperty("okapi_messagesLoaded", true);
 }
 
@@ -1671,7 +1674,6 @@ void MainWindow::prefetchSession(const QString &sessionId) {
         PrefetchResult result{
             .sessionId = sessionId,
             .messages = db.messagesForSession(sessionId, initial, 0),
-            .loadedCount = initial,
         };
         const QMutexLocker locker(&queue->mutex);
         queue->results.push_back(std::move(result));
@@ -1688,11 +1690,11 @@ void MainWindow::drainPrefetchResults() {
         m_prefetchQueue->results.clear();
     }
     for (const auto &result : results)
-        applyPrefetchedMessages(result.sessionId, result.messages, result.loadedCount);
+        applyPrefetchedMessages(result.sessionId, result.messages);
 }
 
 void MainWindow::applyPrefetchedMessages(const QString &sessionId,
-                                         const QVector<StoredMessage> &messages, int loadedCount) {
+                                         const QVector<StoredMessage> &messages) {
     for (auto *session : m_sessions) {
         if (session->id().toString(QUuid::WithoutBraces) != sessionId)
             continue;
@@ -1702,7 +1704,6 @@ void MainWindow::applyPrefetchedMessages(const QString &sessionId,
             return;
         for (const auto &stored : messages)
             appendStoredMessage(session, stored);
-        session->setProperty("okapi_loadedCount", loadedCount);
         session->setProperty("okapi_messagesLoaded", true);
         if (session == m_currentSession)
             m_chatView->setSession(m_currentSession);
@@ -1729,7 +1730,7 @@ void MainWindow::persistMessageForSession(ChatSession *session, const Message &m
                              message.id.toString(QUuid::WithoutBraces), message.roleName(),
                              message.content, message.timestamp, message.images, message.files,
                              message.toolCalls, message.reasoningSegments, message.elementOrder,
-                             message.workingDurationMs);
+                             message.workingDurationMs, message.toolCallId, message.toolName);
     // Keep the session's last-activity timestamp fresh so the sidebar's
     // time groups stay current, then rebuild the tree to re-sort/re-group.
     session->setLastActivityAt(message.timestamp.isValid() ? message.timestamp
@@ -2101,6 +2102,7 @@ void MainWindow::onSend(const QString &text, const QVector<ImageAttachment> &ima
     }
     m_currentSession->setModel(model);
 
+    ensureFullHistoryLoaded(m_currentSession);
     Message userMessage;
     userMessage.role = Role::User;
     userMessage.content = text;
@@ -2622,7 +2624,7 @@ void MainWindow::persistToolCalls(ChatSession *session, const QUuid &messageId) 
                              messageId.toString(QUuid::WithoutBraces), message->roleName(),
                              message->content, message->timestamp, message->images, message->files,
                              message->toolCalls, message->reasoningSegments, message->elementOrder,
-                             message->workingDurationMs);
+                             message->workingDurationMs, message->toolCallId, message->toolName);
 }
 
 bool MainWindow::markRunningToolCallResult(const QString &toolName, const QString &resultText,

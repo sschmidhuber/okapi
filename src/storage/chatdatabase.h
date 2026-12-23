@@ -69,6 +69,8 @@ struct StoredMessage {
     QVector<ImageAttachment> images;
     QVector<FileAttachment> files;
     QVector<ToolCall> toolCalls;
+    QString toolCallId;
+    QString toolName;
 };
 
 // Snapshot of one finished (or failed) assistant stream. Only completed
@@ -153,7 +155,8 @@ public:
                        const QVector<FileAttachment> &files = {},
                        const QVector<ToolCall> &toolCalls = {},
                        const QStringList &reasoningSegments = {},
-                       const QStringList &elementOrder = {}, qint64 workingDurationMs = -1);
+                       const QStringList &elementOrder = {}, qint64 workingDurationMs = -1,
+                       const QString &toolCallId = {}, const QString &toolName = {});
     bool updateMessage(const QString &messageId, const QString &content, bool streaming);
     // Stores the message's thinking phases without touching the visible
     // content (the reasoning stream runs before the answer). Segments are
