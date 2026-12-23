@@ -192,6 +192,7 @@ modules:
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DOKAPI_BUILD_TESTS=OFF
+      - -DOKAPI_VERSION=0.1.0
     sources:
       - type: dir
         path: ../..

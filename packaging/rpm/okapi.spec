@@ -150,6 +150,7 @@ Features:
 %if %{bundled}
 %cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DOKAPI_BUILD_TESTS=OFF \
     -DOKAPI_BUILD_DESIGNER=OFF \
+    -DOKAPI_VERSION=%{version} \
     -DCMAKE_INSTALL_PREFIX=%{okapi_prefix} \
     -DOKAPI_WITH_POPPLER=ON \
     -DOKAPI_WITH_TESSERACT=ON \
@@ -158,9 +159,20 @@ Features:
 %else
 %cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DOKAPI_BUILD_TESTS=OFF \
     -DOKAPI_BUILD_DESIGNER=OFF \
+    -DOKAPI_VERSION=%{version} \
     -DCMAKE_INSTALL_PREFIX=%{okapi_prefix}
 %endif
 %cmake_build
+cli_binary="$(find . -type f -path '*/src/okapi' -perm -111 -print -quit)"
+if [ -z "$cli_binary" ]; then
+    echo "okapi binary not found after build" >&2
+    exit 1
+fi
+cli_version="$(QT_QPA_PLATFORM=offscreen "$cli_binary" --version)"
+if [ "$cli_version" != "okapi %{version}" ]; then
+    echo "okapi --version reports '$cli_version', expected 'okapi %{version}'" >&2
+    exit 1
+fi
 
 %install
 %cmake_install

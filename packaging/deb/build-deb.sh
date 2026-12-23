@@ -89,7 +89,7 @@ echo ">> Building $PKG_NAME $VERSION ($VARIANT variant, prefix $PREFIX)"
 # The Qt Designer widget plugin is a development aid and does not belong in a
 # package: it would be an unpackaged file in the RPM and dead weight in /opt.
 CMAKE_ARGS=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DOKAPI_BUILD_TESTS=OFF
-    -DOKAPI_BUILD_DESIGNER=OFF)
+    -DOKAPI_BUILD_DESIGNER=OFF -DOKAPI_VERSION="$VERSION")
 if [ "$VARIANT" = "bundled" ]; then
     # Bundled features are pinned: a missing -devel package fails the build
     # instead of silently shipping a package with fewer features than the RPM.
@@ -112,6 +112,11 @@ if [ -n "${CMAKE_INCLUDE_PATH:-}" ]; then
 fi
 cmake -B "$BUILD" -S "$REPO_ROOT" "${CMAKE_ARGS[@]}"
 cmake --build "$BUILD"
+cli_version="$(QT_QPA_PLATFORM=offscreen "$BUILD/src/okapi" --version)"
+if [ "$cli_version" != "okapi $VERSION" ]; then
+    echo "!! okapi --version reports '$cli_version', expected 'okapi $VERSION'" >&2
+    exit 1
+fi
 
 echo ">> Staging install tree"
 DESTDIR="$STAGE" cmake --install "$BUILD" --prefix "$PREFIX"

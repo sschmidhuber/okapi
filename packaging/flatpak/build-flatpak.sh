@@ -105,13 +105,21 @@ WORK_DIR="$(mktemp -d "$REPO_ROOT/.flatpak-work.XXXXXX")"
 BUILD_DIR="$WORK_DIR/build"
 REPO_DIR="$WORK_DIR/repo"
 STATE_DIR="$WORK_DIR/state"
-trap 'rm -rf "$WORK_DIR"' EXIT
+VERSION_MANIFEST="$(mktemp "$REPO_ROOT/packaging/flatpak/.okapi-version.XXXXXX.yml")"
+trap 'rm -rf "$WORK_DIR"; rm -f "$VERSION_MANIFEST"' EXIT
+awk -v version="$VERSION" '
+    /^      - -DOKAPI_VERSION=/ {
+        print "      - -DOKAPI_VERSION=" version
+        next
+    }
+    { print }
+' "$MANIFEST" > "$VERSION_MANIFEST"
 
 mkdir -p "$OUT_DIR"
 OUT_FILE="$OUT_DIR/$APP_ID-$VERSION.flatpak"
 
 echo ">> Building $APP_ID $VERSION"
-flatpak-builder "${INSTALL_ARGS[@]}" --force-clean --state-dir="$STATE_DIR" --repo="$REPO_DIR" "$BUILD_DIR" "$MANIFEST"
+flatpak-builder "${INSTALL_ARGS[@]}" --force-clean --state-dir="$STATE_DIR" --repo="$REPO_DIR" "$BUILD_DIR" "$VERSION_MANIFEST"
 
 echo ">> Creating bundle $OUT_FILE"
 flatpak build-bundle "$REPO_DIR" "$OUT_FILE" "$APP_ID" --runtime="$APP_ID" 2>/dev/null \

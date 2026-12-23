@@ -46,7 +46,7 @@ $cmakeArgs = @(
     "-DCMAKE_BUILD_TYPE=Release",
     "-DOKAPI_BUILD_TESTS=OFF",
     "-DCPACK_GENERATOR=NSIS64",
-    "-DCPACK_PACKAGE_VERSION=$Version",
+    "-DOKAPI_VERSION=$Version",
     "-DCPACK_NSIS_MUI_ICON=$RepoRoot\resources\icons\okapi.ico",
     "-DCPACK_NSIS_MUI_UNIICON=$RepoRoot\resources\icons\okapi.ico",
     "-DCPACK_NSIS_INSTALLED_ICON_NAME=bin\\okapi.exe",
@@ -72,6 +72,11 @@ if (-not $windeployqt -and $QtDir) {
 if (-not $windeployqt) { Write-Error "windeployqt not found; pass -QtDir pointing at your Qt installation" }
 $AppExe = Join-Path $BuildDir "src\Release\okapi.exe"
 if (-not (Test-Path $AppExe)) { $AppExe = Join-Path $BuildDir "src\okapi.exe" }
+$cliVersion = & $AppExe --version
+if ($LASTEXITCODE -ne 0) { Write-Error "okapi --version failed" }
+if ($cliVersion -ne "okapi $Version") {
+    Write-Error "okapi --version reports '$cliVersion', expected 'okapi $Version'"
+}
 $InstallRoot = Join-Path $BuildDir "_CPack_Packages\Windows\NSIS"
 # windeployqt into the directory CPack will package: install the app first.
 & cmake --install $BuildDir --prefix "" --config Release

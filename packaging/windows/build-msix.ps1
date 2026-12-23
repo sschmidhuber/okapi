@@ -56,7 +56,8 @@ $cmakeArgs = @(
     "-B", $BuildDir,
     "-G", "Ninja",
     "-DCMAKE_BUILD_TYPE=Release",
-    "-DOKAPI_BUILD_TESTS=OFF"
+    "-DOKAPI_BUILD_TESTS=OFF",
+    "-DOKAPI_VERSION=$Version"
 )
 if ($QtDir) { $cmakeArgs += "-DCMAKE_PREFIX_PATH=$QtDir" }
 & cmake @cmakeArgs
@@ -75,6 +76,11 @@ if (-not $windeployqt) { Write-Error "windeployqt not found; pass -QtDir pointin
 $AppExe = Join-Path $BuildDir "src\Release\okapi.exe"
 if (-not (Test-Path $AppExe)) { $AppExe = Join-Path $BuildDir "src\okapi.exe" }
 if (-not (Test-Path $AppExe)) { Write-Error "okapi.exe not found after build" }
+$cliVersion = & $AppExe --version
+if ($LASTEXITCODE -ne 0) { Write-Error "okapi --version failed" }
+if ($cliVersion -ne "okapi $Version") {
+    Write-Error "okapi --version reports '$cliVersion', expected 'okapi $Version'"
+}
 & $windeployqt.Source --release --no-translations --dir $PackageDir $AppExe
 if ($LASTEXITCODE -ne 0) { Write-Error "windeployqt failed" }
 

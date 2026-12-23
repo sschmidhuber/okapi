@@ -4,6 +4,9 @@ project(okapi
     DESCRIPTION "A desktop chat client for local and cloud LLM inference backends"
     LANGUAGES CXX)
 
+set(OKAPI_VERSION "${PROJECT_VERSION}" CACHE STRING
+    "Version reported by the CLI and used in installation packages")
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -67,7 +70,7 @@ if(WIN32)
     set(CPACK_PACKAGE_VENDOR "sschmidhuber")
     set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
         "A desktop chat client for local and cloud LLM inference backends")
-    set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+    set(CPACK_PACKAGE_VERSION "${OKAPI_VERSION}")
     set(CPACK_PACKAGE_INSTALL_DIRECTORY "okapi")
     set(CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE)
     set(CPACK_NSIS_DISPLAY_NAME "Okapi")
