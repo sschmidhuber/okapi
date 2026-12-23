@@ -22,6 +22,8 @@ constexpr auto kConnectionName = "okapi_chat";
 constexpr int kFrequentlyUsedChatLimit = 50;
 constexpr int kFrequentlyUsedModelLimit = 5;
 
+QVector<ToolCall> toolCallsFromJson(const QString &json);
+
 int nextConnectionCounter() {
     static QAtomicInt counter = 0;
     return counter.fetchAndAddRelaxed(1);
@@ -78,18 +80,113 @@ void migrateSessionColumns(QSqlDatabase &database) {
                                            "INTEGER NOT NULL DEFAULT 0"));
 }
 
+qsizetype findPendingToolCall(const QVector<ToolCall> &calls, const QSet<QString> &assignedCallIds,
+                              const QString &result) {
+    qsizetype fallback = -1;
+    for (qsizetype i = 0; i < calls.size(); ++i) {
+        const auto &call = calls.at(i);
+        if (call.id.isEmpty() || assignedCallIds.contains(call.id))
+            continue;
+        if (fallback < 0)
+            fallback = i;
+        if (call.result == result)
+            return i;
+    }
+    return fallback;
+}
+
+void backfillToolResultMetadata(QSqlDatabase &database) {
+    struct Row {
+        QString id;
+        QString sessionId;
+        QString role;
+        QString content;
+        QString toolCalls;
+        QString toolCallId;
+    };
+
+    QSqlQuery query(database);
+    if (!query.exec(QStringLiteral("SELECT id, session_id, role, content, tool_calls, tool_call_id "
+                                   "FROM messages ORDER BY session_id, position ASC")))
+        return;
+    QVector<Row> rows;
+    while (query.next()) {
+        rows.push_back({.id = query.value(0).toString(),
+                        .sessionId = query.value(1).toString(),
+                        .role = query.value(2).toString(),
+                        .content = query.value(3).toString(),
+                        .toolCalls = query.value(4).toString(),
+                        .toolCallId = query.value(5).toString()});
+    }
+    query.finish();
+
+    QSqlQuery update(database);
+    if (!update.prepare(QStringLiteral("UPDATE messages SET tool_call_id = ?, tool_name = ? "
+                                       "WHERE id = ? AND tool_call_id = ''")))
+        return;
+    QString sessionId;
+    QVector<ToolCall> pendingCalls;
+    QSet<QString> assignedCallIds;
+    for (const auto &row : rows) {
+        if (row.sessionId != sessionId) {
+            sessionId = row.sessionId;
+            pendingCalls.clear();
+            assignedCallIds.clear();
+        }
+        if (row.role == QLatin1String("assistant")) {
+            pendingCalls = toolCallsFromJson(row.toolCalls);
+            assignedCallIds.clear();
+            continue;
+        }
+        if (row.role != QLatin1String("tool")) {
+            pendingCalls.clear();
+            assignedCallIds.clear();
+            continue;
+        }
+        if (!row.toolCallId.isEmpty()) {
+            assignedCallIds.insert(row.toolCallId);
+            continue;
+        }
+
+        const qsizetype match = findPendingToolCall(pendingCalls, assignedCallIds, row.content);
+        if (match < 0)
+            continue;
+        const auto &call = pendingCalls.at(match);
+        assignedCallIds.insert(call.id);
+        update.bindValue(0, call.id);
+        update.bindValue(1, call.name);
+        update.bindValue(2, row.id);
+        update.exec();
+    }
+}
+
 void migrateMessageColumns(QSqlDatabase &database) {
     QSqlQuery columns(database);
     if (!columns.exec(QStringLiteral("PRAGMA table_info(messages)")))
         return;
     bool hasWorkingDuration = false;
+    bool hasToolCallId = false;
+    bool hasToolName = false;
     while (columns.next()) {
-        if (columns.value(1).toString() == QLatin1String("working_duration_ms"))
+        const QString column = columns.value(1).toString();
+        if (column == QLatin1String("working_duration_ms"))
             hasWorkingDuration = true;
+        else if (column == QLatin1String("tool_call_id"))
+            hasToolCallId = true;
+        else if (column == QLatin1String("tool_name"))
+            hasToolName = true;
     }
     if (!hasWorkingDuration)
         columns.exec(QStringLiteral("ALTER TABLE messages ADD COLUMN working_duration_ms INTEGER "
                                     "NOT NULL DEFAULT -1"));
+    if (!hasToolCallId)
+        columns.exec(QStringLiteral("ALTER TABLE messages ADD COLUMN tool_call_id TEXT NOT NULL "
+                                    "DEFAULT ''"));
+    if (!hasToolName)
+        columns.exec(QStringLiteral("ALTER TABLE messages ADD COLUMN tool_name TEXT NOT NULL "
+                                    "DEFAULT ''"));
+    if (!hasToolCallId || !hasToolName)
+        backfillToolResultMetadata(database);
 }
 
 void createTables(QSqlDatabase &database) {
@@ -137,6 +234,8 @@ void createTables(QSqlDatabase &database) {
                        "reasoning TEXT NOT NULL DEFAULT '', "
                        "element_order TEXT NOT NULL DEFAULT '', "
                        "working_duration_ms INTEGER NOT NULL DEFAULT -1, "
+                       "tool_call_id TEXT NOT NULL DEFAULT '', "
+                       "tool_name TEXT NOT NULL DEFAULT '', "
                        "FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE)"));
     migrateMessageColumns(database);
     query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS mcp_servers ("
@@ -258,6 +357,8 @@ Message messageFromStored(const StoredMessage &stored) {
     message.images = stored.images;
     message.files = stored.files;
     message.toolCalls = stored.toolCalls;
+    message.toolCallId = stored.toolCallId;
+    message.toolName = stored.toolName;
     return message;
 }
 
@@ -411,6 +512,8 @@ StoredMessage storedMessageFrom(const QSqlQuery &query) {
             message.elementOrder.append(value.toString());
     }
     message.workingDurationMs = query.value(10).toLongLong();
+    message.toolCallId = query.value(11).toString();
+    message.toolName = query.value(12).toString();
     return message;
 }
 
@@ -884,7 +987,7 @@ QVector<StoredMessage> ChatDatabase::messagesForSession(const QString &sessionId
     if (limit >= 0) {
         query.prepare(QStringLiteral("SELECT id, role, content, streaming, error, timestamp, "
                                      "tokens_per_second, tool_calls, reasoning, element_order, "
-                                     "working_duration_ms "
+                                     "working_duration_ms, tool_call_id, tool_name "
                                      "FROM messages "
                                      "WHERE session_id = ? "
                                      "ORDER BY position DESC LIMIT ? OFFSET ?"));
@@ -903,8 +1006,8 @@ QVector<StoredMessage> ChatDatabase::messagesForSession(const QString &sessionId
     }
     query.prepare(
         QStringLiteral("SELECT id, role, content, streaming, error, timestamp, tokens_per_second, "
-                       "tool_calls, reasoning, element_order, working_duration_ms "
-                       "FROM messages WHERE session_id = ? "
+                       "tool_calls, reasoning, element_order, working_duration_ms, tool_call_id, "
+                       "tool_name FROM messages WHERE session_id = ? "
                        "ORDER BY position ASC"));
     query.addBindValue(sessionId);
     if (!query.exec()) {
@@ -983,7 +1086,8 @@ bool ChatDatabase::insertMessage(const QString &sessionId, const QString &messag
                                  const QVector<FileAttachment> &files,
                                  const QVector<ToolCall> &toolCalls,
                                  const QStringList &reasoningSegments,
-                                 const QStringList &elementOrder, qint64 workingDurationMs) {
+                                 const QStringList &elementOrder, qint64 workingDurationMs,
+                                 const QString &toolCallId, const QString &toolName) {
     QSqlQuery position(m_database);
     position.prepare(QStringLiteral("SELECT COALESCE(MAX(position) + 1, 0) FROM messages "
                                     "WHERE session_id = ?"));
@@ -1006,8 +1110,8 @@ bool ChatDatabase::insertMessage(const QString &sessionId, const QString &messag
     const bool stored =
         execute(QStringLiteral("INSERT INTO messages (id, session_id, role, "
                                "content, streaming, error, timestamp, position, tool_calls, "
-                               "reasoning, element_order, working_duration_ms) "
-                               "VALUES (?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?) "
+                               "reasoning, element_order, working_duration_ms, tool_call_id, "
+                               "tool_name) VALUES (?, ?, ?, ?, 0, '', ?, ?, ?, ?, ?, ?, ?, ?) "
                                // The row usually exists already (it is inserted when
                                // the message is appended, before tool calls arrive), so
                                // the upsert must also refresh the element columns;
@@ -1017,7 +1121,9 @@ bool ChatDatabase::insertMessage(const QString &sessionId, const QString &messag
                                "excluded.role, content = excluded.content, tool_calls = "
                                "excluded.tool_calls, reasoning = excluded.reasoning, "
                                "element_order = excluded.element_order, "
-                               "working_duration_ms = excluded.working_duration_ms"),
+                               "working_duration_ms = excluded.working_duration_ms, "
+                               "tool_call_id = excluded.tool_call_id, "
+                               "tool_name = excluded.tool_name"),
                 {
                     messageId,
                     sessionId,
@@ -1029,6 +1135,8 @@ bool ChatDatabase::insertMessage(const QString &sessionId, const QString &messag
                     reasoningJsonBytes.isEmpty() ? QByteArray("[]") : reasoningJsonBytes,
                     orderJsonBytes.isEmpty() ? QByteArray("[]") : orderJsonBytes,
                     workingDurationMs,
+                    nullToEmpty(toolCallId),
+                    nullToEmpty(toolName),
                 });
     if (!stored)
         return false;

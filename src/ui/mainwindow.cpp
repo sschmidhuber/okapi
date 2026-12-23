@@ -1730,7 +1730,7 @@ void MainWindow::persistMessageForSession(ChatSession *session, const Message &m
                              message.id.toString(QUuid::WithoutBraces), message.roleName(),
                              message.content, message.timestamp, message.images, message.files,
                              message.toolCalls, message.reasoningSegments, message.elementOrder,
-                             message.workingDurationMs);
+                             message.workingDurationMs, message.toolCallId, message.toolName);
     // Keep the session's last-activity timestamp fresh so the sidebar's
     // time groups stay current, then rebuild the tree to re-sort/re-group.
     session->setLastActivityAt(message.timestamp.isValid() ? message.timestamp
@@ -2624,7 +2624,7 @@ void MainWindow::persistToolCalls(ChatSession *session, const QUuid &messageId) 
                              messageId.toString(QUuid::WithoutBraces), message->roleName(),
                              message->content, message->timestamp, message->images, message->files,
                              message->toolCalls, message->reasoningSegments, message->elementOrder,
-                             message->workingDurationMs);
+                             message->workingDurationMs, message->toolCallId, message->toolName);
 }
 
 bool MainWindow::markRunningToolCallResult(const QString &toolName, const QString &resultText,
