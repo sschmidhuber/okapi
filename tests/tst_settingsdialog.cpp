@@ -100,6 +100,7 @@ private slots:
     void selectPageSelectsCategoryAndTab();
     void builtinPageConfiguresTools();
     void mcpHttpAuthModeShowsOnlyRelevantField();
+    void mcpToolPermissionComboPersistsChange();
     void mcpTransportSwitchHidesOtherGroupIncludingLabels();
     void themeComboAppliesImmediately();
     void defaultsPagePersistsChanges();
@@ -400,6 +401,37 @@ void TestSettingsDialog::mcpHttpAuthModeShowsOnlyRelevantField() {
     QVERIFY(!headersEdit->isVisibleTo(&page));
     QCOMPARE(headersEdit->text(), QStringLiteral("X-A: 1"));
     QCOMPARE(registry.servers().first().headers, QStringList({QStringLiteral("X-A: 1")}));
+}
+
+void TestSettingsDialog::mcpToolPermissionComboPersistsChange() {
+    McpRegistry registry;
+    McpManager manager(&registry);
+    auto &config = registry.add(QStringLiteral("srv"), McpTransport::StreamableHttp);
+    config.defaultPermission = McpPermission::Allow;
+    McpPage page(&registry, &manager);
+
+    McpTool echo;
+    echo.name = QStringLiteral("echo");
+    echo.serverId = config.id.toString(QUuid::WithoutBraces);
+    McpTool danger;
+    danger.name = QStringLiteral("danger");
+    danger.serverId = echo.serverId;
+    const QVector<McpTool> tools{echo, danger};
+    qRegisterMetaType<QVector<McpTool>>();
+    QVERIFY(QMetaObject::invokeMethod(&page, "onTestToolsReady", Qt::DirectConnection,
+                                      Q_ARG(QVector<McpTool>, tools)));
+
+    auto *table = page.findChild<QTableWidget *>(QStringLiteral("toolsTable"));
+    QVERIFY(table);
+    QCOMPARE(table->rowCount(), 2);
+    auto *combo = qobject_cast<QComboBox *>(table->cellWidget(1, 2));
+    QVERIFY(combo);
+    const int offIndex = combo->findData(QVariant::fromValue(static_cast<int>(McpPermission::Off)));
+    QVERIFY(offIndex >= 0);
+    combo->setCurrentIndex(offIndex);
+
+    QCOMPARE(config.permissionForTool(QStringLiteral("danger")), McpPermission::Off);
+    QCOMPARE(config.permissionForTool(QStringLiteral("echo")), McpPermission::Allow);
 }
 
 // Regression test: the settings sidebar (and the MCP server list) must not

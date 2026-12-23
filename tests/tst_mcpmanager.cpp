@@ -2,16 +2,53 @@
 
 #include "core/chatsession.h"
 
+#include <QJsonArray>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QtTest>
 
 using namespace okapi;
+
+namespace {
+
+constexpr auto kTwoToolServer = R"PY(
+import json, sys
+tools = [
+    {"name": "echo", "description": "Echo", "inputSchema": {"type": "object"}},
+    {"name": "danger", "description": "Danger", "inputSchema": {"type": "object"}},
+]
+for line in sys.stdin:
+    msg = json.loads(line)
+    method = msg.get("method")
+    rid = msg.get("id")
+    if method == "notifications/initialized":
+        continue
+    if method == "initialize":
+        result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "fake", "version": "0.1"}}
+    elif method == "tools/list":
+        result = {"tools": tools}
+    elif method in ("resources/list", "resources/templates/list", "prompts/list"):
+        key = {"resources/list": "resources", "resources/templates/list": "resourceTemplates",
+               "prompts/list": "prompts"}[method]
+        result = {key: []}
+    else:
+        if rid is not None:
+            print(json.dumps({"jsonrpc": "2.0", "id": rid,
+                              "error": {"code": -32601, "message": "unknown"}}), flush=True)
+        continue
+    if rid is not None:
+        print(json.dumps({"jsonrpc": "2.0", "id": rid, "result": result}), flush=True)
+)PY";
+
+}
 
 class TestMcpManager : public QObject {
     Q_OBJECT
 
 private slots:
     void availableToolsIsEmptyWithoutServers();
+    void availableToolsOmitsDisabledToolsButKeepsThemInSettings();
     void hasConnectedServersIsFalseInitially();
     void splitToolNameResolvesKnownTools();
     void splitToolNameFailsForUnknownTool();
@@ -39,6 +76,40 @@ void TestMcpManager::availableToolsIsEmptyWithoutServers() {
     McpManager manager(&registry);
     QVERIFY(manager.availableTools().isEmpty());
     QVERIFY(manager.allTools().isEmpty());
+}
+
+void TestMcpManager::availableToolsOmitsDisabledToolsButKeepsThemInSettings() {
+    QProcess python;
+    python.start(QStringLiteral("python3"), {QStringLiteral("--version")});
+    if (!python.waitForFinished(5000) || python.exitCode() != 0)
+        QSKIP("python3 is required for the MCP manager tool-filter test");
+
+    McpRegistry registry;
+    auto &config = registry.add(QStringLiteral("srv"), McpTransport::Stdio);
+    config.command = QStringLiteral("python3");
+    config.arguments = {QStringLiteral("-c"), QString::fromUtf8(kTwoToolServer)};
+    config.defaultPermission = McpPermission::Allow;
+    McpManager manager(&registry);
+    manager.reload();
+    QTRY_VERIFY_WITH_TIMEOUT(manager.allTools().size() == 2, 10000);
+    QCOMPARE(manager.availableTools().size(), 2);
+
+    registry.setPermissionForTool(config.id, QStringLiteral("danger"), McpPermission::Off);
+    QTRY_VERIFY_WITH_TIMEOUT(manager.allTools().size() == 2 && manager.availableTools().size() == 1,
+                             10000);
+    QCOMPARE(manager.allTools().size(), 2);
+    const QJsonArray available = manager.availableTools();
+    QCOMPARE(available.size(), 1);
+    QCOMPARE(available.first()
+                 .toObject()
+                 .value(QStringLiteral("function"))
+                 .toObject()
+                 .value(QStringLiteral("name"))
+                 .toString(),
+             QStringLiteral("srv__echo"));
+
+    registry.setPermissionForTool(config.id, QStringLiteral("danger"), McpPermission::Allow);
+    QTRY_VERIFY_WITH_TIMEOUT(manager.availableTools().size() == 2, 10000);
 }
 
 void TestMcpManager::hasConnectedServersIsFalseInitially() {
