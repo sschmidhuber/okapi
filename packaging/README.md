@@ -15,7 +15,9 @@ All artifacts are written to `dist/` by default (override with the second
 argument on the Linux scripts or `-OutDir` on the Windows scripts).
 
 If no version is passed, the scripts default to a **date-based version**
-(`YYYY.MM.DD`, UTC).
+(`YYYY.MM.DD`, UTC). Every build passes this version to CMake as `OKAPI_VERSION`,
+so `okapi --version` reports the same upstream version as the installation
+package. DEB, RPM, and Windows builds verify the binary's version before packing it.
 
 ## Automated builds (GitHub Actions)
 

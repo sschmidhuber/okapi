@@ -289,7 +289,7 @@ qt_add_executable(okapi
     main.cpp
 )
 
-target_compile_definitions(okapi PRIVATE OKAPI_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(okapi PRIVATE OKAPI_VERSION="${OKAPI_VERSION}")
 target_link_libraries(okapi PRIVATE okapi-ui)
 
 qt_add_resources(okapi "okapi_resources"

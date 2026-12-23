@@ -50,7 +50,7 @@ $cmakeArgs = @(
     "-DCMAKE_BUILD_TYPE=Release",
     "-DOKAPI_BUILD_TESTS=OFF",
     "-DCPACK_GENERATOR=WIX",
-    "-DCPACK_PACKAGE_VERSION=$Version",
+    "-DOKAPI_VERSION=$Version",
     "-DCPACK_WIX_PRODUCT_ICON=$RepoRoot\resources\icons\okapi.ico"
 )
 if ($QtDir) { $cmakeArgs += "-DCMAKE_PREFIX_PATH=$QtDir" }
@@ -69,6 +69,11 @@ if (-not $windeployqt -and $QtDir) {
 if (-not $windeployqt) { Write-Error "windeployqt not found; pass -QtDir pointing at your Qt installation" }
 $AppExe = Join-Path $BuildDir "src\Release\okapi.exe"
 if (-not (Test-Path $AppExe)) { $AppExe = Join-Path $BuildDir "src\okapi.exe" }
+$cliVersion = & $AppExe --version
+if ($LASTEXITCODE -ne 0) { Write-Error "okapi --version failed" }
+if ($cliVersion -ne "okapi $Version") {
+    Write-Error "okapi --version reports '$cliVersion', expected 'okapi $Version'"
+}
 $InstallRoot = Join-Path $BuildDir "install"
 New-Item -ItemType Directory -Force -Path $InstallRoot | Out-Null
 & $windeployqt.Source --release --no-translations --dir $InstallRoot $AppExe
