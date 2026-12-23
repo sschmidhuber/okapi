@@ -173,6 +173,7 @@ MainWindow::MainWindow(QWidget *parent)
     // chats are prefetched in the background, older ones load on demand when
     // selected.
     createSession();
+    refreshFrequentlyUsedModels();
     // Drains background prefetch results on the UI thread; the workers only
     // append to the shared queue, so they never touch this window.
     m_prefetchDrainTimer = new QTimer(this);
@@ -576,6 +577,8 @@ void MainWindow::setupConnections() {
     connect(m_stopButton, &QPushButton::clicked, this, &MainWindow::onStop);
     connect(m_cancelEditButton, &QPushButton::clicked, this, &MainWindow::cancelEditMessage);
     connect(m_chatView, &WebChatView::messageEditRequested, this, &MainWindow::startEditMessage);
+    connect(m_modelPicker, &ModelPickerButton::menuAboutToBeShown, this,
+            &MainWindow::refreshFrequentlyUsedModels);
     connect(m_modelPicker, &ModelPickerButton::backendSelected, this, [this](const QString &id) {
         if (m_currentSession && !id.isEmpty()) {
             m_currentSession->setBackendId(id);
@@ -1892,6 +1895,20 @@ void MainWindow::refreshBackendSelector() {
     m_modelPicker->setBackendAndModel(backendName, selectedId, model);
     if (m_currentSession && !selectedId.isEmpty())
         m_currentSession->setBackendId(selectedId);
+}
+
+void MainWindow::refreshFrequentlyUsedModels() {
+    QVector<QPair<QString, QString>> models;
+    if (m_database.isOpen()) {
+        const QVector<StoredModelUsage> usage = m_database.frequentlyUsedModels();
+        models.reserve(usage.size());
+        for (const auto &entry : usage) {
+            const auto *config = m_registry.find(QUuid(entry.backendId));
+            if (config)
+                models.push_back(qMakePair(config->id.toString(), entry.model));
+        }
+    }
+    m_modelPicker->setFrequentlyUsedModels(models);
 }
 
 void MainWindow::addModelsToPicker(const QString &backendId, const QStringList &models) {

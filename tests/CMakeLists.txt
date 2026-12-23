@@ -76,6 +76,12 @@ target_include_directories(tst_followuppanel PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_followuppanel PRIVATE okapi-core Qt6::Test Qt6::Widgets)
 add_test(NAME tst_followuppanel COMMAND tst_followuppanel)
 
+add_executable(tst_modelpickerbutton tst_modelpickerbutton.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/modelpickerbutton.cpp)
+target_include_directories(tst_modelpickerbutton PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_modelpickerbutton PRIVATE okapi-core Qt6::Test Qt6::Widgets)
+add_test(NAME tst_modelpickerbutton COMMAND tst_modelpickerbutton)
+
 # tst_uifiles scans the .ui sources, so it needs the source dir at compile time.
 target_compile_definitions(tst_uifiles PRIVATE OKAPI_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 

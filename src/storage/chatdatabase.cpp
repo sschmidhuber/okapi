@@ -19,6 +19,8 @@ namespace okapi {
 namespace {
 
 constexpr auto kConnectionName = "okapi_chat";
+constexpr int kFrequentlyUsedChatLimit = 50;
+constexpr int kFrequentlyUsedModelLimit = 5;
 
 int nextConnectionCounter() {
     static QAtomicInt counter = 0;
@@ -479,6 +481,42 @@ QVector<StoredSession> ChatDatabase::loadSessions() const {
         session.topicId = query.value(9).toString();
         session.titleUserSet = query.value(10).toInt() != 0;
         result.push_back(std::move(session));
+    }
+    return result;
+}
+
+QVector<StoredModelUsage> ChatDatabase::frequentlyUsedModels() const {
+    QVector<StoredModelUsage> result;
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+        "WITH recent_sessions AS ("
+        "SELECT TRIM(backend_id, '{}') AS backend_id, model, "
+        "COALESCE(NULLIF(last_activity_at, 0), created_at) AS activity_at, created_at, id "
+        "FROM sessions WHERE deleted_at = 0 "
+        "ORDER BY activity_at DESC, created_at DESC, id DESC LIMIT ?"
+        ") "
+        "SELECT recent_sessions.backend_id, TRIM(recent_sessions.model), "
+        "COUNT(*) AS chat_count, MAX(recent_sessions.activity_at) AS last_activity "
+        "FROM recent_sessions "
+        "JOIN backends ON TRIM(backends.id, '{}') = recent_sessions.backend_id "
+        "WHERE recent_sessions.model IS NOT NULL AND TRIM(recent_sessions.model) <> '' "
+        "GROUP BY recent_sessions.backend_id, TRIM(recent_sessions.model) "
+        "ORDER BY chat_count DESC, last_activity DESC, "
+        "TRIM(recent_sessions.model) COLLATE NOCASE ASC, recent_sessions.backend_id ASC "
+        "LIMIT ?"));
+    query.addBindValue(kFrequentlyUsedChatLimit);
+    query.addBindValue(kFrequentlyUsedModelLimit);
+    if (!query.exec()) {
+        m_lastError = query.lastError().text();
+        return result;
+    }
+    while (query.next()) {
+        StoredModelUsage usage;
+        usage.backendId = query.value(0).toString();
+        usage.model = query.value(1).toString();
+        usage.chatCount = query.value(2).toInt();
+        usage.lastActivityAt = QDateTime::fromSecsSinceEpoch(query.value(3).toLongLong());
+        result.push_back(std::move(usage));
     }
     return result;
 }
