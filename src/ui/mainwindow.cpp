@@ -184,8 +184,9 @@ MainWindow::MainWindow(QWidget *parent)
     // Warm the audio backend once after startup: the first QMediaDevices
     // query initializes PulseAudio/PipeWire and can block noticeably, which
     // otherwise surfaces as a delay when the settings dialog's STT/TTS pages
-    // enumerate audio devices for the first time.
-    QTimer::singleShot(0, this, [] {
+    // enumerate audio devices for the first time. Run it on a thread-pool
+    // thread so the UI thread never blocks on audio backend initialization.
+    QThreadPool::globalInstance()->start([] {
         // Results are intentionally unused; the calls only warm the backend.
         static_cast<void>(AudioRecorder::availableInputDevices());
         static_cast<void>(TtsPlayer::availableOutputDevices());

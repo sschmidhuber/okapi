@@ -188,6 +188,19 @@ void createTables(QSqlDatabase &database) {
                               "position INTEGER NOT NULL DEFAULT 0, "
                               "FOREIGN KEY (message_id) REFERENCES messages (id) "
                               "ON DELETE CASCADE)"));
+    // Indexes for the queries issued during startup and chat browsing. Without
+    // these every list/load does a full table scan, which becomes noticeable
+    // once the database holds many sessions or messages.
+    query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_messages_session_position "
+                              "ON messages (session_id, position)"));
+    query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_sessions_last_activity "
+                              "ON sessions (last_activity_at DESC, created_at DESC)"));
+    query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_sessions_deleted_at "
+                              "ON sessions (deleted_at)"));
+    query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_message_images_message_position "
+                              "ON message_images (message_id, position)"));
+    query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_message_files_message_position "
+                              "ON message_files (message_id, position)"));
 }
 
 } // namespace
