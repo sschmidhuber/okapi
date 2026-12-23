@@ -163,7 +163,12 @@ Features:
     -DCMAKE_INSTALL_PREFIX=%{okapi_prefix}
 %endif
 %cmake_build
-cli_version="$(QT_QPA_PLATFORM=offscreen ./src/okapi --version)"
+cli_binary="$(find . -type f -path '*/src/okapi' -perm -111 -print -quit)"
+if [ -z "$cli_binary" ]; then
+    echo "okapi binary not found after build" >&2
+    exit 1
+fi
+cli_version="$(QT_QPA_PLATFORM=offscreen "$cli_binary" --version)"
 if [ "$cli_version" != "okapi %{version}" ]; then
     echo "okapi --version reports '$cli_version', expected 'okapi %{version}'" >&2
     exit 1
