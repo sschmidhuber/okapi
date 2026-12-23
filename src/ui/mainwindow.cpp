@@ -73,6 +73,10 @@ constexpr int kPrefetchDelayMs = 300;
 // Minimum height of the chat history area when the composer splitter is
 // dragged; the composer column minimum is UiSettings::kMinComposerHeight.
 constexpr int kMinChatHeight = 120;
+// Sessions loaded synchronously before the first paint; the rest are
+// streamed from a background thread and applied by drainSessionLoadQueue().
+constexpr int kInitialSessionLoad = 5;
+constexpr int kSessionLoadBatchSize = 25;
 
 // Short status-bar text for a stream failure: only the error class and the
 // HTTP status code, e.g. "Client error: HTTP 402". The full server message
@@ -179,11 +183,18 @@ MainWindow::MainWindow(QWidget *parent)
     // selected.
     createSession();
     refreshFrequentlyUsedModels();
-    // Drains background prefetch results on the UI thread; the workers only
-    // append to the shared queue, so they never touch this window.
+    // Stream the remaining session metadata from a background thread; the
+    // UI thread applies the batches via drainSessionLoadQueue().
+    QTimer::singleShot(0, this, [this]() { loadRemainingSessions(); });
+    // Drains background prefetch results and session-load batches on the UI
+    // thread; the workers only append to the shared queues, so they never
+    // touch this window.
     m_prefetchDrainTimer = new QTimer(this);
     m_prefetchDrainTimer->setInterval(100);
-    connect(m_prefetchDrainTimer, &QTimer::timeout, this, [this]() { drainPrefetchResults(); });
+    connect(m_prefetchDrainTimer, &QTimer::timeout, this, [this]() {
+        drainPrefetchResults();
+        drainSessionLoadQueue();
+    });
     m_prefetchDrainTimer->start();
     QTimer::singleShot(kPrefetchDelayMs, this, [this]() { prefetchRecentSessions(); });
     // Warm the audio backend once after startup: the first QMediaDevices
@@ -1560,34 +1571,97 @@ bool MainWindow::openDatabase() {
     m_database.deleteSessionsDeletedBefore(QDateTime::currentDateTime().addDays(-30));
     // User-created topics for the sidebar's "Topic" section.
     m_topics = m_database.loadTopics();
-    // Sessions come back ordered by last activity (newest first); keep that
-    // order so the sidebar's time groups list recent chats first. Only the
-    // session metadata is read here: message content (including image data
-    // and file thumbnails) is loaded lazily — on selection, or prefetched in
-    // the background for recent chats — so startup does not read every
-    // chat's attachments before the window is shown.
-    for (const auto &stored : m_database.loadSessions()) {
-        const QUuid id(stored.id);
-        if (id.isNull())
-            continue;
-        auto *session = new ChatSession(id, stored.title, stored.backendId, this);
-        connect(session, &QObject::destroyed, this, [this, id] { m_browserVisibility.remove(id); });
-        session->setModel(stored.model);
-        session->setCreatedAt(stored.createdAt);
-        session->setLastActivityAt(stored.lastActivityAt);
-        session->setDraft(stored.draft);
-        session->setPinned(stored.pinned);
-        session->setDeletedAt(stored.deletedAt);
-        session->setTopicId(stored.topicId);
-        session->setTitleUserSet(stored.titleUserSet);
-        session->setProperty("okapi_messagesLoaded", false);
-        session->setProperty("okapi_persisted", true);
-        connect(session, &ChatSession::messageAdded, this, [this, session](const Message &message) {
-            persistMessageForSession(session, message);
-        });
-        m_sessions.push_back(session);
-    }
+    // Only the most recent sessions are loaded before the first paint;
+    // constructing a ChatSession per chat (with its signal connections) is
+    // noticeable with hundreds of chats. The rest are streamed from a
+    // background thread (loadRemainingSessions()) and applied on the UI
+    // thread in small batches (drainSessionLoadQueue()). Message content
+    // (images, thumbnails) stays lazy either way: loaded on selection, or
+    // prefetched in the background for recent chats.
+    m_sessionTotalCount = m_database.sessionCount();
+    const auto initial = m_database.loadSessions(kInitialSessionLoad, 0);
+    m_sessionLoadOffset = static_cast<int>(initial.size());
+    for (const auto &stored : initial)
+        appendSessionFromStored(stored);
     return true;
+}
+
+void MainWindow::appendSessionFromStored(const StoredSession &stored) {
+    const QUuid id(stored.id);
+    if (id.isNull())
+        return;
+    auto *session = new ChatSession(id, stored.title, stored.backendId, this);
+    connect(session, &QObject::destroyed, this, [this, id] { m_browserVisibility.remove(id); });
+    session->setModel(stored.model);
+    session->setCreatedAt(stored.createdAt);
+    session->setLastActivityAt(stored.lastActivityAt);
+    session->setDraft(stored.draft);
+    session->setPinned(stored.pinned);
+    session->setDeletedAt(stored.deletedAt);
+    session->setTopicId(stored.topicId);
+    session->setTitleUserSet(stored.titleUserSet);
+    session->setProperty("okapi_messagesLoaded", false);
+    session->setProperty("okapi_persisted", true);
+    connect(session, &ChatSession::messageAdded, this, [this, session](const Message &message) {
+        persistMessageForSession(session, message);
+    });
+    m_sessions.push_back(session);
+}
+
+void MainWindow::loadRemainingSessions() {
+    // Stream the remaining session metadata from a thread-pool thread with
+    // its own database connection (WAL allows concurrent reads while the UI
+    // thread writes). The worker only appends to the shared queue; the UI
+    // thread picks the batches up via drainSessionLoadQueue() and creates
+    // the ChatSession objects there (QObject affinity).
+    if (m_sessionLoadOffset >= m_sessionTotalCount)
+        return;
+    const QString filePath = m_database.filePath();
+    const int offset = m_sessionLoadOffset;
+    const int total = m_sessionTotalCount;
+    const auto queue = m_sessionLoadQueue;
+    QThreadPool::globalInstance()->start([queue, filePath, offset, total] {
+        ChatDatabase db;
+        if (!db.open(filePath)) {
+            const QMutexLocker locker(&queue->mutex);
+            queue->done = true;
+            return;
+        }
+        int current = offset;
+        while (current < total) {
+            auto batch = db.loadSessions(kSessionLoadBatchSize, current);
+            if (batch.isEmpty())
+                break;
+            current += static_cast<int>(batch.size());
+            SessionBatchResult result;
+            result.sessions = std::move(batch);
+            const QMutexLocker locker(&queue->mutex);
+            queue->batches.push_back(std::move(result));
+        }
+        const QMutexLocker locker(&queue->mutex);
+        queue->done = true;
+    });
+}
+
+void MainWindow::drainSessionLoadQueue() {
+    // Take at most one batch per drain tick so creating ChatSession objects
+    // and rebuilding the sidebar tree never blocks the UI thread for long.
+    SessionBatchResult batch;
+    bool done = false;
+    {
+        const QMutexLocker locker(&m_sessionLoadQueue->mutex);
+        if (!m_sessionLoadQueue->batches.isEmpty())
+            batch = m_sessionLoadQueue->batches.takeFirst();
+        done = m_sessionLoadQueue->done && m_sessionLoadQueue->batches.isEmpty();
+    }
+    if (!batch.sessions.isEmpty()) {
+        for (const auto &stored : batch.sessions)
+            appendSessionFromStored(stored);
+        m_sessionLoadOffset += static_cast<int>(batch.sessions.size());
+        refreshSidebar();
+    }
+    if (done)
+        m_sessionLoadOffset = m_sessionTotalCount;
 }
 
 void MainWindow::loadBackendsFromDatabase() {

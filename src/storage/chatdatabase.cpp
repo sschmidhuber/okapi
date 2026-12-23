@@ -568,14 +568,35 @@ QStringList ChatDatabase::sessionIds() const {
     return ids;
 }
 
-QVector<StoredSession> ChatDatabase::loadSessions() const {
+int ChatDatabase::sessionCount() const {
+    QSqlQuery query(m_database);
+    if (!query.exec(QStringLiteral("SELECT COUNT(*) FROM sessions"))) {
+        m_lastError = query.lastError().text();
+        return 0;
+    }
+    return query.next() ? query.value(0).toInt() : 0;
+}
+
+QVector<StoredSession> ChatDatabase::loadSessions(int limit, int offset) const {
     QVector<StoredSession> result;
     QSqlQuery query(m_database);
-    if (!query.exec(QStringLiteral("SELECT id, title, backend_id, model, created_at, "
-                                   "last_activity_at, draft, pinned, deleted_at, topic_id, "
-                                   "title_user_set FROM "
-                                   "sessions "
-                                   "ORDER BY last_activity_at DESC, created_at DESC"))) {
+    bool executed = false;
+    if (limit >= 0) {
+        query.prepare(QStringLiteral("SELECT id, title, backend_id, model, created_at, "
+                                     "last_activity_at, draft, pinned, deleted_at, topic_id, "
+                                     "title_user_set FROM sessions "
+                                     "ORDER BY last_activity_at DESC, created_at DESC "
+                                     "LIMIT ? OFFSET ?"));
+        query.addBindValue(limit);
+        query.addBindValue(offset);
+        executed = query.exec();
+    } else {
+        executed = query.exec(QStringLiteral("SELECT id, title, backend_id, model, created_at, "
+                                             "last_activity_at, draft, pinned, deleted_at, "
+                                             "topic_id, title_user_set FROM sessions "
+                                             "ORDER BY last_activity_at DESC, created_at DESC"));
+    }
+    if (!executed) {
         m_lastError = query.lastError().text();
         return result;
     }

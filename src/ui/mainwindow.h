@@ -322,6 +322,14 @@ private:
     void forgetLastModelForBackend(const QString &backendId);
     void updateEmptyState();
     [[nodiscard]] bool openDatabase();
+    // Creates a ChatSession from a stored row and appends it to m_sessions.
+    void appendSessionFromStored(const StoredSession &stored);
+    // Dispatches a background thread that streams the remaining session
+    // metadata from the database into m_sessionLoadQueue.
+    void loadRemainingSessions();
+    // Applies session metadata batches queued by the background loader on
+    // the UI thread. Called from the prefetch drain timer.
+    void drainSessionLoadQueue();
     void loadBackendsFromDatabase();
     void loadSttSettingsFromDatabase();
     void loadSystemPrompt();
@@ -535,6 +543,23 @@ private:
     };
     std::shared_ptr<PrefetchQueue> m_prefetchQueue = std::make_shared<PrefetchQueue>();
     QTimer *m_prefetchDrainTimer = nullptr;
+    // One batch of session metadata rows loaded by a background thread,
+    // waiting to be turned into ChatSession objects on the UI thread.
+    struct SessionBatchResult {
+        QVector<StoredSession> sessions;
+    };
+    // Shared with the thread-pool worker that streams session metadata from
+    // the database; the worker never touches this window.
+    struct SessionLoadQueue {
+        QMutex mutex;
+        QVector<SessionBatchResult> batches;
+        bool done = false;
+    };
+    std::shared_ptr<SessionLoadQueue> m_sessionLoadQueue = std::make_shared<SessionLoadQueue>();
+    // Pagination state: openDatabase() loads the first rows synchronously,
+    // then a background thread streams the rest into m_sessionLoadQueue.
+    int m_sessionLoadOffset = 0;
+    int m_sessionTotalCount = 0;
     QString m_statusBase;
     QString m_transientStatus;
     QTimer *m_transientStatusTimer = nullptr;

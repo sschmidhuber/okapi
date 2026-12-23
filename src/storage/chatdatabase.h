@@ -121,8 +121,12 @@ public:
     [[nodiscard]] QVector<McpServerConfig> loadMcpServers() const;
 
     [[nodiscard]] QStringList sessionIds() const;
-    // All sessions ordered by last activity, newest first.
-    [[nodiscard]] QVector<StoredSession> loadSessions() const;
+    // Sessions ordered by last activity, newest first. With limit >= 0 only
+    // that many rows starting at offset are returned (paginated loading);
+    // the default loads all sessions.
+    [[nodiscard]] QVector<StoredSession> loadSessions(int limit = -1, int offset = 0) const;
+    // Total number of rows in the sessions table (for paginated loading).
+    [[nodiscard]] int sessionCount() const;
     [[nodiscard]] QVector<StoredModelUsage> frequentlyUsedModels() const;
     bool insertSession(const ChatSession &session);
     bool updateSession(const ChatSession &session);
