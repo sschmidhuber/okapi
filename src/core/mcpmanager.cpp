@@ -147,6 +147,13 @@ void McpManager::rebuildToolCache() {
 QJsonArray McpManager::availableTools() const {
     QJsonArray tools;
     for (const auto &tool : m_tools) {
+        const auto *config = m_registry->find(QUuid(tool.serverId));
+        if (!config || !config->enabled)
+            continue;
+        const QString prefix = config->name + QStringLiteral("__");
+        if (!tool.name.startsWith(prefix) ||
+            config->permissionForTool(tool.name.mid(prefix.size())) == McpPermission::Off)
+            continue;
         tools.append(QJsonObject{
             {QStringLiteral("type"), QStringLiteral("function")},
             {QStringLiteral("function"),

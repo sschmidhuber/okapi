@@ -124,7 +124,6 @@ McpPage::McpPage(McpRegistry *registry, McpManager *manager, QWidget *parent)
         m_headersEdit->setVisible(true);
     });
     connect(m_enabledBox, &QCheckBox::toggled, this, &McpPage::onFieldEdited);
-    connect(m_toolsTable, &QTableWidget::cellChanged, this, &McpPage::onPermissionChanged);
 
     populateList();
     if (!m_registry->servers().isEmpty())
@@ -366,6 +365,8 @@ void McpPage::refreshToolPermissions(const McpServerConfig &config) {
             permissionCombo->findData(QVariant::fromValue(static_cast<int>(effective)));
         permissionCombo->setCurrentIndex(index < 0 ? 1 : index);
         m_toolsTable->setCellWidget(row, 2, permissionCombo);
+        connect(permissionCombo, &QComboBox::currentIndexChanged, this,
+                [this, row](int) { onPermissionChanged(row, 2); });
     }
 }
 

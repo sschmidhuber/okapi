@@ -2859,7 +2859,7 @@ void MainWindow::onBuiltinToolsChanged() {
 }
 
 void MainWindow::onMcpToolsChanged() {
-    const int toolCount = static_cast<int>(m_mcpManager.allTools().size());
+    const int toolCount = static_cast<int>(m_mcpManager.availableTools().size());
     if (toolCount == 0)
         m_mcpStatusLabel->setText(tr("MCP: no tools"));
     else
