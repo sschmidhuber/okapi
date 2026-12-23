@@ -724,9 +724,12 @@
         if (call.status !== 'running' && call.result) {
           resultWrap.style.display = '';
           const resultEl = d.querySelector('.tc-result');
-          resultEl.innerHTML = renderMarkdown(call.result);
-          decorateCodeBlocks(resultEl);
-          applySearchHighlight(resultEl);
+          if (resultEl._renderedResult !== call.result) {
+            resultEl.innerHTML = renderMarkdown(call.result);
+            decorateCodeBlocks(resultEl);
+            applySearchHighlight(resultEl);
+            resultEl._renderedResult = call.result;
+          }
         } else {
           resultWrap.style.display = 'none';
         }
