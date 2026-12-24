@@ -125,6 +125,10 @@ public:
     // that many rows starting at offset are returned (paginated loading);
     // the default loads all sessions.
     [[nodiscard]] QVector<StoredSession> loadSessions(int limit = -1, int offset = 0) const;
+    // Sessions whose last activity is at or after the given timestamp
+    // (seconds since epoch), newest first. Used to load only the current
+    // day's chats synchronously at startup.
+    [[nodiscard]] QVector<StoredSession> loadSessionsActiveSince(qint64 timestamp) const;
     // Total number of rows in the sessions table (for paginated loading).
     [[nodiscard]] int sessionCount() const;
     [[nodiscard]] QVector<StoredModelUsage> frequentlyUsedModels() const;

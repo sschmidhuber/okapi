@@ -554,6 +554,26 @@ FileAttachment fileFrom(const QSqlQuery &query) {
     return file;
 }
 
+StoredSession storedSessionFrom(const QSqlQuery &query) {
+    StoredSession session;
+    session.id = query.value(0).toString();
+    session.title = query.value(1).toString();
+    session.backendId = query.value(2).toString();
+    session.model = query.value(3).toString();
+    session.createdAt = QDateTime::fromSecsSinceEpoch(query.value(4).toLongLong());
+    const qint64 lastActivity = query.value(5).toLongLong();
+    session.lastActivityAt =
+        lastActivity > 0 ? QDateTime::fromSecsSinceEpoch(lastActivity) : session.createdAt;
+    session.draft = query.value(6).toString();
+    session.pinned = query.value(7).toInt() != 0;
+    const qint64 deletedAt = query.value(8).toLongLong();
+    if (deletedAt > 0)
+        session.deletedAt = QDateTime::fromSecsSinceEpoch(deletedAt);
+    session.topicId = query.value(9).toString();
+    session.titleUserSet = query.value(10).toInt() != 0;
+    return session;
+}
+
 } // namespace
 
 QStringList ChatDatabase::sessionIds() const {
@@ -600,25 +620,26 @@ QVector<StoredSession> ChatDatabase::loadSessions(int limit, int offset) const {
         m_lastError = query.lastError().text();
         return result;
     }
-    while (query.next()) {
-        StoredSession session;
-        session.id = query.value(0).toString();
-        session.title = query.value(1).toString();
-        session.backendId = query.value(2).toString();
-        session.model = query.value(3).toString();
-        session.createdAt = QDateTime::fromSecsSinceEpoch(query.value(4).toLongLong());
-        const qint64 lastActivity = query.value(5).toLongLong();
-        session.lastActivityAt =
-            lastActivity > 0 ? QDateTime::fromSecsSinceEpoch(lastActivity) : session.createdAt;
-        session.draft = query.value(6).toString();
-        session.pinned = query.value(7).toInt() != 0;
-        const qint64 deletedAt = query.value(8).toLongLong();
-        if (deletedAt > 0)
-            session.deletedAt = QDateTime::fromSecsSinceEpoch(deletedAt);
-        session.topicId = query.value(9).toString();
-        session.titleUserSet = query.value(10).toInt() != 0;
-        result.push_back(std::move(session));
+    while (query.next())
+        result.push_back(storedSessionFrom(query));
+    return result;
+}
+
+QVector<StoredSession> ChatDatabase::loadSessionsActiveSince(qint64 timestamp) const {
+    QVector<StoredSession> result;
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("SELECT id, title, backend_id, model, created_at, "
+                                 "last_activity_at, draft, pinned, deleted_at, topic_id, "
+                                 "title_user_set FROM sessions "
+                                 "WHERE last_activity_at >= ? "
+                                 "ORDER BY last_activity_at DESC, created_at DESC"));
+    query.addBindValue(timestamp);
+    if (!query.exec()) {
+        m_lastError = query.lastError().text();
+        return result;
     }
+    while (query.next())
+        result.push_back(storedSessionFrom(query));
     return result;
 }
 

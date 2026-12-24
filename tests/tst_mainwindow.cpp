@@ -92,6 +92,14 @@ bool waitForStatusMessage(QStatusBar *statusBar, const QString &expected, int ti
         [statusBar, expected]() { return statusBar->currentMessage() == expected; }, timeoutMs);
 }
 
+// Waits until all session metadata has been loaded: today's sessions are
+// read synchronously at startup, older ones stream in from a background
+// thread and are applied by the drain timer. Tests that seed older chats or
+// assert on the full session list must wait for this before checking.
+bool waitForAllSessionsLoaded(MainWindow &window, int timeoutMs = 10000) {
+    return QTest::qWaitFor([&window]() { return window.areAllSessionsLoaded(); }, timeoutMs);
+}
+
 bool sidebarHasSession(MainWindow &window, const QUuid &id) {
     auto *tree = window.findChild<QTreeWidget *>();
     return tree && findSessionItem(tree, id) != nullptr;
@@ -987,6 +995,9 @@ void TestMainWindow::ctrlTabCyclesChats() {
     MainWindow window;
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
+    // Leftover chats from earlier tests may stream in from the background
+    // thread; wait until the session list is complete before counting.
+    QVERIFY(waitForAllSessionsLoaded(window));
 
     ChatSession *oldest = window.currentSession();
     QVERIFY(oldest);
@@ -1569,6 +1580,9 @@ void TestMainWindow::startupShowsNewChatAndLoadsOldChatsOnDemand() {
     MainWindow window;
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
+    // The stored chat is from 5 days ago, so it streams in from the
+    // background thread rather than loading synchronously at startup.
+    QVERIFY(waitForAllSessionsLoaded(window));
 
     // The startup chat is a new one, not the stored chat.
     QVERIFY(window.currentSession());
@@ -1662,6 +1676,10 @@ void TestMainWindow::sendLoadsFullHistoryBeforeInjectingSystemPrompt() {
 
     MainWindow window;
     window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    // The stored chat is from 5 days ago and streams in from the background
+    // thread; wait for it before selecting.
+    QVERIFY(waitForAllSessionsLoaded(window));
     window.selectSessionForTest(chatId);
     ChatSession *session = window.currentSession();
     QVERIFY(session);
@@ -1988,6 +2006,7 @@ void TestMainWindow::chatsDeletedOver30DaysAgoArePurgedOnStartup() {
     MainWindow window;
     window.show();
     QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QVERIFY(waitForAllSessionsLoaded(window));
     // Purged on startup: neither in memory nor in the sidebar nor in the DB.
     QVERIFY(!window.sessionForTest(staleId));
     QVERIFY(!sidebarHasSession(window, staleId));
