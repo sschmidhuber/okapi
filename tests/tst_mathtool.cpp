@@ -26,6 +26,19 @@ QString runTool(MathToolProvider &provider, ChatSession &session, const QString 
     return session.messages().constLast().content;
 }
 
+// Normalizes a libqalculate result for version-independent comparison. The
+// exact text format (whitespace, explicit "*", a trailing ".0" on integers)
+// differs between libqalculate releases without changing the value, so drop
+// those before comparing.
+QString normalizedResult(QString text) {
+    text = text.trimmed();
+    text.remove(QLatin1Char(' '));
+    text.remove(QLatin1Char('*'));
+    while (text.endsWith(QLatin1String(".0")))
+        text.chop(2);
+    return text;
+}
+
 } // namespace
 
 class TestMathTool : public QObject {
@@ -149,13 +162,13 @@ void TestMathTool::calculateEvaluatesExpressions() {
         runTool(provider, session, QStringLiteral("builtin__math_calculate"),
                 QJsonObject{{QStringLiteral("expression"), QStringLiteral("2+2")}}, &isError);
     QVERIFY(!isError);
-    QCOMPARE(result, QStringLiteral("4"));
+    QCOMPARE(normalizedResult(result), QStringLiteral("4"));
 
     result =
         runTool(provider, session, QStringLiteral("builtin__math_calculate"),
                 QJsonObject{{QStringLiteral("expression"), QStringLiteral("sqrt(4)")}}, &isError);
     QVERIFY(!isError);
-    QCOMPARE(result, QStringLiteral("2"));
+    QCOMPARE(normalizedResult(result), QStringLiteral("2"));
 }
 
 void TestMathTool::simplifyReducesExpression() {
@@ -189,13 +202,13 @@ void TestMathTool::deriveDifferentiates() {
                              },
                              &isError);
     QVERIFY(!isError);
-    QCOMPARE(result, QStringLiteral("6x"));
+    QCOMPARE(normalizedResult(result), QStringLiteral("6x"));
 
     // First derivative of x^2 is 2x.
     result = runTool(provider, session, QStringLiteral("builtin__math_derive"),
                      QJsonObject{{QStringLiteral("expression"), QStringLiteral("x^2")}}, &isError);
     QVERIFY(!isError);
-    QCOMPARE(result, QStringLiteral("2x"));
+    QCOMPARE(normalizedResult(result), QStringLiteral("2x"));
 }
 
 void TestMathTool::integrateDefinite() {
@@ -215,7 +228,7 @@ void TestMathTool::integrateDefinite() {
                                    },
                                    &isError);
     QVERIFY(!isError);
-    QCOMPARE(result, QStringLiteral("2"));
+    QCOMPARE(normalizedResult(result), QStringLiteral("2"));
 }
 
 void TestMathTool::solveFindsSolutions() {
