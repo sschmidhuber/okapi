@@ -37,8 +37,8 @@ bool isKnownTool(const QString &name) {
 
 BuiltinManager::BuiltinManager(BuiltinSettings *settings, QObject *parent)
     : BuiltinToolProvider(parent), m_settings(settings), m_timeToolProvider(settings),
-      m_mathToolProvider(settings), m_fileToolProvider(settings), m_followUpToolProvider(settings),
-      m_browserStack(new QStackedWidget()) {
+      m_mathToolProvider(settings), m_fileToolProvider(settings), m_searchToolProvider(settings),
+      m_followUpToolProvider(settings), m_browserStack(new QStackedWidget()) {
     m_browserStack->setObjectName(QStringLiteral("browserSessionStack"));
     connect(m_settings, &BuiltinSettings::changed, this, &BuiltinManager::toolsChanged);
     connect(&m_timeToolProvider, &BuiltinToolProvider::toolResultReady, this,
@@ -46,6 +46,8 @@ BuiltinManager::BuiltinManager(BuiltinSettings *settings, QObject *parent)
     connect(&m_mathToolProvider, &BuiltinToolProvider::toolResultReady, this,
             &BuiltinToolProvider::toolResultReady);
     connect(&m_fileToolProvider, &BuiltinToolProvider::toolResultReady, this,
+            &BuiltinToolProvider::toolResultReady);
+    connect(&m_searchToolProvider, &BuiltinToolProvider::toolResultReady, this,
             &BuiltinToolProvider::toolResultReady);
     connect(&m_followUpToolProvider, &BuiltinToolProvider::toolResultReady, this,
             &BuiltinToolProvider::toolResultReady);
@@ -123,6 +125,9 @@ QJsonArray BuiltinManager::availableTools() const {
     const QJsonArray fileTools = m_fileToolProvider.availableTools();
     for (const auto &tool : fileTools)
         tools.append(tool);
+    const QJsonArray searchTools = m_searchToolProvider.availableTools();
+    for (const auto &tool : searchTools)
+        tools.append(tool);
     if (!m_headless) {
         const QJsonArray followUpTools = m_followUpToolProvider.availableTools();
         for (const auto &tool : followUpTools)
@@ -176,6 +181,8 @@ bool BuiltinManager::executeToolCall(ChatSession *session, const ToolCall &call)
         return m_mathToolProvider.executeToolCall(session, call);
     if (FileToolProvider::handlesToolCall(call.name))
         return m_fileToolProvider.executeToolCall(session, call);
+    if (SearchToolProvider::handlesToolCall(call.name))
+        return m_searchToolProvider.executeToolCall(session, call);
     if (!session)
         return false;
     if (FollowUpToolProvider::handlesToolCall(call.name)) {

@@ -104,6 +104,10 @@ void BuiltinPage::connectFileTools() {
         if (!m_updating)
             m_settings->setWriteFilesEnabled(checked);
     });
+    connect(m_ui->searchEnabledBox, &QCheckBox::toggled, this, [this](bool checked) {
+        if (!m_updating)
+            m_settings->setSearchEnabled(checked);
+    });
     connect(m_ui->readDirectoriesAddButton, &QPushButton::clicked, this,
             [this] { chooseDirectory(false); });
     connect(m_ui->readDirectoriesRemoveButton, &QPushButton::clicked, this,
@@ -156,6 +160,7 @@ void BuiltinPage::syncToSettings() {
     m_ui->followUpEnabledBox->setChecked(m_settings->followUpEnabled());
     m_ui->readFilesEnabledBox->setChecked(m_settings->readFilesEnabled());
     m_ui->writeFilesEnabledBox->setChecked(m_settings->writeFilesEnabled());
+    m_ui->searchEnabledBox->setChecked(m_settings->searchEnabled());
     m_ui->readDirectoriesList->clear();
     m_ui->readDirectoriesList->addItems(m_settings->readDirectories());
     m_ui->readWriteDirectoriesList->clear();
