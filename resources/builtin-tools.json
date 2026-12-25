@@ -16,6 +16,122 @@
     {
       "type": "function",
       "function": {
+        "name": "builtin__math_calculate",
+        "description": "Evaluate a mathematical expression deterministically. Supports arithmetic, powers, roots (sqrt), trigonometric functions (sin, cos, tan), logarithms (ln, log), constants (pi, e) and more. Always use this tool for numeric computation instead of calculating mentally.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "expression": {
+              "type": "string",
+              "description": "The mathematical expression, e.g. \"sqrt(2) + sin(pi/2)\" or \"2^10\"."
+            }
+          },
+          "required": ["expression"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__math_simplify",
+        "description": "Simplify a mathematical expression algebraically, e.g. simplifies (x^2 - 1)/(x - 1) to x + 1.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "expression": {
+              "type": "string",
+              "description": "The mathematical expression to simplify, e.g. \"(x^2 - 1)/(x - 1)\"."
+            }
+          },
+          "required": ["expression"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__math_derive",
+        "description": "Differentiate a mathematical expression with respect to a variable.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "expression": {
+              "type": "string",
+              "description": "The mathematical expression to differentiate, e.g. \"x^2 + sin(x)\"."
+            },
+            "variable": {
+              "type": "string",
+              "description": "The variable to differentiate by. Defaults to \"x\"."
+            },
+            "order": {
+              "type": "integer",
+              "description": "Derivation order. Defaults to 1 (first derivative).",
+              "minimum": 1,
+              "maximum": 10
+            }
+          },
+          "required": ["expression"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__math_integrate",
+        "description": "Integrate a mathematical expression with respect to a variable. Provide both \"from\" and \"to\" for a definite integral; omit both for an indefinite integral (the result includes the integration constant C).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "expression": {
+              "type": "string",
+              "description": "The mathematical expression to integrate, e.g. \"x^2\" or \"sin(x)\"."
+            },
+            "variable": {
+              "type": "string",
+              "description": "The variable to integrate by. Defaults to \"x\"."
+            },
+            "from": {
+              "type": "string",
+              "description": "Lower bound of a definite integral, e.g. \"0\". Require \"to\" as well."
+            },
+            "to": {
+              "type": "string",
+              "description": "Upper bound of a definite integral, e.g. \"pi\". Require \"from\" as well."
+            }
+          },
+          "required": ["expression"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "builtin__math_solve",
+        "description": "Solve an equation for a variable and return all solutions, e.g. \"x^2 - 4 = 0\".",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "equation": {
+              "type": "string",
+              "description": "The equation to solve, e.g. \"x^2 - 4 = 0\" or \"2x + 3 = 7\"."
+            },
+            "variable": {
+              "type": "string",
+              "description": "The variable to solve for. Defaults to \"x\"."
+            }
+          },
+          "required": ["equation"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
         "name": "builtin__follow_up",
         "description": "Ask a follow-up question or offer optional next steps as native buttons above the chat input. The user can select an option or type any reply instead. The current turn waits for that reply; do not call this tool again in the same turn.",
         "parameters": {

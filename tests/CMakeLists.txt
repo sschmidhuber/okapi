@@ -40,6 +40,7 @@ set(OKAPI_TESTS
     tst_fileaccess
     tst_filetool
     tst_timetool
+    tst_mathtool
     tst_followuptool
     tst_prompttemplateregistry
     tst_sentencesplitter

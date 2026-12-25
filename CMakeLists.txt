@@ -27,7 +27,7 @@ option(OKAPI_BUILD_DESIGNER
 # The self-contained /opt packages set ON for the bundled features so that a
 # missing -devel package breaks the build instead of silently dropping a
 # feature.
-foreach(feature POPPLER TESSERACT LIBARCHIVE KSYNTAXHIGHLIGHTING)
+foreach(feature POPPLER TESSERACT LIBARCHIVE KSYNTAXHIGHLIGHTING QALCULATE)
     set(OKAPI_WITH_${feature} AUTO CACHE STRING
         "Build with ${feature} support: AUTO (detect), ON (require), OFF (disable)")
     set_property(CACHE OKAPI_WITH_${feature} PROPERTY STRINGS AUTO ON OFF)

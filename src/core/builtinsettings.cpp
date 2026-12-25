@@ -10,6 +10,7 @@ namespace {
 
 constexpr auto kAssistantEnabledKey = "builtin/assistantEnabled";
 constexpr auto kTimeEnabledKey = "builtin/timeEnabled";
+constexpr auto kMathEnabledKey = "builtin/mathEnabled";
 constexpr auto kFollowUpEnabledKey = "builtin/followUpEnabled";
 constexpr auto kReadFilesEnabledKey = "builtin/readFilesEnabled";
 constexpr auto kWriteFilesEnabledKey = "builtin/writeFilesEnabled";
@@ -87,6 +88,14 @@ void BuiltinSettings::setTimeEnabled(bool enabled) {
     if (m_timeEnabled == enabled)
         return;
     m_timeEnabled = enabled;
+    save();
+    emit changed();
+}
+
+void BuiltinSettings::setMathEnabled(bool enabled) {
+    if (m_mathEnabled == enabled)
+        return;
+    m_mathEnabled = enabled;
     save();
     emit changed();
 }
@@ -194,6 +203,7 @@ void BuiltinSettings::setDownloadDirectory(const QString &directory) {
 void BuiltinSettings::load(QSettings &settings) {
     m_assistantEnabled = settings.value(QString::fromLatin1(kAssistantEnabledKey), false).toBool();
     m_timeEnabled = settings.value(QString::fromLatin1(kTimeEnabledKey), true).toBool();
+    m_mathEnabled = settings.value(QString::fromLatin1(kMathEnabledKey), true).toBool();
     m_followUpEnabled = settings.value(QString::fromLatin1(kFollowUpEnabledKey), true).toBool();
     m_readFilesEnabled = settings.value(QString::fromLatin1(kReadFilesEnabledKey), false).toBool();
     m_writeFilesEnabled =
@@ -225,6 +235,7 @@ void BuiltinSettings::load(QSettings &settings) {
 void BuiltinSettings::save(QSettings &settings) const {
     settings.setValue(QString::fromLatin1(kAssistantEnabledKey), m_assistantEnabled);
     settings.setValue(QString::fromLatin1(kTimeEnabledKey), m_timeEnabled);
+    settings.setValue(QString::fromLatin1(kMathEnabledKey), m_mathEnabled);
     settings.setValue(QString::fromLatin1(kFollowUpEnabledKey), m_followUpEnabled);
     settings.setValue(QString::fromLatin1(kReadFilesEnabledKey), m_readFilesEnabled);
     settings.setValue(QString::fromLatin1(kWriteFilesEnabledKey), m_writeFilesEnabled);

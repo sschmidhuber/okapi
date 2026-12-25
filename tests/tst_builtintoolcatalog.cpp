@@ -3,6 +3,7 @@
 #include "core/builtinsettings.h"
 #include "core/filetool.h"
 #include "core/followuptool.h"
+#include "core/mathtool.h"
 #include "core/timetool.h"
 
 #include <QSet>
@@ -21,7 +22,7 @@ private slots:
 
 void TestBuiltinToolCatalog::schemasAreCompleteAndUnique() {
     const QJsonArray tools = BuiltinToolCatalog::all();
-    QCOMPARE(tools.size(), 13);
+    QCOMPARE(tools.size(), 18);
     QSet<QString> names;
     for (const auto &value : tools) {
         const QJsonObject tool = value.toObject();
@@ -68,6 +69,18 @@ void TestBuiltinToolCatalog::providersUseCatalogSchemas() {
             BuiltinToolCatalog::tool(QStringLiteral("builtin__read_file")));
     QVERIFY(fileTools.at(1).toObject() ==
             BuiltinToolCatalog::tool(QStringLiteral("builtin__write_file")));
+
+    MathToolProvider math(&settings);
+    const QJsonArray mathTools = math.availableTools();
+    if (MathToolProvider::isAvailable()) {
+        QCOMPARE(mathTools.size(), 5);
+        QVERIFY(mathTools.at(0).toObject() ==
+                BuiltinToolCatalog::tool(QStringLiteral("builtin__math_calculate")));
+        QVERIFY(mathTools.at(4).toObject() ==
+                BuiltinToolCatalog::tool(QStringLiteral("builtin__math_solve")));
+    } else {
+        QVERIFY(mathTools.isEmpty());
+    }
 }
 
 void TestBuiltinToolCatalog::fixedPromptsComeFromCatalog() {
