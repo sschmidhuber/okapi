@@ -19,6 +19,9 @@ public:
     [[nodiscard]] bool timeEnabled() const { return m_timeEnabled; }
     void setTimeEnabled(bool enabled);
 
+    [[nodiscard]] bool mathEnabled() const { return m_mathEnabled; }
+    void setMathEnabled(bool enabled);
+
     [[nodiscard]] bool followUpEnabled() const { return m_followUpEnabled; }
     void setFollowUpEnabled(bool enabled);
 
@@ -65,6 +68,7 @@ signals:
 private:
     bool m_assistantEnabled = false;
     bool m_timeEnabled = true;
+    bool m_mathEnabled = true;
     bool m_followUpEnabled = true;
     bool m_readFilesEnabled = false;
     bool m_writeFilesEnabled = false;

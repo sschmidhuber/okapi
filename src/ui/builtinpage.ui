@@ -269,6 +269,34 @@
            </item>
           </layout>
          </widget>
+         <widget class="QWidget" name="mathPage">
+          <layout class="QVBoxLayout" name="mathLayout">
+           <item>
+            <widget class="QLabel" name="mathDescriptionLabel">
+             <property name="text"><string>Math evaluates expressions, simplifies terms, differentiates, integrates, and solves equations using libqalculate. It works in the GUI and CLI without using the browser.</string></property>
+             <property name="wordWrap"><bool>true</bool></property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QCheckBox" name="mathEnabledBox">
+             <property name="text"><string>Allow the Okapi assistant to use the Math tools</string></property>
+            </widget>
+           </item>
+           <item>
+            <widget class="QLabel" name="mathHintLabel">
+             <property name="text"><string></string></property>
+             <property name="wordWrap"><bool>true</bool></property>
+             <property name="visible"><bool>false</bool></property>
+            </widget>
+           </item>
+           <item>
+            <spacer name="mathVerticalSpacer">
+             <property name="orientation"><enum>Qt::Vertical</enum></property>
+             <property name="sizeHint" stdset="0"><size><width>20</width><height>40</height></size></property>
+            </spacer>
+           </item>
+          </layout>
+         </widget>
         </widget>
        </item>
       </layout>

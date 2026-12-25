@@ -1,6 +1,7 @@
 #include "core/builtinsettings.h"
 #include "core/builtintoolcatalog.h"
 #include "core/chatsession.h"
+#include "core/mathtool.h"
 #include "ui/browserview.h"
 #include "ui/builtinmanager.h"
 
@@ -132,6 +133,14 @@ private:
     QByteArray m_value;
     bool m_wasSet;
 };
+
+// Number of tools the math provider contributes for the given settings. Ask the
+// provider itself so the expectation stays correct when math tools change or
+// libqalculate is unavailable (then the provider contributes nothing).
+int mathToolCount(BuiltinSettings *settings) {
+    MathToolProvider provider(settings);
+    return static_cast<int>(provider.availableTools().size());
+}
 
 } // namespace
 
@@ -627,7 +636,8 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     BuiltinSettings settings;
     BuiltinManager manager(&settings);
     ChatSession session;
-    QCOMPARE(manager.availableTools().size(), 2);
+    const int mathTools = mathToolCount(&settings);
+    QCOMPARE(manager.availableTools().size(), 2 + mathTools);
 
     ToolCall call;
     call.id = QStringLiteral("call-disabled");
@@ -640,7 +650,7 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
 
     settings.setAssistantEnabled(true);
     const QJsonArray tools = manager.availableTools();
-    QCOMPARE(tools.size(), 11);
+    QCOMPARE(tools.size(), 11 + mathTools);
     QSet<QString> names;
     for (const auto &value : tools) {
         const QString name = value.toObject()
@@ -684,19 +694,19 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     QCOMPARE(session.messages().size(), 3);
 
     settings.setOpenUrlsEnabled(false);
-    QCOMPARE(manager.availableTools().size(), 10);
+    QCOMPARE(manager.availableTools().size(), 10 + mathTools);
     call.id = QStringLiteral("call-disabled-capability");
     QVERIFY(manager.executeToolCall(&session, call));
     QCOMPARE(session.messages().size(), 4);
     QVERIFY(session.messages().constLast().content.contains(QStringLiteral("disabled")));
     settings.setTabManagementEnabled(false);
-    QCOMPARE(manager.availableTools().size(), 6);
+    QCOMPARE(manager.availableTools().size(), 6 + mathTools);
     settings.setShowBrowserEnabled(false);
-    QCOMPARE(manager.availableTools().size(), 5);
+    QCOMPARE(manager.availableTools().size(), 5 + mathTools);
     settings.setReadFilesEnabled(true);
-    QCOMPARE(manager.availableTools().size(), 6);
+    QCOMPARE(manager.availableTools().size(), 6 + mathTools);
     settings.setWriteFilesEnabled(true);
-    QCOMPARE(manager.availableTools().size(), 7);
+    QCOMPARE(manager.availableTools().size(), 7 + mathTools);
 }
 
 void TestBuiltinBrowser::managerHeadlessModeOmitsBrowserPanel() {
@@ -704,9 +714,10 @@ void TestBuiltinBrowser::managerHeadlessModeOmitsBrowserPanel() {
     settings.setAssistantEnabled(true);
     BuiltinManager manager(&settings);
     manager.setHeadless(true);
+    const int mathTools = mathToolCount(&settings);
 
     const QJsonArray tools = manager.availableTools();
-    QCOMPARE(tools.size(), 9);
+    QCOMPARE(tools.size(), 9 + mathTools);
     for (const auto &value : tools) {
         const QString name = value.toObject()
                                  .value(QStringLiteral("function"))
@@ -779,7 +790,8 @@ void TestBuiltinBrowser::managerDelegatesFileTools() {
     settings.setWriteFilesEnabled(true);
     BuiltinManager manager(&settings);
     manager.setHeadless(true);
-    QCOMPARE(manager.availableTools().size(), 3);
+    const int mathTools = mathToolCount(&settings);
+    QCOMPARE(manager.availableTools().size(), 3 + mathTools);
 
     ChatSession session;
     const QString path = dir.filePath(QStringLiteral("manager.txt"));

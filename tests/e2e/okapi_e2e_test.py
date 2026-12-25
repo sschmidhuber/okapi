@@ -39,6 +39,7 @@
 import configparser
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -162,6 +163,20 @@ class OkapiE2E(unittest.TestCase):
         WebDriverWait(
             self.driver, timeout, ignored_exceptions=(NoSuchElementException, WebDriverException)
         ).until(lambda d: composer.text == expected)
+
+    def _builtin_tool_count(self):
+        # Live number of built-in tools in the status bar ("Built-in: N tool(s)").
+        # Read back from the label so expectations stay correct no matter how
+        # many optional providers (for example the math tools) are available.
+        label = self.find_by_xpath("//label[starts-with(@name, 'Built-in: ')]")
+        text = label.get_attribute("name") or label.text or ""
+        match = re.search(r"(\d+)\s*tool", text)
+        return int(match.group(1)) if match else 0
+
+    def _wait_for_builtin_tool_count(self, expected, timeout=20):
+        WebDriverWait(
+            self.driver, timeout, ignored_exceptions=(NoSuchElementException, WebDriverException)
+        ).until(lambda d: self._builtin_tool_count() == expected)
 
     def test_01_start(self):
         # A fresh session exists with a composer and a send button; the
@@ -408,7 +423,8 @@ class OkapiE2E(unittest.TestCase):
         self.wait_for(f"//section[@name='{filename}']")
 
     def test_11_builtin_browser_tool_roundtrip(self):
-        self.wait_for("//label[@name='Built-in: 2 tool(s)']")
+        self.wait_for("//label[starts-with(@name, 'Built-in: ')]")
+        initial_builtin_tools = self._builtin_tool_count()
         data_home = os.environ.get("XDG_DATA_HOME", os.path.expanduser("~/.local/share"))
         okapi_files = os.path.join(data_home, "sschmidhuber", "okapi", "files")
         os.makedirs(okapi_files, exist_ok=True)
@@ -448,7 +464,10 @@ class OkapiE2E(unittest.TestCase):
             self.assertEqual(folder.text, download_dir)
             self._press_key("\ue004")
             self.wait_for("//dialog[@name='Settings']//*[@name='Close']").click()
-            self.wait_for("//label[starts-with(@name, 'Built-in: 11 tool')]")
+            # Enabling the assistant unlocks the nine browser tools; assert the
+            # delta against the initial count so optional providers (math tools)
+            # do not shift the expectation.
+            self._wait_for_builtin_tool_count(initial_builtin_tools + 9)
 
             config_home = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
             conf_path = os.path.join(config_home, "sschmidhuber", "okapi", "okapi.conf")

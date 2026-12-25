@@ -3,6 +3,7 @@
 #include "core/backendconfig.h"
 #include "core/backendregistry.h"
 #include "core/chatsession.h"
+#include "core/mathtool.h"
 #include "core/modeldefaults.h"
 #include "storage/chatdatabase.h"
 #include "ui/browserview.h"
@@ -172,6 +173,21 @@ void clickModalButton(QMessageBox::StandardButton button) {
         QVERIFY(b);
         b->click();
     });
+}
+
+// Number of tools the math provider contributes for the given settings. Ask the
+// provider itself so the expectation stays correct when math tools change or
+// libqalculate is unavailable (then the provider contributes nothing).
+int mathToolCount(BuiltinSettings *settings) {
+    MathToolProvider provider(settings);
+    return static_cast<int>(provider.availableTools().size());
+}
+
+// Expected status-bar text for the given built-in tool count, mirroring
+// MainWindow::onBuiltinToolsChanged.
+QString builtinStatusText(int count) {
+    return count > 0 ? QStringLiteral("Built-in: %1 tool(s)").arg(count)
+                     : QStringLiteral("Built-in: no tools");
 }
 
 } // namespace
@@ -901,27 +917,30 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     const bool readFilesEnabled = settings.readFilesEnabled();
     const bool writeFilesEnabled = settings.writeFilesEnabled();
     const bool openUrlsEnabled = settings.openUrlsEnabled();
+    // Math tools are independent of the toggles below and stay enabled
+    // throughout, so they contribute a constant offset to every count.
+    const int mathTools = mathToolCount(&settings);
 
     settings.setTimeEnabled(true);
     settings.setFollowUpEnabled(true);
     settings.setReadFilesEnabled(false);
     settings.setWriteFilesEnabled(false);
     settings.setAssistantEnabled(false);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 2 tool(s)"));
+    QCOMPARE(label->text(), builtinStatusText(2 + mathTools));
     settings.setAssistantEnabled(true);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 11 tool(s)"));
+    QCOMPARE(label->text(), builtinStatusText(11 + mathTools));
     settings.setOpenUrlsEnabled(false);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 10 tool(s)"));
+    QCOMPARE(label->text(), builtinStatusText(10 + mathTools));
     settings.setAssistantEnabled(false);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 2 tool(s)"));
+    QCOMPARE(label->text(), builtinStatusText(2 + mathTools));
     settings.setTimeEnabled(false);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 1 tool(s)"));
+    QCOMPARE(label->text(), builtinStatusText(1 + mathTools));
     settings.setFollowUpEnabled(false);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: no tools"));
+    QCOMPARE(label->text(), builtinStatusText(mathTools));
     settings.setReadFilesEnabled(true);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 1 tool(s)"));
+    QCOMPARE(label->text(), builtinStatusText(1 + mathTools));
     settings.setWriteFilesEnabled(true);
-    QCOMPARE(label->text(), QStringLiteral("Built-in: 2 tool(s)"));
+    QCOMPARE(label->text(), builtinStatusText(2 + mathTools));
     settings.setReadFilesEnabled(false);
     settings.setWriteFilesEnabled(false);
 

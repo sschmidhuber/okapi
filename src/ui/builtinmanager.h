@@ -3,6 +3,7 @@
 #include "core/builtinprovider.h"
 #include "core/filetool.h"
 #include "core/followuptool.h"
+#include "core/mathtool.h"
 #include "core/message.h"
 #include "core/timetool.h"
 
@@ -65,6 +66,7 @@ private:
 
     BuiltinSettings *m_settings;
     TimeToolProvider m_timeToolProvider;
+    MathToolProvider m_mathToolProvider;
     FileToolProvider m_fileToolProvider;
     FollowUpToolProvider m_followUpToolProvider;
     QStackedWidget *m_browserStack;

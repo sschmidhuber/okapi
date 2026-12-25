@@ -23,7 +23,9 @@
 #     qt6-base-dev-tools qt6-multimedia-dev qt6-websockets-dev qt6-webengine-dev \
 #     qt6-webchannel-dev qt6-svg-dev libqt6sql6-sqlite libgl-dev dpkg-dev fakeroot
 #   # --bundled additionally needs patchelf and the optional feature libraries:
-#   sudo apt-get install patchelf libpoppler-cpp-dev libtesseract-dev libarchive-dev
+#   sudo apt-get install patchelf libpoppler-cpp-dev libtesseract-dev libarchive-dev libqalculate-dev
+#   (libqalculate-dev enables the built-in mathematics tools; the runtime
+#   dependency is resolved automatically via dpkg-shlibdeps)
 #
 # Usage:
 #   packaging/deb/build-deb.sh [version] [output-directory] [--distro|--bundled]

@@ -3,6 +3,7 @@ if(PkgConfig_FOUND)
     pkg_check_modules(POPPLER_CPP QUIET poppler-cpp)
     pkg_check_modules(TESSERACT QUIET tesseract)
     pkg_check_modules(LIBARCHIVE QUIET libarchive)
+    pkg_check_modules(QALCULATE QUIET libqalculate>=4.5)
 endif()
 
 # KSyntaxHighlighting (KF6) gives text file thumbnails full per-language
@@ -20,7 +21,7 @@ endif()
 
 # pkg_check_modules leaves its output variables undefined when a module is
 # missing; normalise them so the option resolution below can test them.
-foreach(feature_variable POPPLER_CPP_FOUND TESSERACT_FOUND LIBARCHIVE_FOUND)
+foreach(feature_variable POPPLER_CPP_FOUND TESSERACT_FOUND LIBARCHIVE_FOUND QALCULATE_FOUND)
     if("${${feature_variable}}" STREQUAL "")
         set(${feature_variable} OFF)
     endif()
@@ -50,6 +51,8 @@ okapi_resolve_feature(LIBARCHIVE ${LIBARCHIVE_FOUND}
     "libarchive (MS Office document extraction)")
 okapi_resolve_feature(KSYNTAXHIGHLIGHTING ${KSYNTAXHIGHLIGHTING_AVAILABLE}
     "KF6SyntaxHighlighting (syntax highlighting in text thumbnails)")
+okapi_resolve_feature(QALCULATE ${QALCULATE_FOUND}
+    "libqalculate (built-in mathematics tools)")
 
 set(OKAPI_CORE_SOURCES
     core/apppaths.h
@@ -95,6 +98,8 @@ set(OKAPI_CORE_SOURCES
     core/builtinprovider.h
     core/timetool.h
     core/timetool.cpp
+    core/mathtool.h
+    core/mathtool.cpp
     core/followuptool.h
     core/followuptool.cpp
     core/sentencesplitter.h
@@ -206,6 +211,12 @@ if(OKAPI_USE_LIBARCHIVE)
     target_include_directories(okapi-core PUBLIC ${LIBARCHIVE_INCLUDE_DIRS})
     target_link_directories(okapi-core PUBLIC ${LIBARCHIVE_LIBRARY_DIRS})
     target_link_libraries(okapi-core PUBLIC ${LIBARCHIVE_LIBRARIES})
+endif()
+if(OKAPI_USE_QALCULATE)
+    target_compile_definitions(okapi-core PUBLIC OKAPI_HAVE_QALCULATE=1)
+    target_include_directories(okapi-core PUBLIC ${QALCULATE_INCLUDE_DIRS})
+    target_link_directories(okapi-core PUBLIC ${QALCULATE_LIBRARY_DIRS})
+    target_link_libraries(okapi-core PUBLIC ${QALCULATE_LIBRARIES})
 endif()
 if(OKAPI_USE_KSYNTAXHIGHLIGHTING)
     target_compile_definitions(okapi-core PUBLIC OKAPI_HAVE_KSYNTAXHIGHLIGHTING=1)

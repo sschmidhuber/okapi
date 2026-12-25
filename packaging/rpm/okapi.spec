@@ -73,15 +73,17 @@ BuildRequires:  qt6-qtsvg-devel
 BuildRequires:  patchelf
 BuildRequires:  tesseract-devel
 BuildRequires:  libarchive-devel
+BuildRequires:  libqalculate-devel
 %if 0%{?suse_version}
 BuildRequires:  libpoppler-cpp-devel
 %else
 BuildRequires:  poppler-cpp-devel
 %endif
 %else
-# Optional attachment text extraction for the distribution variant (AUTO in
-# CMake: enabled when the -devel packages are present at build time)
-# BuildRequires: poppler-cpp-devel tesseract-devel libarchive-devel
+# Optional attachment text extraction and mathematics tools for the
+# distribution variant (AUTO in CMake: enabled when the -devel packages are
+# present at build time)
+# BuildRequires: poppler-cpp-devel tesseract-devel libarchive-devel libqalculate-devel
 %endif
 
 Requires:       hicolor-icon-theme

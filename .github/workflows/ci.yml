@@ -15,7 +15,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev cmake ninja-build ccache
+          sudo apt-get install -y libgl1-mesa-dev cmake ninja-build ccache libqalculate-dev
 
       - name: Install Qt6
         uses: jurplel/install-qt-action@v4
@@ -111,7 +111,8 @@ jobs:
             qt6-base-dev qt6-base-dev-tools qt6-multimedia-dev \
             qt6-websockets-dev qt6-webengine-dev qt6-webchannel-dev \
             qt6-svg-dev libqt6sql6-sqlite libgl-dev \
-            libpoppler-cpp-dev libtesseract-dev libarchive-dev
+            libpoppler-cpp-dev libtesseract-dev libarchive-dev \
+            libqalculate-dev
 
       - name: Build distro package (Qt from the distribution)
         run: packaging/deb/build-deb.sh 0.0.0-ci dist --distro
@@ -154,7 +155,7 @@ jobs:
             qt6-qtbase-devel qt6-qtbase-gui qt6-qtmultimedia-devel \
             qt6-qtwebsockets-devel qt6-qtwebchannel-devel \
             qt6-qtwebengine-devel qt6-qtsvg-devel \
-            poppler-cpp-devel tesseract-devel libarchive-devel
+            poppler-cpp-devel tesseract-devel libarchive-devel libqalculate-devel
 
       - name: Build distro package (Qt from the distribution)
         run: packaging/rpm/build-rpm.sh 0.0.0 dist --distro
@@ -208,7 +209,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             cmake ninja-build ccache libgl1-mesa-dev \
-            libpoppler-cpp-dev libarchive-dev \
+            libpoppler-cpp-dev libarchive-dev libqalculate-dev \
             xvfb dbus-x11 at-spi2-core imagemagick \
             python3-pip python3-venv \
             python3-gi python3-pyatspi \
@@ -360,7 +361,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-dev cmake ninja-build clang-tidy libnss3 libnspr4 libgbm1 libxcomposite1 libxdamage1 libxrandr2 libxkbcommon-x11-0 libxfixes3 libxrender1 libxkbfile1 libxtst6 libxi6 libxinerama1 libxcursor1 libxss1 libxkbcommon-dev
+          sudo apt-get install -y libgl1-mesa-dev cmake ninja-build clang-tidy libnss3 libnspr4 libgbm1 libxcomposite1 libxdamage1 libxrandr2 libxkbcommon-x11-0 libxfixes3 libxrender1 libxkbfile1 libxtst6 libxi6 libxinerama1 libxcursor1 libxss1 libxkbcommon-dev libqalculate-dev
 
       - name: Install Qt6
         uses: jurplel/install-qt-action@v4
