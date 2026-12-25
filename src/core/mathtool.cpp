@@ -90,6 +90,18 @@ bool MathToolProvider::isAvailable() {
 #endif
 }
 
+QString MathToolProvider::unavailabilityReason() {
+    if (isAvailable())
+        return {};
+#if OKAPI_HAVE_QALCULATE
+    return tr("libqalculate was found when Okapi was built, but its data files could not be "
+              "loaded. Install the libqalculate data package and restart Okapi.");
+#else
+    return tr("Math tools require libqalculate, which was not found when Okapi was built. "
+              "Install the libqalculate development package and rebuild Okapi.");
+#endif
+}
+
 bool MathToolProvider::handlesToolCall(const QString &name) {
     return name == QLatin1String(kCalculateTool) || name == QLatin1String(kSimplifyTool) ||
            name == QLatin1String(kDeriveTool) || name == QLatin1String(kIntegrateTool) ||

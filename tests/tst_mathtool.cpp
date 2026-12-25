@@ -68,6 +68,9 @@ void TestMathTool::availabilityMatchesBuild() {
     QVERIFY(!MathToolProvider::isAvailable());
     QVERIFY(provider.availableTools().isEmpty());
 #endif
+    // The reason string is empty exactly when the tools are usable, so the
+    // settings page can show it as an explanation whenever they are not.
+    QCOMPARE(MathToolProvider::unavailabilityReason().isEmpty(), MathToolProvider::isAvailable());
 }
 
 void TestMathTool::toolsListedWhenEnabled() {

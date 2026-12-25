@@ -1,6 +1,7 @@
 #include "ui/builtinpage.h"
 
 #include "core/builtinsettings.h"
+#include "core/mathtool.h"
 #include "ui_builtinpage.h"
 
 #include <QDir>
@@ -20,6 +21,7 @@ BuiltinPage::BuiltinPage(BuiltinSettings *settings, QWidget *parent)
     new QListWidgetItem(tr("Browser"), m_ui->toolsList);
     new QListWidgetItem(tr("Time"), m_ui->toolsList);
     new QListWidgetItem(tr("Follow-ups"), m_ui->toolsList);
+    new QListWidgetItem(tr("Math"), m_ui->toolsList);
     m_ui->toolsList->setCurrentRow(0);
     m_ui->toolStack->setCurrentIndex(0);
     syncToSettings();
@@ -33,6 +35,10 @@ BuiltinPage::BuiltinPage(BuiltinSettings *settings, QWidget *parent)
     connect(m_ui->timeEnabledBox, &QCheckBox::toggled, this, [this](bool checked) {
         if (!m_updating)
             m_settings->setTimeEnabled(checked);
+    });
+    connect(m_ui->mathEnabledBox, &QCheckBox::toggled, this, [this](bool checked) {
+        if (!m_updating)
+            m_settings->setMathEnabled(checked);
     });
     connect(m_ui->followUpEnabledBox, &QCheckBox::toggled, this, [this](bool checked) {
         if (!m_updating)
@@ -74,6 +80,17 @@ BuiltinPage::BuiltinPage(BuiltinSettings *settings, QWidget *parent)
             m_settings->setDownloadDirectory(directory);
     });
     connect(m_settings, &BuiltinSettings::changed, this, &BuiltinPage::syncToSettings);
+
+    // The math tools are only usable when libqalculate and its data files are
+    // present. Keep the page visible but explain why the toggle is inert, so a
+    // missing optional dependency is diagnosable instead of silently absent.
+    const QString mathReason = MathToolProvider::unavailabilityReason();
+    const bool mathAvailable = mathReason.isEmpty();
+    m_ui->mathEnabledBox->setEnabled(mathAvailable);
+    if (!mathAvailable) {
+        m_ui->mathHintLabel->setText(mathReason);
+        m_ui->mathHintLabel->setVisible(true);
+    }
 }
 
 BuiltinPage::~BuiltinPage() = default;
@@ -135,6 +152,7 @@ void BuiltinPage::syncToSettings() {
     m_updating = true;
     m_ui->assistantEnabledBox->setChecked(m_settings->assistantEnabled());
     m_ui->timeEnabledBox->setChecked(m_settings->timeEnabled());
+    m_ui->mathEnabledBox->setChecked(m_settings->mathEnabled());
     m_ui->followUpEnabledBox->setChecked(m_settings->followUpEnabled());
     m_ui->readFilesEnabledBox->setChecked(m_settings->readFilesEnabled());
     m_ui->writeFilesEnabledBox->setChecked(m_settings->writeFilesEnabled());

@@ -25,6 +25,12 @@ public:
     // first call.
     [[nodiscard]] static bool isAvailable();
 
+    // Human-readable reason the math tools are unavailable, or an empty string
+    // when they are available. Distinguishes a build without libqalculate from
+    // a runtime failure to load its data files so the settings page can explain
+    // why the tools are missing.
+    [[nodiscard]] static QString unavailabilityReason();
+
 private:
     void appendResult(ChatSession *session, const ToolCall &call, const QString &text,
                       bool isError);

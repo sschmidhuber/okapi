@@ -256,6 +256,7 @@ void TestSettingsDialog::selectPageSelectsCategoryAndTab() {
 void TestSettingsDialog::builtinPageConfiguresTools() {
     const bool readFilesEnabled = m_builtinSettings.readFilesEnabled();
     const bool writeFilesEnabled = m_builtinSettings.writeFilesEnabled();
+    const bool mathEnabled = m_builtinSettings.mathEnabled();
     const QStringList readDirectories = m_builtinSettings.readDirectories();
     const QStringList readWriteDirectories = m_builtinSettings.readWriteDirectories();
     std::unique_ptr<SettingsDialog> dialog(makeDialog());
@@ -266,6 +267,7 @@ void TestSettingsDialog::builtinPageConfiguresTools() {
     QVERIFY(page);
     auto *assistant = page->findChild<QCheckBox *>(QStringLiteral("assistantEnabledBox"));
     auto *time = page->findChild<QCheckBox *>(QStringLiteral("timeEnabledBox"));
+    auto *math = page->findChild<QCheckBox *>(QStringLiteral("mathEnabledBox"));
     auto *followUp = page->findChild<QCheckBox *>(QStringLiteral("followUpEnabledBox"));
     auto *readFiles = page->findChild<QCheckBox *>(QStringLiteral("readFilesEnabledBox"));
     auto *writeFiles = page->findChild<QCheckBox *>(QStringLiteral("writeFilesEnabledBox"));
@@ -282,20 +284,25 @@ void TestSettingsDialog::builtinPageConfiguresTools() {
     auto *directory = page->findChild<QLineEdit *>(QStringLiteral("downloadDirectoryEdit"));
     auto *toolList = page->findChild<QListWidget *>(QStringLiteral("toolsList"));
     auto *toolStack = page->findChild<QStackedWidget *>(QStringLiteral("toolStack"));
-    QVERIFY(assistant && time && followUp && readFiles && writeFiles && readList && writeList &&
-            removeRead && removeWrite && openUrls && tabs && show && capabilities && directory &&
-            toolList && toolStack);
-    QCOMPARE(toolList->count(), 4);
+    QVERIFY(assistant && time && math && followUp && readFiles && writeFiles && readList &&
+            writeList && removeRead && removeWrite && openUrls && tabs && show && capabilities &&
+            directory && toolList && toolStack);
+    QCOMPARE(toolList->count(), 5);
     QCOMPARE(toolList->item(0)->text(), QStringLiteral("Files"));
     QCOMPARE(toolList->item(1)->text(), QStringLiteral("Browser"));
     QCOMPARE(toolList->item(2)->text(), QStringLiteral("Time"));
     QCOMPARE(toolList->item(3)->text(), QStringLiteral("Follow-ups"));
+    QCOMPARE(toolList->item(4)->text(), QStringLiteral("Math"));
     QCOMPARE(toolList->currentRow(), 0);
     QCOMPARE(toolStack->currentIndex(), 0);
     QCOMPARE(toolStack->currentWidget()->objectName(), QStringLiteral("filesPage"));
     toolList->setCurrentRow(1);
     QCOMPARE(toolStack->currentIndex(), 1);
     QCOMPARE(toolStack->currentWidget()->objectName(), QStringLiteral("browserPage"));
+    toolList->setCurrentRow(4);
+    QCOMPARE(toolStack->currentIndex(), 4);
+    QCOMPARE(toolStack->currentWidget()->objectName(), QStringLiteral("mathPage"));
+    toolList->setCurrentRow(1);
     QVERIFY(!assistant->isChecked());
     QVERIFY(!capabilities->isEnabled());
     QVERIFY(time->isChecked());
@@ -308,6 +315,10 @@ void TestSettingsDialog::builtinPageConfiguresTools() {
     QVERIFY(!m_builtinSettings.timeEnabled());
     time->setChecked(true);
     QVERIFY(m_builtinSettings.timeEnabled());
+    math->setChecked(false);
+    QVERIFY(!m_builtinSettings.mathEnabled());
+    math->setChecked(true);
+    QVERIFY(m_builtinSettings.mathEnabled());
     QVERIFY(!readFiles->isChecked());
     QVERIFY(!writeFiles->isChecked());
     readFiles->setChecked(true);
@@ -347,6 +358,7 @@ void TestSettingsDialog::builtinPageConfiguresTools() {
 
     m_builtinSettings.setReadFilesEnabled(readFilesEnabled);
     m_builtinSettings.setWriteFilesEnabled(writeFilesEnabled);
+    m_builtinSettings.setMathEnabled(mathEnabled);
     m_builtinSettings.setReadDirectories(readDirectories);
     m_builtinSettings.setReadWriteDirectories(readWriteDirectories);
 }

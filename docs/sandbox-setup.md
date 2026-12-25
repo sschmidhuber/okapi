@@ -92,6 +92,18 @@ for f in *.deb; do
 done
 ```
 
+### 3d. Optional features (math tools, PDF/OCR/archive extraction)
+
+The list above covers the Qt GUI runtime. Optional features are detected at
+build time via pkg-config/CMake and disabled gracefully when missing. The
+built-in **Math** tools need libqalculate: also download `libqalculate-dev`
+(pulling in its runtime and data packages) into the sysroot the same way, and
+ensure the libqalculate data files (`/usr/share/qalculate`) are reachable at
+runtime. When libqalculate or its data files are missing, the math tools stay
+hidden and **Settings → Tools → Built-in → Math** explains why. The same applies
+to the other optional features (`libpoppler-cpp-dev`, `libtesseract-dev`,
+`libarchive-dev`, `libkf6syntaxhighlighting-dev`).
+
 ## 4. Install Python Tools (clang-format, cppcheck, clang-tidy)
 
 ```bash

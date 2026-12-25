@@ -77,7 +77,7 @@ responses aloud**; the 🔊 button in the chat footer toggles it per session.
 
 ## Built-in tools
 
-**Settings → Tools → Built-in** lists **Files**, **Browser**, **Time**, and **Follow-ups**.
+**Settings → Tools → Built-in** lists **Files**, **Browser**, **Time**, **Follow-ups**, and **Math**.
 All model-facing built-in tool schemas, parameter descriptions, and fixed prompt texts
 are maintained together in [`resources/builtin-tools.json`](resources/builtin-tools.json).
 The file is embedded as a Qt resource, so reviewing or changing a prompt does not
@@ -103,6 +103,13 @@ visibility.
 The **Time** tool is enabled by default and has its own settings switch. It
 returns the current local time as ISO 8601 with its UTC offset and the system
 timezone. It works in both GUI and CLI mode without starting the browser.
+
+The **Math** tools are enabled by default when libqalculate is available and have
+their own settings switch. They evaluate expressions, simplify terms,
+differentiate, integrate, and solve equations deterministically. They need
+libqalculate at build time and its data files at runtime; when either is missing
+the tools stay hidden and the settings page explains why. They work in both GUI
+and CLI mode without starting the browser.
 
 The **Follow-ups** tool is enabled by default in GUI mode. It lets the assistant
 offer one to three next steps or ask one question with two to four answers.
@@ -219,7 +226,7 @@ database.
 Install the dependencies, e.g. on Debian/Ubuntu:
 
 ```sh
-sudo apt install libpoppler-cpp-dev libtesseract-dev tesseract-ocr-eng libarchive-dev libkf6syntaxhighlighting-dev
+sudo apt install libpoppler-cpp-dev libtesseract-dev tesseract-ocr-eng libarchive-dev libkf6syntaxhighlighting-dev libqalculate-dev
 ```
 
 ## Building
