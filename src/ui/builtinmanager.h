@@ -5,6 +5,7 @@
 #include "core/followuptool.h"
 #include "core/mathtool.h"
 #include "core/message.h"
+#include "core/searchtool.h"
 #include "core/timetool.h"
 
 #include <QHash>
@@ -68,6 +69,7 @@ private:
     TimeToolProvider m_timeToolProvider;
     MathToolProvider m_mathToolProvider;
     FileToolProvider m_fileToolProvider;
+    SearchToolProvider m_searchToolProvider;
     FollowUpToolProvider m_followUpToolProvider;
     QStackedWidget *m_browserStack;
     QHash<QUuid, SessionState *> m_sessions;

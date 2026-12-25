@@ -102,6 +102,8 @@ set(OKAPI_CORE_SOURCES
     core/mathtool.cpp
     core/followuptool.h
     core/followuptool.cpp
+    core/searchtool.h
+    core/searchtool.cpp
     core/sentencesplitter.h
     core/sentencesplitter.cpp
     core/tooldebug.h

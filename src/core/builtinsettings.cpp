@@ -14,6 +14,7 @@ constexpr auto kMathEnabledKey = "builtin/mathEnabled";
 constexpr auto kFollowUpEnabledKey = "builtin/followUpEnabled";
 constexpr auto kReadFilesEnabledKey = "builtin/readFilesEnabled";
 constexpr auto kWriteFilesEnabledKey = "builtin/writeFilesEnabled";
+constexpr auto kSearchEnabledKey = "builtin/searchEnabled";
 constexpr auto kReadDirectoriesKey = "builtin/readDirectories";
 constexpr auto kReadWriteDirectoriesKey = "builtin/readWriteDirectories";
 constexpr auto kOpenUrlsEnabledKey = "builtin/openUrlsEnabled";
@@ -124,6 +125,14 @@ void BuiltinSettings::setWriteFilesEnabled(bool enabled) {
     emit changed();
 }
 
+void BuiltinSettings::setSearchEnabled(bool enabled) {
+    if (m_searchEnabled == enabled)
+        return;
+    m_searchEnabled = enabled;
+    save();
+    emit changed();
+}
+
 void BuiltinSettings::setReadDirectories(const QStringList &directories) {
     const QStringList normalized = normalizedDirectories(directories);
     if (m_readDirectories == normalized)
@@ -208,6 +217,7 @@ void BuiltinSettings::load(QSettings &settings) {
     m_readFilesEnabled = settings.value(QString::fromLatin1(kReadFilesEnabledKey), false).toBool();
     m_writeFilesEnabled =
         settings.value(QString::fromLatin1(kWriteFilesEnabledKey), false).toBool();
+    m_searchEnabled = settings.value(QString::fromLatin1(kSearchEnabledKey), true).toBool();
     m_readDirectories = normalizedDirectories(
         settings.value(QString::fromLatin1(kReadDirectoriesKey), defaultReadDirectories())
             .toStringList());
@@ -239,6 +249,7 @@ void BuiltinSettings::save(QSettings &settings) const {
     settings.setValue(QString::fromLatin1(kFollowUpEnabledKey), m_followUpEnabled);
     settings.setValue(QString::fromLatin1(kReadFilesEnabledKey), m_readFilesEnabled);
     settings.setValue(QString::fromLatin1(kWriteFilesEnabledKey), m_writeFilesEnabled);
+    settings.setValue(QString::fromLatin1(kSearchEnabledKey), m_searchEnabled);
     settings.setValue(QString::fromLatin1(kReadDirectoriesKey), m_readDirectories);
     settings.setValue(QString::fromLatin1(kReadWriteDirectoriesKey), m_readWriteDirectories);
     settings.setValue(QString::fromLatin1(kOpenUrlsEnabledKey), m_openUrlsEnabled);

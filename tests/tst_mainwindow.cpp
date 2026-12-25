@@ -5,6 +5,7 @@
 #include "core/chatsession.h"
 #include "core/mathtool.h"
 #include "core/modeldefaults.h"
+#include "core/searchtool.h"
 #include "storage/chatdatabase.h"
 #include "ui/browserview.h"
 #include "ui/composer.h"
@@ -175,12 +176,15 @@ void clickModalButton(QMessageBox::StandardButton button) {
     });
 }
 
-// Number of tools the math provider contributes for the given settings. Ask the
-// provider itself so the expectation stays correct when math tools change or
-// libqalculate is unavailable (then the provider contributes nothing).
-int mathToolCount(BuiltinSettings *settings) {
-    MathToolProvider provider(settings);
-    return static_cast<int>(provider.availableTools().size());
+// Number of tools the add-on providers (math and search) contribute for the
+// given settings. Ask the providers themselves so the expectation stays correct
+// when their tools change or a provider is unavailable (then it contributes
+// nothing).
+int addOnToolCount(BuiltinSettings *settings) {
+    MathToolProvider mathProvider(settings);
+    SearchToolProvider searchProvider(settings);
+    return static_cast<int>(mathProvider.availableTools().size() +
+                            searchProvider.availableTools().size());
 }
 
 // Expected status-bar text for the given built-in tool count, mirroring
@@ -919,28 +923,28 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     const bool openUrlsEnabled = settings.openUrlsEnabled();
     // Math tools are independent of the toggles below and stay enabled
     // throughout, so they contribute a constant offset to every count.
-    const int mathTools = mathToolCount(&settings);
+    const int addOnTools = addOnToolCount(&settings);
 
     settings.setTimeEnabled(true);
     settings.setFollowUpEnabled(true);
     settings.setReadFilesEnabled(false);
     settings.setWriteFilesEnabled(false);
     settings.setAssistantEnabled(false);
-    QCOMPARE(label->text(), builtinStatusText(2 + mathTools));
+    QCOMPARE(label->text(), builtinStatusText(2 + addOnTools));
     settings.setAssistantEnabled(true);
-    QCOMPARE(label->text(), builtinStatusText(11 + mathTools));
+    QCOMPARE(label->text(), builtinStatusText(11 + addOnTools));
     settings.setOpenUrlsEnabled(false);
-    QCOMPARE(label->text(), builtinStatusText(10 + mathTools));
+    QCOMPARE(label->text(), builtinStatusText(10 + addOnTools));
     settings.setAssistantEnabled(false);
-    QCOMPARE(label->text(), builtinStatusText(2 + mathTools));
+    QCOMPARE(label->text(), builtinStatusText(2 + addOnTools));
     settings.setTimeEnabled(false);
-    QCOMPARE(label->text(), builtinStatusText(1 + mathTools));
+    QCOMPARE(label->text(), builtinStatusText(1 + addOnTools));
     settings.setFollowUpEnabled(false);
-    QCOMPARE(label->text(), builtinStatusText(mathTools));
+    QCOMPARE(label->text(), builtinStatusText(addOnTools));
     settings.setReadFilesEnabled(true);
-    QCOMPARE(label->text(), builtinStatusText(1 + mathTools));
+    QCOMPARE(label->text(), builtinStatusText(1 + addOnTools));
     settings.setWriteFilesEnabled(true);
-    QCOMPARE(label->text(), builtinStatusText(2 + mathTools));
+    QCOMPARE(label->text(), builtinStatusText(2 + addOnTools));
     settings.setReadFilesEnabled(false);
     settings.setWriteFilesEnabled(false);
 

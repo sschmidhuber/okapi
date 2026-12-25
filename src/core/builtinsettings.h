@@ -31,6 +31,9 @@ public:
     [[nodiscard]] bool writeFilesEnabled() const { return m_writeFilesEnabled; }
     void setWriteFilesEnabled(bool enabled);
 
+    [[nodiscard]] bool searchEnabled() const { return m_searchEnabled; }
+    void setSearchEnabled(bool enabled);
+
     [[nodiscard]] QStringList readDirectories() const { return m_readDirectories; }
     void setReadDirectories(const QStringList &directories);
 
@@ -72,6 +75,7 @@ private:
     bool m_followUpEnabled = true;
     bool m_readFilesEnabled = false;
     bool m_writeFilesEnabled = false;
+    bool m_searchEnabled = true;
     bool m_openUrlsEnabled = true;
     bool m_clickingEnabled = true;
     bool m_formsEnabled = true;
