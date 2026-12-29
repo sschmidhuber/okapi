@@ -216,6 +216,69 @@
     {
       "type": "function",
       "function": {
+        "name": "builtin__search_files",
+        "description": "Search for files and directories by name within the directories granted to built-in tools, and never outside them. Returns a bounded JSON list of matching paths with type, size, and modification date. Use the filters to narrow the results and keep the context small.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Name pattern matched against each file or directory name. Plain text matches as a case-insensitive substring; '*' and '?' act as wildcards (e.g. \"*.pdf\", \"report?\")."
+            },
+            "directory": {
+              "type": "string",
+              "description": "Absolute path of the directory to search in. Must lie inside the allowed read directories. When omitted, all allowed read directories are searched."
+            },
+            "type": {
+              "type": "string",
+              "description": "Restrict results to files, directories, or both.",
+              "enum": ["file", "directory", "any"]
+            },
+            "extension": {
+              "type": "string",
+              "description": "Only return files whose name ends with this extension, e.g. \"txt\" or \"tar.gz\". Case-insensitive."
+            },
+            "includeHidden": {
+              "type": "boolean",
+              "description": "Include hidden files and directories (names starting with a dot). Default false."
+            },
+            "readableOnly": {
+              "type": "boolean",
+              "description": "Only return entries that are readable. Default true."
+            },
+            "caseSensitive": {
+              "type": "boolean",
+              "description": "Match the query case-sensitively. Default false."
+            },
+            "maxAgeDays": {
+              "type": "number",
+              "description": "Only return entries modified within the last N days."
+            },
+            "modifiedAfter": {
+              "type": "string",
+              "description": "Only return entries modified after this ISO 8601 date/time."
+            },
+            "modifiedBefore": {
+              "type": "string",
+              "description": "Only return entries modified before this ISO 8601 date/time."
+            },
+            "maxResults": {
+              "type": "integer",
+              "description": "Maximum number of matches to return (default 50, capped at 200). Lower it to keep the context small."
+            },
+            "maxDepth": {
+              "type": "integer",
+              "description": "Maximum directory depth of reported matches (default 10, capped at 50)."
+            }
+          },
+          "required": ["query"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
         "name": "builtin__browser_open",
         "description": "Open an HTTP(S) URL in this chat's browser without showing the browser panel. Uses the active tab or tab_id and returns a bounded Markdown snapshot with text, links, form controls, CSS selectors, and the stable tab ID.",
         "parameters": {

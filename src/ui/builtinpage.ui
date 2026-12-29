@@ -168,7 +168,7 @@
               <layout class="QVBoxLayout" name="filesContentLayout">
                <item>
                 <widget class="QLabel" name="filesDescriptionLabel">
-                 <property name="text"><string>Read extracts text from supported documents. Write creates, replaces, or appends UTF-8 text files. Both tools are disabled by default and work in the GUI and CLI.</string></property>
+                 <property name="text"><string>Read extracts text from supported documents. Write creates, replaces, or appends UTF-8 text files. Search finds files and directories by name within the allowed directories. Read and Write are disabled by default; Search is enabled by default. All work in the GUI and CLI.</string></property>
                  <property name="wordWrap"><bool>true</bool></property>
                 </widget>
                </item>
@@ -180,6 +180,11 @@
                <item>
                 <widget class="QCheckBox" name="writeFilesEnabledBox">
                  <property name="text"><string>Allow the Okapi assistant to create, replace, and append text files (Write tool)</string></property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QCheckBox" name="searchEnabledBox">
+                 <property name="text"><string>Allow the Okapi assistant to search for files and directories (Search tool)</string></property>
                 </widget>
                </item>
                <item>

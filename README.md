@@ -129,6 +129,13 @@ libraries available in the build. Write creates, atomically replaces, or appends
 text files using the explicit modes `create`, `replace`, and `append`; existing binary
 files are never modified.
 
+The **Search** tool is enabled by default and finds files and directories by name
+within the granted read directories, never outside them. It runs entirely in process,
+so it also works inside the Flatpak sandbox, and re-checks every match against the
+read permissions so a symlink cannot escape the allowed scope. Optional filters —
+type, extension, hidden files, readability, modification date or age, depth, and a
+result cap — keep the returned context small.
+
 The same page configures the global file permissions for **all** built-in tools. The
 read-only directory list defaults to the user's home directory. The read/write list
 defaults to Okapi's `files` directory below the XDG application data directory and the

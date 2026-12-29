@@ -4,6 +4,7 @@
 #include "core/filetool.h"
 #include "core/followuptool.h"
 #include "core/mathtool.h"
+#include "core/searchtool.h"
 #include "core/timetool.h"
 
 #include <QSet>
@@ -22,7 +23,7 @@ private slots:
 
 void TestBuiltinToolCatalog::schemasAreCompleteAndUnique() {
     const QJsonArray tools = BuiltinToolCatalog::all();
-    QCOMPARE(tools.size(), 18);
+    QCOMPARE(tools.size(), 19);
     QSet<QString> names;
     for (const auto &value : tools) {
         const QJsonObject tool = value.toObject();
@@ -81,6 +82,15 @@ void TestBuiltinToolCatalog::providersUseCatalogSchemas() {
     } else {
         QVERIFY(mathTools.isEmpty());
     }
+
+    SearchToolProvider search(&settings);
+    const QJsonArray searchTools = search.availableTools();
+    QCOMPARE(searchTools.size(), 1);
+    QVERIFY(searchTools.first().toObject() ==
+            BuiltinToolCatalog::tool(QStringLiteral("builtin__search_files")));
+    settings.setSearchEnabled(false);
+    QVERIFY(search.availableTools().isEmpty());
+    settings.setSearchEnabled(true);
 }
 
 void TestBuiltinToolCatalog::fixedPromptsComeFromCatalog() {

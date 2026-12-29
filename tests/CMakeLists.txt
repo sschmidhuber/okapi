@@ -39,6 +39,7 @@ set(OKAPI_TESTS
     tst_builtintoolcatalog
     tst_fileaccess
     tst_filetool
+    tst_searchtool
     tst_timetool
     tst_mathtool
     tst_followuptool

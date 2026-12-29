@@ -257,6 +257,7 @@ void TestSettingsDialog::builtinPageConfiguresTools() {
     const bool readFilesEnabled = m_builtinSettings.readFilesEnabled();
     const bool writeFilesEnabled = m_builtinSettings.writeFilesEnabled();
     const bool mathEnabled = m_builtinSettings.mathEnabled();
+    const bool searchEnabled = m_builtinSettings.searchEnabled();
     const QStringList readDirectories = m_builtinSettings.readDirectories();
     const QStringList readWriteDirectories = m_builtinSettings.readWriteDirectories();
     std::unique_ptr<SettingsDialog> dialog(makeDialog());
@@ -268,6 +269,7 @@ void TestSettingsDialog::builtinPageConfiguresTools() {
     auto *assistant = page->findChild<QCheckBox *>(QStringLiteral("assistantEnabledBox"));
     auto *time = page->findChild<QCheckBox *>(QStringLiteral("timeEnabledBox"));
     auto *math = page->findChild<QCheckBox *>(QStringLiteral("mathEnabledBox"));
+    auto *search = page->findChild<QCheckBox *>(QStringLiteral("searchEnabledBox"));
     auto *followUp = page->findChild<QCheckBox *>(QStringLiteral("followUpEnabledBox"));
     auto *readFiles = page->findChild<QCheckBox *>(QStringLiteral("readFilesEnabledBox"));
     auto *writeFiles = page->findChild<QCheckBox *>(QStringLiteral("writeFilesEnabledBox"));
@@ -284,9 +286,9 @@ void TestSettingsDialog::builtinPageConfiguresTools() {
     auto *directory = page->findChild<QLineEdit *>(QStringLiteral("downloadDirectoryEdit"));
     auto *toolList = page->findChild<QListWidget *>(QStringLiteral("toolsList"));
     auto *toolStack = page->findChild<QStackedWidget *>(QStringLiteral("toolStack"));
-    QVERIFY(assistant && time && math && followUp && readFiles && writeFiles && readList &&
-            writeList && removeRead && removeWrite && openUrls && tabs && show && capabilities &&
-            directory && toolList && toolStack);
+    QVERIFY(assistant && time && math && search && followUp && readFiles && writeFiles &&
+            readList && writeList && removeRead && removeWrite && openUrls && tabs && show &&
+            capabilities && directory && toolList && toolStack);
     QCOMPARE(toolList->count(), 5);
     QCOMPARE(toolList->item(0)->text(), QStringLiteral("Files"));
     QCOMPARE(toolList->item(1)->text(), QStringLiteral("Browser"));
@@ -319,6 +321,10 @@ void TestSettingsDialog::builtinPageConfiguresTools() {
     QVERIFY(!m_builtinSettings.mathEnabled());
     math->setChecked(true);
     QVERIFY(m_builtinSettings.mathEnabled());
+    search->setChecked(false);
+    QVERIFY(!m_builtinSettings.searchEnabled());
+    search->setChecked(true);
+    QVERIFY(m_builtinSettings.searchEnabled());
     QVERIFY(!readFiles->isChecked());
     QVERIFY(!writeFiles->isChecked());
     readFiles->setChecked(true);
@@ -359,6 +365,7 @@ void TestSettingsDialog::builtinPageConfiguresTools() {
     m_builtinSettings.setReadFilesEnabled(readFilesEnabled);
     m_builtinSettings.setWriteFilesEnabled(writeFilesEnabled);
     m_builtinSettings.setMathEnabled(mathEnabled);
+    m_builtinSettings.setSearchEnabled(searchEnabled);
     m_builtinSettings.setReadDirectories(readDirectories);
     m_builtinSettings.setReadWriteDirectories(readWriteDirectories);
 }
