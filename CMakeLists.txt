@@ -16,6 +16,9 @@ set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Network Sql Multimedia WebSockets WebEngineWidgets Svg)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Qt6 6.5 REQUIRED COMPONENTS DBus)
+endif()
 
 option(OKAPI_BUILD_TESTS "Build the unit tests" ON)
 option(OKAPI_ENABLE_CLANG_TIDY "Run clang-tidy on compilation" OFF)

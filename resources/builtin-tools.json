@@ -217,7 +217,7 @@
       "type": "function",
       "function": {
         "name": "builtin__delete_file",
-        "description": "Move one existing regular file from an allowed read/write directory to the system trash and return JSON containing its original path, deleted=true, and trashPath when provided by the platform. Directories, symbolic links, missing files, and paths outside read/write directories are rejected. The file can be restored from the trash.",
+        "description": "Move one existing regular file from an allowed read/write directory to the system trash, using the Flatpak trash portal when sandboxed, and return JSON containing its original path, deleted=true, and trashPath when provided by the platform (the portal does not provide one). Directories, symbolic links, missing files, and paths outside read/write directories are rejected. The file can be restored from the trash.",
         "parameters": {
           "type": "object",
           "properties": {

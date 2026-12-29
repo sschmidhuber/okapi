@@ -188,7 +188,7 @@ if [ "$VARIANT" = "distro" ]; then
         echo "!! Could not resolve runtime dependencies, using hardcoded list" >&2
         DEPS="libc6 (>= 2.34), libstdc++6 (>= 13), libgcc-s1,
  libqt6core6t64 (>= 6.5), libqt6gui6t64 (>= 6.5), libqt6widgets6t64 (>= 6.5),
- libqt6network6t64 (>= 6.5), libqt6sql6t64 (>= 6.5),
+ libqt6network6t64 (>= 6.5), libqt6sql6t64 (>= 6.5), libqt6dbus6t64 (>= 6.5),
  libqt6multimedia6t64 (>= 6.5), libqt6websockets6t64 (>= 6.5),
  libgl1, libegl1, libxkbcommon0, libfontconfig1,
  libdbus-1-3, libglib2.0-0t64"

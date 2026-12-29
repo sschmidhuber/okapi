@@ -10,6 +10,8 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <utility>
+
 using namespace okapi;
 
 namespace {
@@ -74,6 +76,8 @@ private slots:
     void writeEnforcesPermissionsAndTextOnly();
     void deleteMovesRegularFilesToTrash();
     void deleteEnforcesWritePermissions();
+    void deleteUsesPortalResult();
+    void deleteReportsPortalFailureWithoutFallback();
     void invalidAndDisabledCallsDoNotWrite();
 };
 
@@ -453,6 +457,71 @@ void TestFileTool::deleteEnforcesWritePermissions() {
         QVERIFY(QFileInfo::exists(outsideFile));
         QVERIFY(QFileInfo::exists(link));
     }
+}
+
+void TestFileTool::deleteUsesPortalResult() {
+    QTemporaryDir dir;
+    QTemporaryDir portalTrash;
+    QVERIFY(dir.isValid());
+    QVERIFY(portalTrash.isValid());
+    const QString path = dir.filePath(QStringLiteral("portal.txt"));
+    const QString destination = portalTrash.filePath(QStringLiteral("portal.txt"));
+    writeFixture(path, QByteArrayLiteral("portal content"));
+    BuiltinSettings settings;
+    settings.setReadDirectories({});
+    settings.setReadWriteDirectories({dir.path()});
+    settings.setDeleteFilesEnabled(true);
+    int nativeCalls = 0;
+    FileTrash fileTrash(
+        true,
+        [&](const QString &source) {
+            if (!QFile::rename(source, destination))
+                return TrashResult{.error = QStringLiteral("portal rename failed")};
+            return TrashResult{.success = true};
+        },
+        [&](const QString &) {
+            ++nativeCalls;
+            return TrashResult{.success = true};
+        });
+    FileToolProvider provider(&settings, nullptr, std::move(fileTrash));
+    ChatSession session;
+
+    const Message result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
+                                   QJsonObject{{QStringLiteral("path"), path}});
+    const QJsonObject json = readResult(result);
+    QVERIFY(json.value(QStringLiteral("deleted")).toBool());
+    QVERIFY(json.value(QStringLiteral("trashPath")).toString().isEmpty());
+    QVERIFY(!QFileInfo::exists(path));
+    QCOMPARE(readFixture(destination), QByteArrayLiteral("portal content"));
+    QCOMPARE(nativeCalls, 0);
+}
+
+void TestFileTool::deleteReportsPortalFailureWithoutFallback() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("keep.txt"));
+    writeFixture(path, QByteArrayLiteral("keep me"));
+    BuiltinSettings settings;
+    settings.setReadDirectories({});
+    settings.setReadWriteDirectories({dir.path()});
+    settings.setDeleteFilesEnabled(true);
+    int nativeCalls = 0;
+    FileTrash fileTrash(
+        true,
+        [](const QString &) { return TrashResult{.error = QStringLiteral("portal unavailable")}; },
+        [&](const QString &) {
+            ++nativeCalls;
+            return TrashResult{.success = true};
+        });
+    FileToolProvider provider(&settings, nullptr, std::move(fileTrash));
+    ChatSession session;
+
+    const Message result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
+                                   QJsonObject{{QStringLiteral("path"), path}});
+    QVERIFY(result.content.contains(QStringLiteral("portal unavailable")));
+    QVERIFY(QFileInfo::exists(path));
+    QCOMPARE(readFixture(path), QByteArrayLiteral("keep me"));
+    QCOMPARE(nativeCalls, 0);
 }
 
 void TestFileTool::invalidAndDisabledCallsDoNotWrite() {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/builtinprovider.h"
+#include "core/filetrash.h"
 
 namespace okapi {
 
@@ -10,7 +11,8 @@ class FileToolProvider : public BuiltinToolProvider {
     Q_OBJECT
 
 public:
-    explicit FileToolProvider(BuiltinSettings *settings, QObject *parent = nullptr);
+    explicit FileToolProvider(BuiltinSettings *settings, QObject *parent = nullptr,
+                              FileTrash fileTrash = {});
 
     [[nodiscard]] QJsonArray availableTools() const override;
     [[nodiscard]] static bool handlesToolCall(const QString &name);
@@ -24,6 +26,7 @@ private:
                       bool isError);
 
     BuiltinSettings *m_settings;
+    FileTrash m_fileTrash;
 };
 
 } // namespace okapi
