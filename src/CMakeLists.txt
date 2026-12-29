@@ -93,6 +93,8 @@ set(OKAPI_CORE_SOURCES
     core/builtintoolcatalog.cpp
     core/fileaccess.h
     core/fileaccess.cpp
+    core/filetrash.h
+    core/filetrash.cpp
     core/filetool.h
     core/filetool.cpp
     core/builtinprovider.h
@@ -172,6 +174,9 @@ set(OKAPI_CORE_SOURCES
 add_library(okapi-core STATIC ${OKAPI_CORE_SOURCES})
 target_include_directories(okapi-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(okapi-core PUBLIC Qt6::Core Qt6::Network Qt6::Sql Qt6::Gui Qt6::Multimedia Qt6::WebSockets Qt6::Svg)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(okapi-core PUBLIC Qt6::DBus)
+endif()
 
 set_source_files_properties(${CMAKE_SOURCE_DIR}/resources/builtin-tools.json
     PROPERTIES QT_RESOURCE_ALIAS "resources/builtin-tools.json")

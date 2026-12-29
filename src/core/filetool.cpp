@@ -23,8 +23,9 @@ namespace {
 
 constexpr auto kReadTool = "builtin__read_file";
 constexpr auto kWriteTool = "builtin__write_file";
+constexpr auto kDeleteTool = "builtin__delete_file";
 
-bool validateReadArguments(const QJsonObject &arguments, QString *path, QString *error) {
+bool validatePathArguments(const QJsonObject &arguments, QString *path, QString *error) {
     for (auto it = arguments.constBegin(); it != arguments.constEnd(); ++it) {
         if (it.key() != QLatin1String("path")) {
             *error = QObject::tr("Unknown argument \"%1\".").arg(it.key());
@@ -181,11 +182,12 @@ bool writeText(const BuiltinSettings *settings, const QString &path, const QStri
 
 } // namespace
 
-FileToolProvider::FileToolProvider(BuiltinSettings *settings, QObject *parent)
-    : BuiltinToolProvider(parent), m_settings(settings) {}
+FileToolProvider::FileToolProvider(BuiltinSettings *settings, QObject *parent, FileTrash fileTrash)
+    : BuiltinToolProvider(parent), m_settings(settings), m_fileTrash(std::move(fileTrash)) {}
 
 bool FileToolProvider::handlesToolCall(const QString &name) {
-    return name == QLatin1String(kReadTool) || name == QLatin1String(kWriteTool);
+    return name == QLatin1String(kReadTool) || name == QLatin1String(kWriteTool) ||
+           name == QLatin1String(kDeleteTool);
 }
 
 QJsonArray FileToolProvider::availableTools() const {
@@ -194,6 +196,8 @@ QJsonArray FileToolProvider::availableTools() const {
         tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kReadTool)));
     if (m_settings->writeFilesEnabled())
         tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kWriteTool)));
+    if (m_settings->deleteFilesEnabled())
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kDeleteTool)));
     return tools;
 }
 
@@ -202,8 +206,10 @@ bool FileToolProvider::executeToolCall(ChatSession *session, const ToolCall &cal
         return false;
     if (call.name == QLatin1String(kReadTool))
         executeRead(session, call);
-    else
+    else if (call.name == QLatin1String(kWriteTool))
         executeWrite(session, call);
+    else
+        executeDelete(session, call);
     return true;
 }
 
@@ -215,7 +221,7 @@ void FileToolProvider::executeRead(ChatSession *session, const ToolCall &call) {
     }
     QString path;
     QString error;
-    if (!validateReadArguments(call.arguments, &path, &error)) {
+    if (!validatePathArguments(call.arguments, &path, &error)) {
         appendResult(session, call, error, true);
         return;
     }
@@ -267,6 +273,51 @@ void FileToolProvider::executeWrite(ChatSession *session, const ToolCall &call) 
         session, call,
         tr("%1 succeeded for %2 (%3 bytes).").arg(mode, resolved).arg(content.toUtf8().size()),
         false);
+}
+
+void FileToolProvider::executeDelete(ChatSession *session, const ToolCall &call) {
+    if (!m_settings->deleteFilesEnabled()) {
+        appendResult(session, call,
+                     tr("Built-in tool \"%1\" is disabled by the user.").arg(call.name), true);
+        return;
+    }
+    QString path;
+    QString error;
+    if (!validatePathArguments(call.arguments, &path, &error)) {
+        appendResult(session, call, error, true);
+        return;
+    }
+    const BuiltinFileAccess access(m_settings);
+    const QString resolved = access.resolveWritePath(path, &error);
+    if (resolved.isEmpty()) {
+        appendResult(session, call, error, true);
+        return;
+    }
+    const QFileInfo targetInfo(resolved);
+    if (!targetInfo.exists()) {
+        appendResult(session, call, tr("File does not exist: %1").arg(path), true);
+        return;
+    }
+    if (!targetInfo.isFile() || targetInfo.isDir()) {
+        appendResult(session, call, tr("The delete target is not a regular file: %1").arg(path),
+                     true);
+        return;
+    }
+    const TrashResult trash = m_fileTrash.moveToTrash(resolved);
+    if (!trash.success) {
+        appendResult(session, call,
+                     trash.error.isEmpty() ? tr("Could not move file %1 to the trash.").arg(path)
+                                           : trash.error,
+                     true);
+        return;
+    }
+    const QJsonObject result{
+        {QStringLiteral("path"), resolved},
+        {QStringLiteral("deleted"), true},
+        {QStringLiteral("trashPath"), trash.trashPath},
+    };
+    appendResult(session, call,
+                 QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact)), false);
 }
 
 void FileToolProvider::appendResult(ChatSession *session, const ToolCall &call, const QString &text,

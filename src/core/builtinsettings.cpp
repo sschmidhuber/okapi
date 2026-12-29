@@ -14,6 +14,7 @@ constexpr auto kMathEnabledKey = "builtin/mathEnabled";
 constexpr auto kFollowUpEnabledKey = "builtin/followUpEnabled";
 constexpr auto kReadFilesEnabledKey = "builtin/readFilesEnabled";
 constexpr auto kWriteFilesEnabledKey = "builtin/writeFilesEnabled";
+constexpr auto kDeleteFilesEnabledKey = "builtin/deleteFilesEnabled";
 constexpr auto kSearchEnabledKey = "builtin/searchEnabled";
 constexpr auto kReadDirectoriesKey = "builtin/readDirectories";
 constexpr auto kReadWriteDirectoriesKey = "builtin/readWriteDirectories";
@@ -125,6 +126,14 @@ void BuiltinSettings::setWriteFilesEnabled(bool enabled) {
     emit changed();
 }
 
+void BuiltinSettings::setDeleteFilesEnabled(bool enabled) {
+    if (m_deleteFilesEnabled == enabled)
+        return;
+    m_deleteFilesEnabled = enabled;
+    save();
+    emit changed();
+}
+
 void BuiltinSettings::setSearchEnabled(bool enabled) {
     if (m_searchEnabled == enabled)
         return;
@@ -217,6 +226,8 @@ void BuiltinSettings::load(QSettings &settings) {
     m_readFilesEnabled = settings.value(QString::fromLatin1(kReadFilesEnabledKey), false).toBool();
     m_writeFilesEnabled =
         settings.value(QString::fromLatin1(kWriteFilesEnabledKey), false).toBool();
+    m_deleteFilesEnabled =
+        settings.value(QString::fromLatin1(kDeleteFilesEnabledKey), false).toBool();
     m_searchEnabled = settings.value(QString::fromLatin1(kSearchEnabledKey), true).toBool();
     m_readDirectories = normalizedDirectories(
         settings.value(QString::fromLatin1(kReadDirectoriesKey), defaultReadDirectories())
@@ -249,6 +260,7 @@ void BuiltinSettings::save(QSettings &settings) const {
     settings.setValue(QString::fromLatin1(kFollowUpEnabledKey), m_followUpEnabled);
     settings.setValue(QString::fromLatin1(kReadFilesEnabledKey), m_readFilesEnabled);
     settings.setValue(QString::fromLatin1(kWriteFilesEnabledKey), m_writeFilesEnabled);
+    settings.setValue(QString::fromLatin1(kDeleteFilesEnabledKey), m_deleteFilesEnabled);
     settings.setValue(QString::fromLatin1(kSearchEnabledKey), m_searchEnabled);
     settings.setValue(QString::fromLatin1(kReadDirectoriesKey), m_readDirectories);
     settings.setValue(QString::fromLatin1(kReadWriteDirectoriesKey), m_readWriteDirectories);
