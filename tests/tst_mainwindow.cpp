@@ -920,6 +920,7 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     const bool followUpEnabled = settings.followUpEnabled();
     const bool readFilesEnabled = settings.readFilesEnabled();
     const bool writeFilesEnabled = settings.writeFilesEnabled();
+    const bool deleteFilesEnabled = settings.deleteFilesEnabled();
     const bool openUrlsEnabled = settings.openUrlsEnabled();
     // Math tools are independent of the toggles below and stay enabled
     // throughout, so they contribute a constant offset to every count.
@@ -929,6 +930,7 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     settings.setFollowUpEnabled(true);
     settings.setReadFilesEnabled(false);
     settings.setWriteFilesEnabled(false);
+    settings.setDeleteFilesEnabled(false);
     settings.setAssistantEnabled(false);
     QCOMPARE(label->text(), builtinStatusText(2 + addOnTools));
     settings.setAssistantEnabled(true);
@@ -945,6 +947,9 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     QCOMPARE(label->text(), builtinStatusText(1 + addOnTools));
     settings.setWriteFilesEnabled(true);
     QCOMPARE(label->text(), builtinStatusText(2 + addOnTools));
+    settings.setDeleteFilesEnabled(true);
+    QCOMPARE(label->text(), builtinStatusText(3 + addOnTools));
+    settings.setDeleteFilesEnabled(false);
     settings.setReadFilesEnabled(false);
     settings.setWriteFilesEnabled(false);
 
@@ -952,6 +957,7 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     settings.setFollowUpEnabled(followUpEnabled);
     settings.setReadFilesEnabled(readFilesEnabled);
     settings.setWriteFilesEnabled(writeFilesEnabled);
+    settings.setDeleteFilesEnabled(deleteFilesEnabled);
     settings.setOpenUrlsEnabled(openUrlsEnabled);
     settings.setAssistantEnabled(assistantEnabled);
 }

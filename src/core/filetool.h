@@ -19,6 +19,7 @@ public:
 private:
     void executeRead(ChatSession *session, const ToolCall &call);
     void executeWrite(ChatSession *session, const ToolCall &call);
+    void executeDelete(ChatSession *session, const ToolCall &call);
     void appendResult(ChatSession *session, const ToolCall &call, const QString &text,
                       bool isError);
 

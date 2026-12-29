@@ -23,7 +23,7 @@ private slots:
 
 void TestBuiltinToolCatalog::schemasAreCompleteAndUnique() {
     const QJsonArray tools = BuiltinToolCatalog::all();
-    QCOMPARE(tools.size(), 19);
+    QCOMPARE(tools.size(), 20);
     QSet<QString> names;
     for (const auto &value : tools) {
         const QJsonObject tool = value.toObject();
@@ -50,6 +50,7 @@ void TestBuiltinToolCatalog::providersUseCatalogSchemas() {
     settings.setFollowUpEnabled(true);
     settings.setReadFilesEnabled(true);
     settings.setWriteFilesEnabled(true);
+    settings.setDeleteFilesEnabled(true);
 
     TimeToolProvider time(&settings);
     const QJsonArray timeTools = time.availableTools();
@@ -65,11 +66,15 @@ void TestBuiltinToolCatalog::providersUseCatalogSchemas() {
 
     FileToolProvider files(&settings);
     const QJsonArray fileTools = files.availableTools();
-    QCOMPARE(fileTools.size(), 2);
+    QCOMPARE(fileTools.size(), 3);
     QVERIFY(fileTools.at(0).toObject() ==
             BuiltinToolCatalog::tool(QStringLiteral("builtin__read_file")));
     QVERIFY(fileTools.at(1).toObject() ==
             BuiltinToolCatalog::tool(QStringLiteral("builtin__write_file")));
+    QVERIFY(fileTools.at(2).toObject() ==
+            BuiltinToolCatalog::tool(QStringLiteral("builtin__delete_file")));
+    settings.setDeleteFilesEnabled(false);
+    QCOMPARE(files.availableTools().size(), 2);
 
     MathToolProvider math(&settings);
     const QJsonArray mathTools = math.availableTools();

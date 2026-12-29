@@ -216,6 +216,24 @@
     {
       "type": "function",
       "function": {
+        "name": "builtin__delete_file",
+        "description": "Permanently delete one existing regular file from an allowed read/write directory and return JSON containing its path and deleted=true. Directories, symbolic links, missing files, and paths outside read/write directories are rejected; this operation cannot be undone.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Absolute path of the file to delete. The file must be inside an allowed read/write directory."
+            }
+          },
+          "required": ["path"],
+          "additionalProperties": false
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
         "name": "builtin__search_files",
         "description": "Search for files and directories by name within the directories granted to built-in tools, and never outside them. Returns a bounded JSON list of matching paths with type, size, and modification date. Use the filters to narrow the results and keep the context small.",
         "parameters": {

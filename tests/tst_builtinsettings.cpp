@@ -24,6 +24,7 @@ void TestBuiltinSettings::defaults() {
     QVERIFY(settings.followUpEnabled());
     QVERIFY(!settings.readFilesEnabled());
     QVERIFY(!settings.writeFilesEnabled());
+    QVERIFY(!settings.deleteFilesEnabled());
     QCOMPARE(settings.readDirectories(), QStringList{QDir::homePath()});
     QVERIFY(!settings.readWriteDirectories().isEmpty());
     QVERIFY(settings.readWriteDirectories().constFirst().endsWith(QStringLiteral("/files")));
@@ -51,6 +52,7 @@ void TestBuiltinSettings::roundtrip() {
     settings.setFollowUpEnabled(false);
     settings.setReadFilesEnabled(true);
     settings.setWriteFilesEnabled(true);
+    settings.setDeleteFilesEnabled(true);
     settings.setReadDirectories({dir.path(), dir.filePath(QStringLiteral("readable"))});
     settings.setReadWriteDirectories({dir.filePath(QStringLiteral("writable"))});
     settings.setOpenUrlsEnabled(false);
@@ -69,6 +71,7 @@ void TestBuiltinSettings::roundtrip() {
     QVERIFY(!loaded.followUpEnabled());
     QVERIFY(loaded.readFilesEnabled());
     QVERIFY(loaded.writeFilesEnabled());
+    QVERIFY(loaded.deleteFilesEnabled());
     QCOMPARE(loaded.readDirectories(),
              QStringList({dir.path(), dir.filePath(QStringLiteral("readable"))}));
     QCOMPARE(loaded.readWriteDirectories(), QStringList{dir.filePath(QStringLiteral("writable"))});

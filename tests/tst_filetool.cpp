@@ -55,6 +55,8 @@ private slots:
     void readEnforcesDirectoryPermissions();
     void writeCreatesAppendsAndReplacesText();
     void writeEnforcesPermissionsAndTextOnly();
+    void deleteRemovesRegularFiles();
+    void deleteEnforcesWritePermissions();
     void invalidAndDisabledCallsDoNotWrite();
 };
 
@@ -92,6 +94,16 @@ void TestFileTool::schemasAndDisabledDefaults() {
                  .toArray()
                  .size(),
              3);
+
+    settings.setDeleteFilesEnabled(true);
+    tools = provider.availableTools();
+    QCOMPARE(tools.size(), 3);
+    function = tools.last().toObject().value(QStringLiteral("function")).toObject();
+    QCOMPARE(function.value(QStringLiteral("name")).toString(),
+             QStringLiteral("builtin__delete_file"));
+    const QJsonObject deleteParameters = function.value(QStringLiteral("parameters")).toObject();
+    QCOMPARE(deleteParameters.value(QStringLiteral("required")).toArray().size(), 1);
+    QCOMPARE(deleteParameters.value(QStringLiteral("additionalProperties")).toBool(), false);
 }
 
 void TestFileTool::readReturnsExtractedText() {
@@ -300,6 +312,108 @@ void TestFileTool::writeEnforcesPermissionsAndTextOnly() {
                                      {QStringLiteral("mode"), QStringLiteral("replace")}});
         QVERIFY(!result.content.contains(QStringLiteral("succeeded")));
         QCOMPARE(readFixture(external), QByteArrayLiteral("external"));
+    }
+}
+
+void TestFileTool::deleteRemovesRegularFiles() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    BuiltinSettings settings;
+    settings.setReadDirectories({});
+    settings.setReadWriteDirectories({dir.path()});
+    FileToolProvider provider(&settings);
+    ChatSession session;
+    const QString text = dir.filePath(QStringLiteral("note.txt"));
+    const QString binary = dir.filePath(QStringLiteral("binary.dat"));
+    writeFixture(text, QByteArrayLiteral("delete me"));
+    writeFixture(binary, QByteArray("\0\x01\x02\xff", 4));
+
+    Message result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
+                             QJsonObject{{QStringLiteral("path"), text}});
+    QVERIFY(result.content.contains(QStringLiteral("disabled")));
+    QVERIFY(QFileInfo::exists(text));
+
+    settings.setDeleteFilesEnabled(true);
+    result =
+        runTool(provider, session, QStringLiteral("builtin__delete_file"),
+                QJsonObject{{QStringLiteral("path"), text}, {QStringLiteral("unknown"), true}});
+    QVERIFY(result.content.contains(QStringLiteral("Unknown argument")));
+    QVERIFY(QFileInfo::exists(text));
+
+    const QString canonicalText = QFileInfo(text).canonicalFilePath();
+    result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
+                     QJsonObject{{QStringLiteral("path"), text}});
+    const QJsonObject json = readResult(result);
+    QVERIFY(json.value(QStringLiteral("deleted")).toBool());
+    QCOMPARE(json.value(QStringLiteral("path")).toString(), canonicalText);
+    QVERIFY(!QFileInfo::exists(text));
+    QVERIFY(QFileInfo::exists(binary));
+
+    result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
+                     QJsonObject{{QStringLiteral("path"), binary}});
+    QVERIFY(readResult(result).value(QStringLiteral("deleted")).toBool());
+    QVERIFY(!QFileInfo::exists(binary));
+
+    result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
+                     QJsonObject{{QStringLiteral("path"), text}});
+    QVERIFY(result.content.contains(QStringLiteral("does not exist")));
+
+    const QString directory = dir.filePath(QStringLiteral("folder"));
+    const QString nested = dir.filePath(QStringLiteral("folder/keep.txt"));
+    QVERIFY(QDir().mkpath(directory));
+    writeFixture(nested, QByteArrayLiteral("keep"));
+    result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
+                     QJsonObject{{QStringLiteral("path"), directory}});
+    QVERIFY(result.content.contains(QStringLiteral("not a regular file")));
+    QVERIFY(QFileInfo::exists(directory));
+    QVERIFY(QFileInfo::exists(nested));
+}
+
+void TestFileTool::deleteEnforcesWritePermissions() {
+    QTemporaryDir readOnly;
+    QTemporaryDir writable;
+    QTemporaryDir outside;
+    QVERIFY(readOnly.isValid());
+    QVERIFY(writable.isValid());
+    QVERIFY(outside.isValid());
+    const QString readOnlyFile = readOnly.filePath(QStringLiteral("read-only.txt"));
+    const QString writableFile = writable.filePath(QStringLiteral("writable.txt"));
+    const QString outsideFile = outside.filePath(QStringLiteral("outside.txt"));
+    writeFixture(readOnlyFile, QByteArrayLiteral("read only"));
+    writeFixture(writableFile, QByteArrayLiteral("writable"));
+    writeFixture(outsideFile, QByteArrayLiteral("outside"));
+
+    BuiltinSettings settings;
+    settings.setReadDirectories({readOnly.path()});
+    settings.setReadWriteDirectories({writable.path()});
+    settings.setReadFilesEnabled(true);
+    settings.setDeleteFilesEnabled(true);
+    FileToolProvider provider(&settings);
+    ChatSession session;
+
+    Message result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
+                             QJsonObject{{QStringLiteral("path"), readOnlyFile}});
+    QVERIFY(result.content.contains(QStringLiteral("Access denied")));
+    QVERIFY(QFileInfo::exists(readOnlyFile));
+
+    result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
+                     QJsonObject{{QStringLiteral("path"), outsideFile}});
+    QVERIFY(result.content.contains(QStringLiteral("Access denied")));
+    QVERIFY(QFileInfo::exists(outsideFile));
+
+    result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
+                     QJsonObject{{QStringLiteral("path"), writableFile}});
+    QVERIFY(readResult(result).value(QStringLiteral("deleted")).toBool());
+    QVERIFY(!QFileInfo::exists(writableFile));
+
+    const QString link = writable.filePath(QStringLiteral("link.txt"));
+    if (QFile::link(outsideFile, link)) {
+        result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
+                         QJsonObject{{QStringLiteral("path"), link}});
+        QVERIFY(result.content.contains(QStringLiteral("symbolic link")) ||
+                result.content.contains(QStringLiteral("Access denied")));
+        QVERIFY(QFileInfo::exists(outsideFile));
+        QVERIFY(QFileInfo::exists(link));
     }
 }
 

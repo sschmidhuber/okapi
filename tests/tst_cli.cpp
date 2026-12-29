@@ -525,6 +525,10 @@ void TestCli::cliApplicationChoiceMatchesToolNeeds() {
     QVERIFY(cliNeedsGuiApplication(options, settings));
     settings.setWriteFilesEnabled(false);
     QVERIFY(!cliNeedsGuiApplication(options, settings));
+    settings.setDeleteFilesEnabled(true);
+    QVERIFY(cliNeedsGuiApplication(options, settings));
+    settings.setDeleteFilesEnabled(false);
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
 
     settings.setAssistantEnabled(true);
     QVERIFY(cliNeedsGuiApplication(options, settings));
