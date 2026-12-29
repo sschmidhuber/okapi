@@ -168,7 +168,7 @@
               <layout class="QVBoxLayout" name="filesContentLayout">
                <item>
                 <widget class="QLabel" name="filesDescriptionLabel">
-                 <property name="text"><string>Read extracts text from supported documents. Write creates, replaces, or appends UTF-8 text files. Delete permanently removes individual files from read/write directories. Search finds files and directories by name within the allowed directories. Read, Write, and Delete are disabled by default; Search is enabled by default. All work in the GUI and CLI.</string></property>
+                 <property name="text"><string>Read extracts text from supported documents. Write creates, replaces, or appends UTF-8 text files. Delete moves individual files from read/write directories to the system trash. Search finds files and directories by name within the allowed directories. Read, Write, and Delete are disabled by default; Search is enabled by default. All work in the GUI and CLI.</string></property>
                  <property name="wordWrap"><bool>true</bool></property>
                 </widget>
                </item>

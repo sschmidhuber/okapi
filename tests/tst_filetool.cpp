@@ -43,6 +43,23 @@ QJsonObject readResult(const Message &message) {
     return QJsonDocument::fromJson(message.content.toUtf8()).object();
 }
 
+class EnvVarRestore {
+public:
+    explicit EnvVarRestore(const char *name)
+        : m_name(name), m_value(qgetenv(name)), m_wasSet(qEnvironmentVariableIsSet(name)) {}
+    ~EnvVarRestore() {
+        if (m_wasSet)
+            qputenv(m_name, m_value);
+        else
+            qunsetenv(m_name);
+    }
+
+private:
+    const char *m_name;
+    QByteArray m_value;
+    bool m_wasSet;
+};
+
 } // namespace
 
 class TestFileTool : public QObject {
@@ -55,7 +72,7 @@ private slots:
     void readEnforcesDirectoryPermissions();
     void writeCreatesAppendsAndReplacesText();
     void writeEnforcesPermissionsAndTextOnly();
-    void deleteRemovesRegularFiles();
+    void deleteMovesRegularFilesToTrash();
     void deleteEnforcesWritePermissions();
     void invalidAndDisabledCallsDoNotWrite();
 };
@@ -315,9 +332,13 @@ void TestFileTool::writeEnforcesPermissionsAndTextOnly() {
     }
 }
 
-void TestFileTool::deleteRemovesRegularFiles() {
+void TestFileTool::deleteMovesRegularFilesToTrash() {
     QTemporaryDir dir;
+    QTemporaryDir trash;
     QVERIFY(dir.isValid());
+    QVERIFY(trash.isValid());
+    EnvVarRestore dataHome("XDG_DATA_HOME");
+    qputenv("XDG_DATA_HOME", trash.path().toUtf8());
     BuiltinSettings settings;
     settings.setReadDirectories({});
     settings.setReadWriteDirectories({dir.path()});
@@ -346,12 +367,21 @@ void TestFileTool::deleteRemovesRegularFiles() {
     const QJsonObject json = readResult(result);
     QVERIFY(json.value(QStringLiteral("deleted")).toBool());
     QCOMPARE(json.value(QStringLiteral("path")).toString(), canonicalText);
+    const QString trashPath = json.value(QStringLiteral("trashPath")).toString();
+    QVERIFY(!trashPath.isEmpty());
+    QVERIFY(trashPath.startsWith(trash.path() + QDir::separator()));
+    QVERIFY(QFileInfo::exists(trashPath));
+    QCOMPARE(readFixture(trashPath), QByteArrayLiteral("delete me"));
     QVERIFY(!QFileInfo::exists(text));
     QVERIFY(QFileInfo::exists(binary));
 
     result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
                      QJsonObject{{QStringLiteral("path"), binary}});
-    QVERIFY(readResult(result).value(QStringLiteral("deleted")).toBool());
+    const QJsonObject binaryJson = readResult(result);
+    QVERIFY(binaryJson.value(QStringLiteral("deleted")).toBool());
+    const QString binaryTrashPath = binaryJson.value(QStringLiteral("trashPath")).toString();
+    QVERIFY(QFileInfo::exists(binaryTrashPath));
+    QCOMPARE(readFixture(binaryTrashPath), QByteArray("\0\x01\x02\xff", 4));
     QVERIFY(!QFileInfo::exists(binary));
 
     result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
@@ -373,9 +403,13 @@ void TestFileTool::deleteEnforcesWritePermissions() {
     QTemporaryDir readOnly;
     QTemporaryDir writable;
     QTemporaryDir outside;
+    QTemporaryDir trash;
     QVERIFY(readOnly.isValid());
     QVERIFY(writable.isValid());
     QVERIFY(outside.isValid());
+    QVERIFY(trash.isValid());
+    EnvVarRestore dataHome("XDG_DATA_HOME");
+    qputenv("XDG_DATA_HOME", trash.path().toUtf8());
     const QString readOnlyFile = readOnly.filePath(QStringLiteral("read-only.txt"));
     const QString writableFile = writable.filePath(QStringLiteral("writable.txt"));
     const QString outsideFile = outside.filePath(QStringLiteral("outside.txt"));
@@ -403,7 +437,11 @@ void TestFileTool::deleteEnforcesWritePermissions() {
 
     result = runTool(provider, session, QStringLiteral("builtin__delete_file"),
                      QJsonObject{{QStringLiteral("path"), writableFile}});
-    QVERIFY(readResult(result).value(QStringLiteral("deleted")).toBool());
+    const QJsonObject writableJson = readResult(result);
+    QVERIFY(writableJson.value(QStringLiteral("deleted")).toBool());
+    const QString writableTrashPath = writableJson.value(QStringLiteral("trashPath")).toString();
+    QVERIFY(writableTrashPath.startsWith(trash.path() + QDir::separator()));
+    QVERIFY(QFileInfo::exists(writableTrashPath));
     QVERIFY(!QFileInfo::exists(writableFile));
 
     const QString link = writable.filePath(QStringLiteral("link.txt"));

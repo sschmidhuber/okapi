@@ -127,9 +127,9 @@ text extracted with the same engine as attachments: text and source files, HTML,
 images with OCR, Office documents, archives, and e-mail, depending on the optional
 libraries available in the build. Write creates, atomically replaces, or appends UTF-8
 text files using the explicit modes `create`, `replace`, and `append`; existing binary
-files are never modified. Delete permanently removes one existing regular file from a
-read/write directory; directories, symbolic links, missing files, and paths outside
-those directories are rejected.
+files are never modified. Delete moves one existing regular file from a read/write
+directory to the system trash and returns its original path and trash path; directories,
+symbolic links, missing files, and paths outside those directories are rejected.
 
 The **Search** tool is enabled by default and finds files and directories by name
 within the granted read directories, never outside them. It runs entirely in process,

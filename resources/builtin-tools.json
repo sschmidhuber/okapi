@@ -217,7 +217,7 @@
       "type": "function",
       "function": {
         "name": "builtin__delete_file",
-        "description": "Permanently delete one existing regular file from an allowed read/write directory and return JSON containing its path and deleted=true. Directories, symbolic links, missing files, and paths outside read/write directories are rejected; this operation cannot be undone.",
+        "description": "Move one existing regular file from an allowed read/write directory to the system trash and return JSON containing its original path, deleted=true, and trashPath when provided by the platform. Directories, symbolic links, missing files, and paths outside read/write directories are rejected. The file can be restored from the trash.",
         "parameters": {
           "type": "object",
           "properties": {

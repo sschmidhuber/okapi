@@ -303,15 +303,15 @@ void FileToolProvider::executeDelete(ChatSession *session, const ToolCall &call)
                      true);
         return;
     }
-    QFile file(resolved);
-    if (!file.remove()) {
-        appendResult(session, call,
-                     tr("Could not delete file %1: %2").arg(path, file.errorString()), true);
+    QString trashPath;
+    if (!QFile::moveToTrash(resolved, &trashPath)) {
+        appendResult(session, call, tr("Could not move file %1 to the trash.").arg(path), true);
         return;
     }
     const QJsonObject result{
         {QStringLiteral("path"), resolved},
         {QStringLiteral("deleted"), true},
+        {QStringLiteral("trashPath"), trashPath},
     };
     appendResult(session, call,
                  QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact)), false);

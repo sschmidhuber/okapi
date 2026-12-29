@@ -8,6 +8,7 @@
 
 #include <QApplication>
 #include <QDateTime>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
@@ -788,7 +789,11 @@ void TestBuiltinBrowser::managerDelegatesTimeTool() {
 
 void TestBuiltinBrowser::managerDelegatesFileTools() {
     QTemporaryDir dir;
+    QTemporaryDir trash;
     QVERIFY(dir.isValid());
+    QVERIFY(trash.isValid());
+    EnvVarRestore dataHome("XDG_DATA_HOME");
+    qputenv("XDG_DATA_HOME", trash.path().toUtf8());
     BuiltinSettings settings;
     settings.setReadDirectories({dir.path()});
     settings.setReadWriteDirectories({dir.path()});
@@ -829,6 +834,11 @@ void TestBuiltinBrowser::managerDelegatesFileTools() {
     remove.arguments = QJsonObject{{QStringLiteral("path"), path}};
     QVERIFY(manager.executeToolCall(&session, remove));
     QCOMPARE(session.messages().size(), 3);
+    const QJsonObject deleteResult =
+        QJsonDocument::fromJson(session.messages().constLast().content.toUtf8()).object();
+    const QString trashPath = deleteResult.value(QStringLiteral("trashPath")).toString();
+    QVERIFY(trashPath.startsWith(trash.path() + QDir::separator()));
+    QVERIFY(QFileInfo::exists(trashPath));
     QVERIFY(!QFileInfo::exists(path));
     QCOMPARE(resultSpy.count(), 3);
     QCOMPARE(manager.browserStack()->count(), 0);
