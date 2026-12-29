@@ -84,7 +84,10 @@ WebEngine is not part of org.kde.Sdk, so the app additionally uses
 `io.qt.qtwebengine.BaseApp//6.10`. poppler-cpp and tesseract (with language
 data for the 20 most spoken languages, tessdata_fast 4.1.0) are built as
 manifest modules so PDF/OCR attachment text extraction also works inside
-the sandbox; libarchive comes from the SDK.
+the sandbox; libarchive comes from the SDK. libqalculate 5.13.1 is also built
+as a module, including its matching definition files below `/app/share`, and
+Okapi is configured with `OKAPI_WITH_QALCULATE=ON` so the math tools cannot be
+silently omitted from the Flatpak build.
 
 Local **stdio MCP servers** run on the host: the manifest grants
 `--talk-name=org.freedesktop.Flatpak`, so okapi starts a configured command

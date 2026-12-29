@@ -521,6 +521,10 @@ void TestCli::cliApplicationChoiceMatchesToolNeeds() {
     QVERIFY(cliNeedsGuiApplication(options, settings));
     settings.setReadFilesEnabled(false);
     QVERIFY(!cliNeedsGuiApplication(options, settings));
+    settings.setOpenFilesEnabled(true);
+    QVERIFY(cliNeedsGuiApplication(options, settings));
+    settings.setOpenFilesEnabled(false);
+    QVERIFY(!cliNeedsGuiApplication(options, settings));
     settings.setWriteFilesEnabled(true);
     QVERIFY(cliNeedsGuiApplication(options, settings));
     settings.setWriteFilesEnabled(false);

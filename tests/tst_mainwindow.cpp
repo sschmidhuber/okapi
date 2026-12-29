@@ -919,6 +919,7 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     const bool timeEnabled = settings.timeEnabled();
     const bool followUpEnabled = settings.followUpEnabled();
     const bool readFilesEnabled = settings.readFilesEnabled();
+    const bool openFilesEnabled = settings.openFilesEnabled();
     const bool writeFilesEnabled = settings.writeFilesEnabled();
     const bool deleteFilesEnabled = settings.deleteFilesEnabled();
     const bool openUrlsEnabled = settings.openUrlsEnabled();
@@ -929,6 +930,7 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     settings.setTimeEnabled(true);
     settings.setFollowUpEnabled(true);
     settings.setReadFilesEnabled(false);
+    settings.setOpenFilesEnabled(false);
     settings.setWriteFilesEnabled(false);
     settings.setDeleteFilesEnabled(false);
     settings.setAssistantEnabled(false);
@@ -945,17 +947,21 @@ void TestMainWindow::builtinToolCountAppearsInStatusBar() {
     QCOMPARE(label->text(), builtinStatusText(addOnTools));
     settings.setReadFilesEnabled(true);
     QCOMPARE(label->text(), builtinStatusText(1 + addOnTools));
-    settings.setWriteFilesEnabled(true);
+    settings.setOpenFilesEnabled(true);
     QCOMPARE(label->text(), builtinStatusText(2 + addOnTools));
-    settings.setDeleteFilesEnabled(true);
+    settings.setWriteFilesEnabled(true);
     QCOMPARE(label->text(), builtinStatusText(3 + addOnTools));
+    settings.setDeleteFilesEnabled(true);
+    QCOMPARE(label->text(), builtinStatusText(4 + addOnTools));
     settings.setDeleteFilesEnabled(false);
     settings.setReadFilesEnabled(false);
+    settings.setOpenFilesEnabled(false);
     settings.setWriteFilesEnabled(false);
 
     settings.setTimeEnabled(timeEnabled);
     settings.setFollowUpEnabled(followUpEnabled);
     settings.setReadFilesEnabled(readFilesEnabled);
+    settings.setOpenFilesEnabled(openFilesEnabled);
     settings.setWriteFilesEnabled(writeFilesEnabled);
     settings.setDeleteFilesEnabled(deleteFilesEnabled);
     settings.setOpenUrlsEnabled(openUrlsEnabled);

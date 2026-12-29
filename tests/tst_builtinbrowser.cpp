@@ -714,6 +714,8 @@ void TestBuiltinBrowser::managerControlsSchemasAndErrors() {
     QCOMPARE(manager.availableTools().size(), 7 + addOnTools);
     settings.setDeleteFilesEnabled(true);
     QCOMPARE(manager.availableTools().size(), 8 + addOnTools);
+    settings.setOpenFilesEnabled(true);
+    QCOMPARE(manager.availableTools().size(), 9 + addOnTools);
 }
 
 void TestBuiltinBrowser::managerHeadlessModeOmitsBrowserPanel() {

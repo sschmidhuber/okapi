@@ -35,15 +35,8 @@ QNetworkRequest makeRequest(const QUrl &url, const QString &apiKey) {
     return request;
 }
 
-QJsonValue contentForMessage(const Message &message) {
-    const QString text = message.textForModel();
-    if (message.images.isEmpty())
-        return text;
+QJsonArray imagePartsForMessage(const Message &message) {
     QJsonArray parts;
-    if (!text.isEmpty()) {
-        parts.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
-                                 {QStringLiteral("text"), text}});
-    }
     for (const auto &image : message.images) {
         parts.append(QJsonObject{
             {QStringLiteral("type"), QStringLiteral("image_url")},
@@ -53,6 +46,21 @@ QJsonValue contentForMessage(const Message &message) {
                   QStringLiteral("data:%1;base64,%2").arg(image.mimeType, image.base64Data())}}},
         });
     }
+    return parts;
+}
+
+QJsonValue contentForMessage(const Message &message) {
+    const QString text = message.textForModel();
+    if (message.images.isEmpty())
+        return text;
+    QJsonArray parts;
+    if (!text.isEmpty()) {
+        parts.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
+                                 {QStringLiteral("text"), text}});
+    }
+    const QJsonArray imageParts = imagePartsForMessage(message);
+    for (const auto &part : imageParts)
+        parts.append(part);
     return parts;
 }
 
@@ -127,6 +135,12 @@ namespace {
 
 QJsonArray conversationToJson(const ChatSession *session, const QUuid &currentMessageId) {
     QJsonArray messages;
+    QJsonArray pendingImageMessages;
+    const auto flushImageMessages = [&messages, &pendingImageMessages]() {
+        for (const auto &imageMessage : pendingImageMessages)
+            messages.append(imageMessage);
+        pendingImageMessages = QJsonArray();
+    };
     for (const auto &message : session->messages()) {
         // Skip the assistant message currently being generated only while it is
         // still empty (initial send); once it carries tool calls it must be
@@ -137,18 +151,28 @@ QJsonArray conversationToJson(const ChatSession *session, const QUuid &currentMe
         if (!message.error.isEmpty())
             continue;
         if (message.role == Role::Assistant && message.hasToolCalls()) {
+            flushImageMessages();
             messages.append(assistantMessageToJson(message));
             continue;
         }
         if (message.role == Role::Tool) {
             messages.append(toolMessageToJson(message));
+            const QJsonArray imageParts = imagePartsForMessage(message);
+            if (!imageParts.isEmpty()) {
+                pendingImageMessages.append(QJsonObject{
+                    {QStringLiteral("role"), QStringLiteral("user")},
+                    {QStringLiteral("content"), imageParts},
+                });
+            }
             continue;
         }
+        flushImageMessages();
         messages.append(QJsonObject{
             {QStringLiteral("role"), message.roleName()},
             {QStringLiteral("content"), contentForMessage(message)},
         });
     }
+    flushImageMessages();
     return messages;
 }
 
