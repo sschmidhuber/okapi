@@ -81,6 +81,12 @@ target_include_directories(tst_followuppanel PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_followuppanel PRIVATE okapi-core Qt6::Test Qt6::Widgets)
 add_test(NAME tst_followuppanel COMMAND tst_followuppanel)
 
+add_executable(tst_topicpage tst_topicpage.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/topicpage.cpp)
+target_include_directories(tst_topicpage PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_topicpage PRIVATE okapi-core Qt6::Test Qt6::Widgets)
+add_test(NAME tst_topicpage COMMAND tst_topicpage)
+
 add_executable(tst_modelpickerbutton tst_modelpickerbutton.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/modelpickerbutton.cpp)
 target_include_directories(tst_modelpickerbutton PRIVATE ${CMAKE_SOURCE_DIR}/src)

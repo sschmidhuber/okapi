@@ -1,0 +1,172 @@
+#include "ui/topicpage.h"
+
+#include "core/builtinsettings.h"
+
+#include <QFile>
+#include <QFileInfo>
+#include <QImage>
+#include <QLabel>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QTemporaryDir>
+#include <QtTest>
+
+using namespace okapi;
+
+namespace {
+
+void writeFile(const QString &path, const QByteArray &content) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        qFatal("Could not create topic page test fixture");
+    file.write(content);
+}
+
+} // namespace
+
+class TestTopicPage : public QObject {
+    Q_OBJECT
+
+private slots:
+    void init();
+    void contextAndDirectoriesAreEditedAndPersisted();
+    void filesAreSnapshotsAndPermissionsAreEnforced();
+    void switchingTopicsSavesContextAndReloadsAttachments();
+
+private:
+    QTemporaryDir m_tempDir;
+    ChatDatabase m_database;
+    BuiltinSettings m_settings;
+};
+
+void TestTopicPage::init() {
+    m_database.close();
+    static int counter = 0;
+    QVERIFY(m_tempDir.isValid());
+    const QString path = m_tempDir.filePath(QStringLiteral("topic-page-%1.sqlite").arg(counter++));
+    QVERIFY2(m_database.open(path), m_database.lastError().toUtf8().constData());
+    m_settings.setReadDirectories({});
+    m_settings.setReadWriteDirectories({});
+}
+
+void TestTopicPage::contextAndDirectoriesAreEditedAndPersisted() {
+    QTemporaryDir allowed;
+    QTemporaryDir outside;
+    QVERIFY(allowed.isValid());
+    QVERIFY(outside.isValid());
+    m_settings.setReadDirectories({allowed.path()});
+    QVERIFY(m_database.insertTopic(QStringLiteral("topic-1"), QStringLiteral("Research")));
+    TopicPage page(&m_database, &m_settings);
+    QVERIFY(page.setTopic(QStringLiteral("topic-1")));
+    page.setTopicName(QStringLiteral("Renamed"));
+    QCOMPARE(page.findChild<QLabel *>(QStringLiteral("topicTitleLabel"))->text(),
+             QStringLiteral("Renamed"));
+
+    auto *context = page.findChild<QPlainTextEdit *>(QStringLiteral("topicContextEdit"));
+    QVERIFY(context);
+    context->setPlainText(QStringLiteral("Use primary sources"));
+    page.findChild<QPushButton *>(QStringLiteral("topicSaveContextButton"))->click();
+    QCOMPARE(m_database.loadTopic(QStringLiteral("topic-1"))->context,
+             QStringLiteral("Use primary sources"));
+
+    QString error;
+    QVERIFY(page.addDirectory(allowed.path(), QStringLiteral("Initial hint"), &error));
+    QVERIFY(!page.addDirectory(outside.path(), QStringLiteral("Secret"), &error));
+    QVERIFY(!error.isEmpty());
+    QVERIFY(!page.addDirectory(allowed.path(), QString(), &error));
+    auto *table = page.findChild<QTableWidget *>(QStringLiteral("topicDirectoriesTable"));
+    QVERIFY(table);
+    QCOMPARE(table->rowCount(), 1);
+    table->item(0, 1)->setText(QStringLiteral("Updated hint"));
+    QCOMPARE(m_database.loadTopic(QStringLiteral("topic-1"))->directories.at(0).hint,
+             QStringLiteral("Updated hint"));
+
+    table->selectRow(0);
+    page.findChild<QPushButton *>(QStringLiteral("topicRemoveDirectoriesButton"))->click();
+    QVERIFY(m_database.loadTopic(QStringLiteral("topic-1"))->directories.isEmpty());
+    QVERIFY(page.addDirectory(allowed.path(), QStringLiteral("Hint"), &error));
+    QVERIFY(page.removeDirectory(allowed.path(), &error));
+    QVERIFY(page.directories().isEmpty());
+}
+
+void TestTopicPage::filesAreSnapshotsAndPermissionsAreEnforced() {
+    QTemporaryDir allowed;
+    QTemporaryDir outside;
+    QVERIFY(allowed.isValid());
+    QVERIFY(outside.isValid());
+    m_settings.setReadDirectories({allowed.path()});
+    const QString textPath = allowed.filePath(QStringLiteral("notes.txt"));
+    const QString imagePath = allowed.filePath(QStringLiteral("image.png"));
+    const QString secretPath = outside.filePath(QStringLiteral("secret.txt"));
+    writeFile(textPath, QByteArrayLiteral("Topic file text"));
+    writeFile(secretPath, QByteArrayLiteral("Secret"));
+    QImage image(3, 2, QImage::Format_ARGB32);
+    image.fill(Qt::red);
+    QVERIFY(image.save(imagePath, "PNG"));
+    QVERIFY(m_database.insertTopic(QStringLiteral("topic-1"), QStringLiteral("Research")));
+    TopicPage page(&m_database, &m_settings);
+    QVERIFY(page.setTopic(QStringLiteral("topic-1")));
+
+    QString error;
+    QVERIFY(!page.addFile(secretPath, &error));
+    QVERIFY(m_database.loadTopic(QStringLiteral("topic-1"))->files.isEmpty());
+    QVERIFY(page.addFile(textPath, &error));
+    QVERIFY(page.addFile(imagePath, &error));
+    QVERIFY(!page.addFile(textPath, &error));
+
+    auto stored = m_database.loadTopic(QStringLiteral("topic-1"));
+    QCOMPARE(stored->files.size(), 1);
+    QCOMPARE(stored->images.size(), 1);
+    QCOMPARE(stored->files.at(0).extractedText, QStringLiteral("Topic file text"));
+    QCOMPARE(stored->files.at(0).sourcePath, QFileInfo(textPath).canonicalFilePath());
+    QCOMPARE(stored->images.at(0).sourcePath, QFileInfo(imagePath).canonicalFilePath());
+    QVERIFY(!stored->images.at(0).decode().isNull());
+    auto *list = page.findChild<QListWidget *>(QStringLiteral("topicFilesList"));
+    QCOMPARE(list->count(), 2);
+
+    list->setCurrentRow(0);
+    page.findChild<QPushButton *>(QStringLiteral("topicRemoveFilesButton"))->click();
+    stored = m_database.loadTopic(QStringLiteral("topic-1"));
+    QVERIFY(stored->images.isEmpty());
+    QCOMPARE(stored->files.size(), 1);
+    QVERIFY(page.removeFile(stored->files.at(0).id, &error));
+    QVERIFY(m_database.loadTopic(QStringLiteral("topic-1"))->files.isEmpty());
+
+    m_settings.setReadDirectories({});
+    QVERIFY(!page.addFile(textPath, &error));
+}
+
+void TestTopicPage::switchingTopicsSavesContextAndReloadsAttachments() {
+    QVERIFY(m_database.insertTopic(QStringLiteral("topic-1"), QStringLiteral("First")));
+    QVERIFY(m_database.insertTopic(QStringLiteral("topic-2"), QStringLiteral("Second")));
+    ImageAttachment image;
+    image.fileName = QStringLiteral("second.png");
+    image.data = QByteArrayLiteral("image");
+    FileAttachment file;
+    file.fileName = QStringLiteral("second.txt");
+    file.extractedText = QStringLiteral("Second file");
+    QVERIFY(m_database.setTopicAttachments(QStringLiteral("topic-2"), {image}, {file}));
+
+    TopicPage page(&m_database, &m_settings);
+    QVERIFY(page.setTopic(QStringLiteral("topic-1")));
+    page.findChild<QPlainTextEdit *>(QStringLiteral("topicContextEdit"))
+        ->setPlainText(QStringLiteral("Unsaved context"));
+    QVERIFY(page.setTopic(QStringLiteral("topic-2")));
+    QCOMPARE(m_database.loadTopic(QStringLiteral("topic-1"))->context,
+             QStringLiteral("Unsaved context"));
+    QCOMPARE(page.images().size(), 1);
+    QCOMPARE(page.files().size(), 1);
+    QCOMPARE(page.findChild<QListWidget *>(QStringLiteral("topicFilesList"))->count(), 2);
+
+    QString error;
+    QVERIFY(!page.setTopic(QStringLiteral("missing"), &error));
+    QCOMPARE(page.topicId(), QStringLiteral("topic-2"));
+    QVERIFY(page.setTopic(QString(), &error));
+    QVERIFY(page.topicId().isEmpty());
+    QVERIFY(!page.isEnabled());
+}
+
+QTEST_MAIN(TestTopicPage)
+#include "tst_topicpage.moc"

@@ -1,0 +1,72 @@
+#pragma once
+
+#include "core/imagemessage.h"
+#include "core/message.h"
+#include "storage/chatdatabase.h"
+
+#include <QString>
+#include <QUuid>
+#include <QVector>
+#include <QWidget>
+
+class QLabel;
+class QListWidget;
+class QPlainTextEdit;
+class QPushButton;
+class QTableWidget;
+
+namespace okapi {
+
+class BuiltinSettings;
+
+class TopicPage : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit TopicPage(ChatDatabase *database, const BuiltinSettings *settings,
+                       QWidget *parent = nullptr);
+
+    bool setTopic(const QString &topicId, QString *error = nullptr);
+    void setTopicName(const QString &name);
+    [[nodiscard]] QString topicId() const { return m_topicId; }
+    bool saveContext(QString *error = nullptr);
+
+    bool addFile(const QString &path, QString *error = nullptr);
+    bool removeFile(const QUuid &id, QString *error = nullptr);
+    bool addDirectory(const QString &path, const QString &hint = {}, QString *error = nullptr);
+    bool removeDirectory(const QString &path, QString *error = nullptr);
+
+    [[nodiscard]] const QVector<ImageAttachment> &images() const { return m_images; }
+    [[nodiscard]] const QVector<FileAttachment> &files() const { return m_files; }
+    [[nodiscard]] const QVector<TopicDirectory> &directories() const { return m_directories; }
+
+private:
+    void clearTopic();
+    void rebuildFileList();
+    void rebuildDirectoryTable();
+    bool replaceAttachments(const QVector<ImageAttachment> &images,
+                            const QVector<FileAttachment> &files, QString *error);
+    bool replaceDirectories(const QVector<TopicDirectory> &directories, QString *error);
+    void removeSelectedFiles();
+    void removeSelectedDirectories();
+    void chooseFiles();
+    void chooseDirectory();
+    void showError(const QString &error);
+
+    ChatDatabase *m_database;
+    const BuiltinSettings *m_settings;
+    QString m_topicId;
+    QLabel *m_titleLabel = nullptr;
+    QPlainTextEdit *m_contextEdit = nullptr;
+    QPushButton *m_saveContextButton = nullptr;
+    QListWidget *m_filesList = nullptr;
+    QPushButton *m_removeFilesButton = nullptr;
+    QTableWidget *m_directoriesTable = nullptr;
+    QPushButton *m_removeDirectoriesButton = nullptr;
+    QVector<ImageAttachment> m_images;
+    QVector<FileAttachment> m_files;
+    QVector<TopicDirectory> m_directories;
+    bool m_loading = false;
+};
+
+} // namespace okapi
