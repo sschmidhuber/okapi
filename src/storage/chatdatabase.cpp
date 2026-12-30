@@ -80,6 +80,20 @@ void migrateSessionColumns(QSqlDatabase &database) {
                                            "INTEGER NOT NULL DEFAULT 0"));
 }
 
+void migrateTopicColumns(QSqlDatabase &database) {
+    QSqlQuery columns(database);
+    if (!columns.exec(QStringLiteral("PRAGMA table_info(topics)")))
+        return;
+    bool hasContext = false;
+    while (columns.next()) {
+        if (columns.value(1).toString() == QLatin1String("context"))
+            hasContext = true;
+    }
+    if (!hasContext)
+        columns.exec(QStringLiteral("ALTER TABLE topics ADD COLUMN context TEXT NOT NULL "
+                                    "DEFAULT ''"));
+}
+
 qsizetype findPendingToolCall(const QVector<ToolCall> &calls, const QSet<QString> &assignedCallIds,
                               const QString &result) {
     qsizetype fallback = -1;
@@ -218,7 +232,9 @@ void createTables(QSqlDatabase &database) {
     query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS topics ("
                               "id TEXT PRIMARY KEY NOT NULL, "
                               "name TEXT NOT NULL, "
-                              "position INTEGER NOT NULL DEFAULT 0)"));
+                              "position INTEGER NOT NULL DEFAULT 0, "
+                              "context TEXT NOT NULL DEFAULT '')"));
+    migrateTopicColumns(database);
     query.exec(
         QStringLiteral("CREATE TABLE IF NOT EXISTS messages ("
                        "id TEXT PRIMARY KEY NOT NULL, "
@@ -287,6 +303,38 @@ void createTables(QSqlDatabase &database) {
                               "position INTEGER NOT NULL DEFAULT 0, "
                               "FOREIGN KEY (message_id) REFERENCES messages (id) "
                               "ON DELETE CASCADE)"));
+    query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS topic_directories ("
+                              "topic_id TEXT NOT NULL, "
+                              "path TEXT NOT NULL, "
+                              "hint TEXT NOT NULL DEFAULT '', "
+                              "position INTEGER NOT NULL DEFAULT 0, "
+                              "PRIMARY KEY (topic_id, path), "
+                              "FOREIGN KEY (topic_id) REFERENCES topics (id) "
+                              "ON DELETE CASCADE)"));
+    query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS topic_images ("
+                              "id TEXT PRIMARY KEY NOT NULL, "
+                              "topic_id TEXT NOT NULL, "
+                              "mime_type TEXT NOT NULL, "
+                              "file_name TEXT NOT NULL DEFAULT '', "
+                              "source_path TEXT NOT NULL DEFAULT '', "
+                              "width INTEGER NOT NULL DEFAULT 0, "
+                              "height INTEGER NOT NULL DEFAULT 0, "
+                              "resized INTEGER NOT NULL DEFAULT 0, "
+                              "data BLOB NOT NULL, "
+                              "position INTEGER NOT NULL DEFAULT 0, "
+                              "FOREIGN KEY (topic_id) REFERENCES topics (id) "
+                              "ON DELETE CASCADE)"));
+    query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS topic_files ("
+                              "id TEXT PRIMARY KEY NOT NULL, "
+                              "topic_id TEXT NOT NULL, "
+                              "file_name TEXT NOT NULL, "
+                              "mime_type TEXT NOT NULL DEFAULT '', "
+                              "source_path TEXT NOT NULL DEFAULT '', "
+                              "thumbnail BLOB, "
+                              "extracted_text TEXT NOT NULL DEFAULT '', "
+                              "position INTEGER NOT NULL DEFAULT 0, "
+                              "FOREIGN KEY (topic_id) REFERENCES topics (id) "
+                              "ON DELETE CASCADE)"));
     // Indexes for the queries issued during startup and chat browsing. Without
     // these every list/load does a full table scan, which becomes noticeable
     // once the database holds many sessions or messages.
@@ -300,6 +348,12 @@ void createTables(QSqlDatabase &database) {
                               "ON message_images (message_id, position)"));
     query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_message_files_message_position "
                               "ON message_files (message_id, position)"));
+    query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_topic_directories_position "
+                              "ON topic_directories (topic_id, position)"));
+    query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_topic_images_position "
+                              "ON topic_images (topic_id, position)"));
+    query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_topic_files_position "
+                              "ON topic_files (topic_id, position)"));
 }
 
 } // namespace
@@ -765,6 +819,184 @@ QVector<StoredTopic> ChatDatabase::loadTopics() const {
         result.push_back(std::move(topic));
     }
     return result;
+}
+
+std::optional<StoredTopic> ChatDatabase::loadTopic(const QString &topicId) const {
+    QSqlQuery query(m_database);
+    if (!query.prepare(QStringLiteral("SELECT id, name, context FROM topics WHERE id = ?"))) {
+        m_lastError = query.lastError().text();
+        return std::nullopt;
+    }
+    query.addBindValue(topicId);
+    if (!query.exec()) {
+        m_lastError = query.lastError().text();
+        return std::nullopt;
+    }
+    if (!query.next())
+        return std::nullopt;
+    StoredTopic topic;
+    topic.id = query.value(0).toString();
+    topic.name = query.value(1).toString();
+    topic.context = query.value(2).toString();
+    query.finish();
+
+    if (!query.prepare(QStringLiteral("SELECT path, hint FROM topic_directories "
+                                      "WHERE topic_id = ? ORDER BY position ASC"))) {
+        m_lastError = query.lastError().text();
+        return std::nullopt;
+    }
+    query.addBindValue(topicId);
+    if (!query.exec()) {
+        m_lastError = query.lastError().text();
+        return std::nullopt;
+    }
+    while (query.next())
+        topic.directories.push_back(
+            {.path = query.value(0).toString(), .hint = query.value(1).toString()});
+    query.finish();
+
+    if (!query.prepare(QStringLiteral("SELECT topic_id, id, mime_type, file_name, source_path, "
+                                      "width, height, resized, data FROM topic_images "
+                                      "WHERE topic_id = ? ORDER BY position ASC"))) {
+        m_lastError = query.lastError().text();
+        return std::nullopt;
+    }
+    query.addBindValue(topicId);
+    if (!query.exec()) {
+        m_lastError = query.lastError().text();
+        return std::nullopt;
+    }
+    while (query.next())
+        topic.images.push_back(imageFrom(query));
+    query.finish();
+
+    if (!query.prepare(QStringLiteral("SELECT topic_id, id, file_name, mime_type, source_path, "
+                                      "thumbnail, extracted_text FROM topic_files "
+                                      "WHERE topic_id = ? ORDER BY position ASC"))) {
+        m_lastError = query.lastError().text();
+        return std::nullopt;
+    }
+    query.addBindValue(topicId);
+    if (!query.exec()) {
+        m_lastError = query.lastError().text();
+        return std::nullopt;
+    }
+    while (query.next())
+        topic.files.push_back(fileFrom(query));
+    return topic;
+}
+
+bool ChatDatabase::setTopicContext(const QString &topicId, const QString &context) {
+    return execute(QStringLiteral("UPDATE topics SET context = ? WHERE id = ?"),
+                   {nullToEmpty(context), topicId});
+}
+
+bool ChatDatabase::setTopicDirectories(const QString &topicId,
+                                       const QVector<TopicDirectory> &directories) {
+    if (!m_database.transaction()) {
+        m_lastError = m_database.lastError().text();
+        return false;
+    }
+    if (!execute(QStringLiteral("DELETE FROM topic_directories WHERE topic_id = ?"), {topicId})) {
+        m_database.rollback();
+        return false;
+    }
+    QSqlQuery query(m_database);
+    if (!query.prepare(QStringLiteral("INSERT INTO topic_directories "
+                                      "(topic_id, path, hint, position) VALUES (?, ?, ?, ?)"))) {
+        m_lastError = query.lastError().text();
+        m_database.rollback();
+        return false;
+    }
+    for (qsizetype i = 0; i < directories.size(); ++i) {
+        query.bindValue(0, topicId);
+        query.bindValue(1, nullToEmpty(directories.at(i).path));
+        query.bindValue(2, nullToEmpty(directories.at(i).hint));
+        query.bindValue(3, static_cast<int>(i));
+        if (!query.exec()) {
+            m_lastError = query.lastError().text();
+            m_database.rollback();
+            return false;
+        }
+    }
+    if (!m_database.commit()) {
+        m_lastError = m_database.lastError().text();
+        m_database.rollback();
+        return false;
+    }
+    return true;
+}
+
+bool ChatDatabase::setTopicAttachments(const QString &topicId,
+                                       const QVector<ImageAttachment> &images,
+                                       const QVector<FileAttachment> &files) {
+    if (!m_database.transaction()) {
+        m_lastError = m_database.lastError().text();
+        return false;
+    }
+    if (!execute(QStringLiteral("DELETE FROM topic_images WHERE topic_id = ?"), {topicId}) ||
+        !execute(QStringLiteral("DELETE FROM topic_files WHERE topic_id = ?"), {topicId})) {
+        m_database.rollback();
+        return false;
+    }
+
+    QSqlQuery imageQuery(m_database);
+    if (!imageQuery.prepare(QStringLiteral(
+            "INSERT INTO topic_images (id, topic_id, mime_type, file_name, source_path, "
+            "width, height, resized, data, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"))) {
+        m_lastError = imageQuery.lastError().text();
+        m_database.rollback();
+        return false;
+    }
+    for (qsizetype i = 0; i < images.size(); ++i) {
+        const ImageAttachment &image = images.at(i);
+        imageQuery.bindValue(0, image.id.toString(QUuid::WithoutBraces));
+        imageQuery.bindValue(1, topicId);
+        imageQuery.bindValue(2, nullToEmpty(image.mimeType));
+        imageQuery.bindValue(3, nullToEmpty(image.fileName));
+        imageQuery.bindValue(4, nullToEmpty(image.sourcePath));
+        imageQuery.bindValue(5, image.width);
+        imageQuery.bindValue(6, image.height);
+        imageQuery.bindValue(7, image.resized ? 1 : 0);
+        imageQuery.bindValue(8, image.data);
+        imageQuery.bindValue(9, static_cast<int>(i));
+        if (!imageQuery.exec()) {
+            m_lastError = imageQuery.lastError().text();
+            m_database.rollback();
+            return false;
+        }
+    }
+
+    QSqlQuery fileQuery(m_database);
+    if (!fileQuery.prepare(QStringLiteral(
+            "INSERT INTO topic_files (id, topic_id, file_name, mime_type, source_path, "
+            "thumbnail, extracted_text, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"))) {
+        m_lastError = fileQuery.lastError().text();
+        m_database.rollback();
+        return false;
+    }
+    for (qsizetype i = 0; i < files.size(); ++i) {
+        const FileAttachment &file = files.at(i);
+        fileQuery.bindValue(0, file.id.toString(QUuid::WithoutBraces));
+        fileQuery.bindValue(1, topicId);
+        fileQuery.bindValue(2, nullToEmpty(file.fileName));
+        fileQuery.bindValue(3, nullToEmpty(file.mimeType));
+        fileQuery.bindValue(4, nullToEmpty(file.sourcePath));
+        fileQuery.bindValue(5, file.thumbnail);
+        fileQuery.bindValue(6, nullToEmpty(file.extractedText));
+        fileQuery.bindValue(7, static_cast<int>(i));
+        if (!fileQuery.exec()) {
+            m_lastError = fileQuery.lastError().text();
+            m_database.rollback();
+            return false;
+        }
+    }
+    if (!m_database.commit()) {
+        m_lastError = m_database.lastError().text();
+        m_database.rollback();
+        return false;
+    }
+    return true;
 }
 
 bool ChatDatabase::insertTopic(const QString &topicId, const QString &name) {
