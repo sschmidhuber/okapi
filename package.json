@@ -2,12 +2,12 @@
   "name": "okapi-web-lint",
   "version": "0.0.0",
   "private": true,
-  "description": "Dev-only static analysis for the web chat assets in resources/web (ESLint, Stylelint, HTMLHint, Prettier). Not part of the shipped app.",
+  "description": "Dev-only static analysis for the web assets in resources/web and website (ESLint, Stylelint, HTMLHint, Prettier). Not part of the shipped app.",
   "scripts": {
-    "lint:js": "eslint resources/web/chat.html",
-    "lint:css": "stylelint \"resources/web/chat.html\"",
-    "lint:html": "htmlhint resources/web/chat.html",
-    "lint:format": "prettier --check resources/web/chat.html",
+    "lint:js": "eslint resources/web/chat.html website/script.js",
+    "lint:css": "stylelint \"resources/web/chat.html\" \"website/styles.css\"",
+    "lint:html": "htmlhint resources/web/chat.html website/index.html",
+    "lint:format": "prettier --check resources/web/chat.html \"website/**/*.{html,css,js}\" package.json .github/workflows/pages.yml",
     "lint:web": "npm run lint:js && npm run lint:css && npm run lint:html && npm run lint:format"
   },
   "devDependencies": {
