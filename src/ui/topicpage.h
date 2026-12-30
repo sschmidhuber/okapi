@@ -28,6 +28,7 @@ public:
 
     bool setTopic(const QString &topicId, QString *error = nullptr);
     void setTopicName(const QString &name);
+    void focusContext();
     [[nodiscard]] QString topicId() const { return m_topicId; }
     bool saveContext(QString *error = nullptr);
 

@@ -235,13 +235,21 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent) {
     m_tree->setItemDelegate(new SidebarItemDelegate(m_tree));
 
     connect(m_tree, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem *item) {
-        if (!item || item->data(0, kIsGroupRole).toBool())
+        if (!item)
             return;
-        // Ctrl/Shift+click only extends the selection (for multi-delete); it
-        // must not switch the visible chat.
         if (QApplication::keyboardModifiers() & (Qt::ControlModifier | Qt::ShiftModifier))
             return;
+        if (item->data(0, kIsGroupRole).toBool()) {
+            const QString topicId = item->data(0, kTopicIdRole).toString();
+            if (topicId.isEmpty())
+                return;
+            m_selectedId = QUuid();
+            m_selectedTopicId = topicId;
+            emit topicSelected(topicId);
+            return;
+        }
         const QUuid id(item->data(0, kSessionIdRole).toString());
+        m_selectedTopicId.clear();
         m_selectedId = id;
         emit sessionSelected(id);
     });
@@ -304,6 +312,10 @@ void Sidebar::setSessions(const QVector<ChatSession *> &sessions) {
 
 void Sidebar::setTopics(const QVector<StoredTopic> &topics) {
     m_topics = topics;
+    if (!m_selectedTopicId.isEmpty() &&
+        std::ranges::none_of(
+            m_topics, [this](const StoredTopic &topic) { return topic.id == m_selectedTopicId; }))
+        m_selectedTopicId.clear();
     rebuildTree();
 }
 
@@ -496,6 +508,7 @@ void Sidebar::rebuildTree() {
     // resetting the search shows it again.
     if (current.isNull())
         current = m_selectedId;
+    const QString currentTopic = m_selectedTopicId;
     const bool firstBuild = m_tree->topLevelItemCount() == 0;
     const QStringList expandedKeys = collectExpandedKeys();
     const bool filtering = searchActive();
@@ -573,6 +586,8 @@ void Sidebar::rebuildTree() {
 
     if (!current.isNull())
         selectSession(current);
+    else if (!currentTopic.isEmpty())
+        selectTopic(currentTopic);
     applyIndicators();
 }
 
@@ -752,9 +767,28 @@ void Sidebar::selectSession(const QUuid &id) {
             m_tree->setAutoScroll(false);
             m_tree->setCurrentItem(item);
             m_tree->setAutoScroll(autoScroll);
+            m_selectedTopicId.clear();
             m_selectedId = id;
             return;
         }
+    }
+}
+
+void Sidebar::selectTopic(const QString &topicId) {
+    const auto items =
+        m_tree->findItems(QStringLiteral("*"), Qt::MatchWildcard | Qt::MatchRecursive, 0);
+    for (auto *item : items) {
+        if (!item->data(0, kIsGroupRole).toBool() ||
+            item->data(0, kTopicIdRole).toString() != topicId)
+            continue;
+        m_tree->clearSelection();
+        const bool autoScroll = m_tree->hasAutoScroll();
+        m_tree->setAutoScroll(false);
+        m_tree->setCurrentItem(item);
+        m_tree->setAutoScroll(autoScroll);
+        m_selectedId = QUuid();
+        m_selectedTopicId = topicId;
+        return;
     }
 }
 

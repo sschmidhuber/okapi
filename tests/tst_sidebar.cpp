@@ -222,6 +222,7 @@ private slots:
     void deletableSelectionExcludesRunningAndUnread();
     void deleteKeyEmitsDeletableSelection();
     void selectSessionClearsMultiSelection();
+    void topicSelectionIsExclusiveAndSurvivesRebuildsAndSearch();
     void searchHighlightRendersWithoutRawMarkup();
     void searchFiltersTreeExpandsHitsAndHidesRest();
     void searchHighlightsTitleMatches();
@@ -1146,6 +1147,54 @@ void TestSidebar::selectSessionClearsMultiSelection() {
     sidebar.selectSession(s1->id());
     QCOMPARE(tree->selectedItems().size(), 1);
     QCOMPARE(sidebar.currentSessionId(), s1->id());
+}
+
+void TestSidebar::topicSelectionIsExclusiveAndSurvivesRebuildsAndSearch() {
+    const QDateTime now = QDateTime::currentDateTime();
+    auto chat = makeSession(QStringLiteral("topic chat"), now);
+    chat->setTopicId(QStringLiteral("t1"));
+    const QVector<ChatSession *> sessions{chat.get()};
+    const QVector<StoredTopic> topics{
+        StoredTopic{.id = QStringLiteral("t1"), .name = QStringLiteral("Research")},
+        StoredTopic{.id = QStringLiteral("t2"), .name = QStringLiteral("Work")}};
+    Sidebar sidebar;
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    auto *searchBox = sidebar.findChild<QLineEdit *>(QStringLiteral("searchBox"));
+    QVERIFY(tree);
+    QVERIFY(searchBox);
+    sidebar.setSessions(sessions);
+    sidebar.setTopics(topics);
+    QSignalSpy topicSpy(&sidebar, &Sidebar::topicSelected);
+    QSignalSpy sessionSpy(&sidebar, &Sidebar::sessionSelected);
+
+    emit tree->itemClicked(topicItem(tree, QStringLiteral("t1")), 0);
+    QCOMPARE(topicSpy.count(), 1);
+    QCOMPARE(topicSpy.takeFirst().at(0).toString(), QStringLiteral("t1"));
+    QCOMPARE(sidebar.currentTopicId(), QStringLiteral("t1"));
+    QVERIFY(sidebar.currentSessionId().isNull());
+
+    sidebar.setSessions(sessions);
+    QCOMPARE(sidebar.currentTopicId(), QStringLiteral("t1"));
+    QCOMPARE(tree->currentItem(), topicItem(tree, QStringLiteral("t1")));
+
+    sidebar.selectSession(chat->id());
+    QVERIFY(sidebar.currentTopicId().isEmpty());
+    QCOMPARE(sidebar.currentSessionId(), chat->id());
+    emit tree->itemClicked(chatItem(tree, chat->id()), 0);
+    QCOMPARE(sessionSpy.count(), 1);
+    QVERIFY(sidebar.currentTopicId().isEmpty());
+
+    emit tree->itemClicked(topicItem(tree, QStringLiteral("t1")), 0);
+    searchBox->setText(QStringLiteral("no-match"));
+    sidebar.setSearchResults({});
+    QVERIFY(!topicItem(tree, QStringLiteral("t1")));
+    QCOMPARE(sidebar.currentTopicId(), QStringLiteral("t1"));
+    searchBox->setText(QString());
+    QCOMPARE(sidebar.currentTopicId(), QStringLiteral("t1"));
+    QCOMPARE(tree->currentItem(), topicItem(tree, QStringLiteral("t1")));
+
+    sidebar.setTopics({StoredTopic{.id = QStringLiteral("t2"), .name = QStringLiteral("Work")}});
+    QVERIFY(sidebar.currentTopicId().isEmpty());
 }
 
 // While a search is active, only the matching chats stay visible, the

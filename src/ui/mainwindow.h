@@ -54,6 +54,7 @@ class Composer;
 class FollowUpPanel;
 class IBackend;
 class Sidebar;
+class TopicPage;
 
 // One in-flight model turn per chat: chats run in parallel, so the backend
 // instance and the streaming/tool-round bookkeeping live per session
@@ -124,6 +125,9 @@ public:
     void markUnreadForTest(const QUuid &id) { m_unreadSessions.insert(id); }
     [[nodiscard]] ChatSession *sessionForTest(const QUuid &id) const;
     void selectSessionForTest(const QUuid &id) { onSessionSelected(id); }
+    void selectTopicForTest(const QString &topicId) { onTopicSelected(topicId); }
+    [[nodiscard]] QString currentTopicIdForTest() const { return m_currentTopicId; }
+    [[nodiscard]] TopicPage *topicPageForTest() const { return m_topicPage; }
     // Drives the streaming UI state of the current chat directly.
     void simulateStreamStartForTest();
     void simulateStreamFinishForTest();
@@ -169,6 +173,7 @@ private slots:
     // its search field (Ctrl+F by default).
     void focusSidebarSearch();
     void onSessionSelected(const QUuid &id);
+    void onTopicSelected(const QString &topicId);
     // The sidebar's search field changed: runs the full-text search (chat
     // titles and message contents) in the database, pushes the matching
     // ids to the sidebar (which filters/highlights the tree) and forwards
@@ -293,6 +298,7 @@ private:
     void onStreamFailed(StreamContext *context, const QUuid &messageId, const QString &error,
                         int httpStatus = 0);
     void createSession(const QString &backendId = {}, const QString &model = {});
+    [[nodiscard]] QString activeTopicId() const;
     // Moves a chat to the "Deleted" section (keeps it restorable).
     void softDeleteSession(const QUuid &id);
     // Applies a rename to a session and persists it (also used by tests).
@@ -451,6 +457,7 @@ private:
     // topics table.
     QVector<StoredTopic> m_topics;
     ChatSession *m_currentSession = nullptr;
+    QString m_currentTopicId;
     QHash<QUuid, bool> m_browserVisibility;
     QHash<QUuid, FollowUpRequest> m_followUpRequests;
     // One in-flight model turn per chat, keyed by session id: chats run in
@@ -509,6 +516,7 @@ private:
 
     Sidebar *m_sidebar = nullptr;
     WebChatView *m_chatView = nullptr;
+    TopicPage *m_topicPage = nullptr;
     Composer *m_composer = nullptr;
     FollowUpPanel *m_followUpPanel = nullptr;
     // Vertical splitter between chat area and composer column.

@@ -17,6 +17,7 @@
 #include "ui/settingsdialog.h"
 #include "ui/sidebar.h"
 #include "ui/theme.h"
+#include "ui/topicpage.h"
 #include "ui/webchatview.h"
 
 // The generated ui_mainwindow.h refers to the promoted widgets by their plain
@@ -213,7 +214,9 @@ void MainWindow::showEvent(QShowEvent *event) {
     // The chat composer is where a conversation starts: focus it on every
     // show of the main window (first launch and re-show alike) so the user
     // can start typing immediately.
-    if (m_composer)
+    if (!m_currentTopicId.isEmpty() && m_topicPage)
+        m_topicPage->focusContext();
+    else if (m_composer)
         m_composer->focusInput();
     applyComposerHeight();
 }
@@ -244,6 +247,9 @@ void MainWindow::setupUi() {
     m_stopButton = m_ui->stopButton;
     m_cancelEditButton = m_ui->cancelEditButton;
     m_speakButton = m_ui->speakButton;
+    m_topicPage = new TopicPage(&m_database, &m_builtinSettings, m_ui->chatViewHost);
+    m_ui->chatMarginLayout->addWidget(m_topicPage);
+    m_topicPage->hide();
 
     m_ui->browserHostLayout->addWidget(m_builtinManager.browserStack());
     m_ui->contentSplitter->setStretchFactor(0, 1);
@@ -511,6 +517,7 @@ void MainWindow::setupConnections() {
     connect(m_settingsButton, &QAction::triggered, this, [this] { openSettings(QString()); });
     setupComposerSplitter();
     connect(m_sidebar, &Sidebar::sessionSelected, this, &MainWindow::onSessionSelected);
+    connect(m_sidebar, &Sidebar::topicSelected, this, &MainWindow::onTopicSelected);
     connect(m_sidebar, &Sidebar::sessionDeleteRequested, this,
             &MainWindow::onSessionDeleteRequested);
     connect(m_sidebar, &Sidebar::sessionPinToggled, this, &MainWindow::onSessionPinToggled);
@@ -645,6 +652,8 @@ void MainWindow::setupConnections() {
 MainWindow::~MainWindow() {
     // Keep the current chat's unsent composer text as a draft.
     saveCurrentDraft();
+    if (m_topicPage)
+        m_topicPage->saveContext();
     qDeleteAll(m_sessions);
 }
 
@@ -663,7 +672,17 @@ void MainWindow::onNewChat() {
     QTimer::singleShot(0, this, [this]() { m_composer->focusInput(); });
 }
 
+QString MainWindow::activeTopicId() const {
+    return m_currentSession ? m_currentSession->topicId() : m_currentTopicId;
+}
+
 void MainWindow::createSession(const QString &backendId, const QString &model) {
+    QString inheritedTopicId = activeTopicId();
+    if (!inheritedTopicId.isEmpty() &&
+        std::ranges::none_of(m_topics, [&inheritedTopicId](const StoredTopic &topic) {
+            return topic.id == inheritedTopicId;
+        }))
+        inheritedTopicId.clear();
     // A configured default model (Settings > Models > Defaults) wins for
     // every chat started in the GUI, so a new chat starts on the model the
     // user configured instead of inheriting the previous chat's one.
@@ -681,6 +700,7 @@ void MainWindow::createSession(const QString &backendId, const QString &model) {
         effectiveModel = lastModelForBackend(effectiveBackendId);
 
     auto *session = new ChatSession(tr("New chat"), effectiveBackendId, this);
+    session->setTopicId(inheritedTopicId);
     connect(session, &QObject::destroyed, this,
             [this, id = session->id()] { m_browserVisibility.remove(id); });
     if (!effectiveModel.isEmpty())
@@ -715,11 +735,20 @@ void MainWindow::createSession(const QString &backendId, const QString &model) {
 }
 
 void MainWindow::onSessionSelected(const QUuid &id) {
+    const bool wasTopicActive = !m_currentTopicId.isEmpty();
     if (!m_editingMessageId.isNull())
         cancelEditMessage();
     // The composer text belongs to the previously shown chat: keep it as its
     // unsent draft before switching.
     saveCurrentDraft();
+    if (m_topicPage) {
+        QString error;
+        if (!m_topicPage->saveContext(&error))
+            QMessageBox::warning(this, tr("Topic context"), error);
+    }
+    m_currentTopicId.clear();
+    if (m_topicPage)
+        m_topicPage->hide();
     // Switching chats never interrupts a running turn: the context of the
     // previous chat keeps streaming in the background.
     m_currentSession = nullptr;
@@ -754,6 +783,40 @@ void MainWindow::onSessionSelected(const QUuid &id) {
     m_modelPicker->setEnabled(hasSession);
     updateStreamingUi();
     updateEmptyState();
+    if (wasTopicActive)
+        applyComposerHeight();
+}
+
+void MainWindow::onTopicSelected(const QString &topicId) {
+    if (topicId.isEmpty())
+        return;
+    if (!m_editingMessageId.isNull())
+        cancelEditMessage();
+    saveCurrentDraft();
+    QString error;
+    if (!m_topicPage->setTopic(topicId, &error)) {
+        QMessageBox::warning(this, tr("Topic context"), error);
+        return;
+    }
+
+    m_currentSession = nullptr;
+    m_currentTopicId = topicId;
+    m_chatView->setSession(nullptr);
+    m_chatView->hide();
+    m_emptyLabel->hide();
+    m_topicPage->show();
+    m_composerColumn->hide();
+    m_followUpPanel->hide();
+    syncBrowserToCurrentSession();
+    m_sidebar->selectTopic(topicId);
+    m_modelPicker->setEnabled(false);
+    m_composer->setEnabled(false);
+    m_sendButton->setEnabled(false);
+    setStatusBase(tr("Ready"));
+    updateStreamingUi();
+    updateEmptyState();
+    applyComposerHeight();
+    m_topicPage->focusContext();
 }
 
 ChatSession *MainWindow::sessionForTest(const QUuid &id) const {
@@ -1070,6 +1133,8 @@ void MainWindow::renameTopic(const QString &topicId, const QString &name) {
     }
     if (m_database.isOpen())
         m_database.renameTopic(topicId, name);
+    if (m_currentTopicId == topicId)
+        m_topicPage->setTopicName(name);
     refreshSidebar();
 }
 
@@ -1078,6 +1143,11 @@ void MainWindow::onTopicDeleteRequested(const QString &topicId) {
 }
 
 void MainWindow::deleteTopic(const QString &topicId) {
+    const bool wasCurrentTopic = m_currentTopicId == topicId;
+    if (wasCurrentTopic) {
+        m_currentTopicId.clear();
+        m_topicPage->setTopic(QString());
+    }
     // The chats that were in the topic are not deleted; they lose their
     // topic assignment and go back to the date-based tree / "Pinned".
     for (auto *session : m_sessions) {
@@ -1090,9 +1160,17 @@ void MainWindow::deleteTopic(const QString &topicId) {
         m_topics, [&topicId](const StoredTopic &topic) { return topic.id == topicId; });
     m_topics.erase(removed.begin(), removed.end());
     refreshSidebar();
+    if (wasCurrentTopic) {
+        selectFallbackSession();
+        applyComposerHeight();
+    } else {
+        updateEmptyState();
+    }
 }
 
 void MainWindow::selectFallbackSession() {
+    if (!m_currentTopicId.isEmpty())
+        return;
     for (auto *session : m_sessions) {
         if (!session->deletedAt().isValid()) {
             onSessionSelected(session->id());
@@ -1172,6 +1250,10 @@ void MainWindow::applyComposerHeight() {
     if (!m_rightSplitter || m_rightSplitter->height() <= 0)
         return;
     const int total = m_rightSplitter->height();
+    if (!m_currentTopicId.isEmpty()) {
+        m_rightSplitter->setSizes({total, 0});
+        return;
+    }
     const int strip = m_composer ? m_composer->attachmentStripHeight() : 0;
     const int followUp = followUpPanelHeight();
     const int base = std::clamp(m_uiSettings.composerHeight(), UiSettings::kMinComposerHeight,
@@ -1185,7 +1267,7 @@ void MainWindow::applyComposerHeight() {
 void MainWindow::onComposerSplitterMoved(int /*pos*/, int /*index*/) {
     // Persist the base composer height (the composer column minus the
     // attachment strip, so adding files does not change the stored value).
-    if (!m_rightSplitter || !m_composer)
+    if (!m_rightSplitter || !m_composer || !m_currentTopicId.isEmpty())
         return;
     const int column = m_rightSplitter->sizes().value(1);
     m_uiSettings.setComposerHeight(column - m_composer->attachmentStripHeight() -
@@ -1902,6 +1984,8 @@ void MainWindow::refreshSidebar() {
     m_sidebar->setTopics(m_topics);
     if (m_currentSession)
         m_sidebar->selectSession(m_currentSession->id());
+    else if (!m_currentTopicId.isEmpty())
+        m_sidebar->selectTopic(m_currentTopicId);
     // While a search is active, re-run it so newly arrived messages/chats
     // are reflected in the filtered tree.
     if (!m_searchQuery.trimmed().isEmpty())
@@ -2944,6 +3028,21 @@ void MainWindow::onMcpToolsChanged() {
 }
 
 void MainWindow::updateEmptyState() {
+    if (!m_currentTopicId.isEmpty()) {
+        m_topicPage->show();
+        m_chatView->hide();
+        m_emptyLabel->hide();
+        m_composerColumn->hide();
+        m_ui->browserHost->hide();
+        m_composer->setEnabled(false);
+        m_composer->micButton()->setEnabled(false);
+        m_composer->attachButton()->setEnabled(false);
+        m_sendButton->setEnabled(false);
+        m_modelPicker->setEnabled(false);
+        return;
+    }
+    m_topicPage->hide();
+    m_composerColumn->show();
     const bool noBackends = m_registry.backends().isEmpty();
     const bool noSession = m_currentSession == nullptr;
     m_emptyLabel->setVisible(noBackends || noSession);

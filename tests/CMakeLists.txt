@@ -207,6 +207,7 @@ add_executable(tst_mainwindow tst_mainwindow.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/chatdelegate.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/composer.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/composer.ui
+    ${CMAKE_SOURCE_DIR}/src/ui/topicpage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/followuppanel.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/sidebar.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/backendpage.cpp

@@ -193,6 +193,10 @@ void TopicPage::setTopicName(const QString &name) {
     m_titleLabel->setText(name);
 }
 
+void TopicPage::focusContext() {
+    m_contextEdit->setFocus();
+}
+
 void TopicPage::clearTopic() {
     m_topicId.clear();
     m_images.clear();
