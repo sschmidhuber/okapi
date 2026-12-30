@@ -108,8 +108,9 @@ The **Math** tools are enabled by default when libqalculate is available and hav
 their own settings switch. They evaluate expressions, simplify terms,
 differentiate, integrate, and solve equations deterministically. They need
 libqalculate at build time and its data files at runtime; when either is missing
-the tools stay hidden and the settings page explains why. They work in both GUI
-and CLI mode without starting the browser.
+the tools stay hidden and the settings page explains why. The Flatpak manifest builds
+libqalculate and installs its matching data files below `/app/share/qalculate`. The
+tools work in both GUI and CLI mode without starting the browser.
 
 The **Follow-ups** tool is enabled by default in GUI mode. It lets the assistant
 offer one to three next steps or ask one question with two to four answers.
@@ -121,11 +122,15 @@ selection or any sent message, and typing a free-text reply instead always
 remains available. Each option, including its optional heading, is limited to
 100 words.
 
-The **Files** page provides separate **Read**, **Write**, and **Delete** tools, all disabled by
-default and available in GUI and CLI mode. Read returns JSON containing the path and
-text extracted with the same engine as attachments: text and source files, HTML, PDF,
-images with OCR, Office documents, archives, and e-mail, depending on the optional
-libraries available in the build. Write creates, atomically replaces, or appends UTF-8
+The **Files** page provides separate **Read**, **Open**, **Write**, and **Delete** tools, all
+disabled by default and available in GUI and CLI mode. Read returns JSON containing the
+path and text extracted with the same engine as attachments: text and source files,
+HTML, PDF, Office documents, archives, and e-mail, depending on the optional libraries
+available in the build. Images bypass OCR: Read resizes them to at most 1536 pixels,
+converts them to JPEG or PNG when needed, and attaches the image to the tool result for
+vision-capable models while returning only metadata as text. Open uses the system
+default application without reading the file or returning its contents; inside Flatpak
+it uses the desktop OpenURI portal. Write creates, atomically replaces, or appends UTF-8
 text files using the explicit modes `create`, `replace`, and `append`; existing binary
 files are never modified. Delete moves one existing regular file from a read/write
 directory to the system trash and returns its original path and, when the platform
@@ -138,8 +143,10 @@ The **Search** tool is enabled by default and finds files and directories by nam
 within the granted read directories, never outside them. It runs entirely in process,
 so it also works inside the Flatpak sandbox, and re-checks every match against the
 read permissions so a symlink cannot escape the allowed scope. Optional filters —
-type, extension, hidden files, readability, modification date or age, depth, and a
-result cap — keep the returned context small.
+type, extension, hidden files, readability, modification date or age, and depth — keep
+the returned context small. Results can be sorted by `created`, `changed`, `name`, or
+`size` in `asc` or `desc` order before the `maxResults` cap is applied. Creation time
+uses the filesystem birth time when available and modification time otherwise.
 
 The same page configures the global file permissions for **all** built-in tools. The
 read-only directory list defaults to the user's home directory. The read/write list
@@ -209,7 +216,7 @@ and chats.
 
 ## Attachments
 
-Besides images (JPEG, PNG, WebP, JPEG XL, AVIF, TIFF, GIF), PDF documents,
+Besides images (JPEG, PNG, WebP, JPEG XL, AVIF, TIFF, BMP, GIF), PDF documents,
 office documents (.docx, .xlsx, .pptx MS Office and .odt, .ods, .odp
 OpenDocument), archive files (.zip, .tar.gz, … — contents are extracted
 per entry, with entry-count and size limits as protection against

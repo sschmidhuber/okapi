@@ -13,6 +13,7 @@ constexpr auto kTimeEnabledKey = "builtin/timeEnabled";
 constexpr auto kMathEnabledKey = "builtin/mathEnabled";
 constexpr auto kFollowUpEnabledKey = "builtin/followUpEnabled";
 constexpr auto kReadFilesEnabledKey = "builtin/readFilesEnabled";
+constexpr auto kOpenFilesEnabledKey = "builtin/openFilesEnabled";
 constexpr auto kWriteFilesEnabledKey = "builtin/writeFilesEnabled";
 constexpr auto kDeleteFilesEnabledKey = "builtin/deleteFilesEnabled";
 constexpr auto kSearchEnabledKey = "builtin/searchEnabled";
@@ -114,6 +115,14 @@ void BuiltinSettings::setReadFilesEnabled(bool enabled) {
     if (m_readFilesEnabled == enabled)
         return;
     m_readFilesEnabled = enabled;
+    save();
+    emit changed();
+}
+
+void BuiltinSettings::setOpenFilesEnabled(bool enabled) {
+    if (m_openFilesEnabled == enabled)
+        return;
+    m_openFilesEnabled = enabled;
     save();
     emit changed();
 }
@@ -224,6 +233,7 @@ void BuiltinSettings::load(QSettings &settings) {
     m_mathEnabled = settings.value(QString::fromLatin1(kMathEnabledKey), true).toBool();
     m_followUpEnabled = settings.value(QString::fromLatin1(kFollowUpEnabledKey), true).toBool();
     m_readFilesEnabled = settings.value(QString::fromLatin1(kReadFilesEnabledKey), false).toBool();
+    m_openFilesEnabled = settings.value(QString::fromLatin1(kOpenFilesEnabledKey), false).toBool();
     m_writeFilesEnabled =
         settings.value(QString::fromLatin1(kWriteFilesEnabledKey), false).toBool();
     m_deleteFilesEnabled =
@@ -259,6 +269,7 @@ void BuiltinSettings::save(QSettings &settings) const {
     settings.setValue(QString::fromLatin1(kMathEnabledKey), m_mathEnabled);
     settings.setValue(QString::fromLatin1(kFollowUpEnabledKey), m_followUpEnabled);
     settings.setValue(QString::fromLatin1(kReadFilesEnabledKey), m_readFilesEnabled);
+    settings.setValue(QString::fromLatin1(kOpenFilesEnabledKey), m_openFilesEnabled);
     settings.setValue(QString::fromLatin1(kWriteFilesEnabledKey), m_writeFilesEnabled);
     settings.setValue(QString::fromLatin1(kDeleteFilesEnabledKey), m_deleteFilesEnabled);
     settings.setValue(QString::fromLatin1(kSearchEnabledKey), m_searchEnabled);

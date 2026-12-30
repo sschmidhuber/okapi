@@ -168,13 +168,18 @@
               <layout class="QVBoxLayout" name="filesContentLayout">
                <item>
                 <widget class="QLabel" name="filesDescriptionLabel">
-                 <property name="text"><string>Read extracts text from supported documents. Write creates, replaces, or appends UTF-8 text files. Delete moves individual files from read/write directories to the system trash, using the desktop trash portal inside Flatpak. Search finds files and directories by name within the allowed directories. Read, Write, and Delete are disabled by default; Search is enabled by default. All work in the GUI and CLI.</string></property>
+                 <property name="text"><string>Read extracts text from supported documents and sends images directly to vision-capable models. Open launches a file with the system default application without returning its contents. Write creates, replaces, or appends UTF-8 text files. Delete moves individual files from read/write directories to the system trash, using the desktop trash portal inside Flatpak. Search finds files and directories by name within the allowed directories. Read, Open, Write, and Delete are disabled by default; Search is enabled by default. All work in the GUI and CLI.</string></property>
                  <property name="wordWrap"><bool>true</bool></property>
                 </widget>
                </item>
                <item>
                 <widget class="QCheckBox" name="readFilesEnabledBox">
                  <property name="text"><string>Allow the Okapi assistant to read files (Read tool)</string></property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QCheckBox" name="openFilesEnabledBox">
+                 <property name="text"><string>Allow the Okapi assistant to open files with the system default application (Open tool)</string></property>
                 </widget>
                </item>
                <item>
@@ -198,7 +203,7 @@
                  <layout class="QVBoxLayout" name="fileAccessLayout">
                   <item>
                    <widget class="QLabel" name="fileAccessDescriptionLabel">
-                    <property name="text"><string>Built-in tools can access only the directories listed here. Read and Search can use both lists; Write and Delete use only read/write directories, which are readable too. The default read directory is your home directory; default write directories are Okapi's XDG data directory and Downloads.</string></property>
+                    <property name="text"><string>Built-in tools can access only the directories listed here. Read, Open, and Search can use both lists; Write and Delete use only read/write directories, which are readable too. The default read directory is your home directory; default write directories are Okapi's XDG data directory and Downloads.</string></property>
                     <property name="wordWrap"><bool>true</bool></property>
                    </widget>
                   </item>

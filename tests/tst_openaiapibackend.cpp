@@ -121,6 +121,7 @@ private slots:
     void thinkingPartsAreStreamedAsReasoning();
     void reasoningIsNotSentBackInConversationHistory();
     void toolCallNameSurvivesArgumentDeltas();
+    void toolImageIsSentAsUserContent();
 
 private:
     FakeOpenAiServer m_server;
@@ -329,6 +330,67 @@ void TestOpenAiApiBackend::toolCallNameSurvivesArgumentDeltas() {
     QCOMPARE(calls.first().id, QStringLiteral("call_1"));
     QCOMPARE(calls.first().name, QStringLiteral("Mock MCP__echo"));
     QCOMPARE(calls.first().arguments.value(QLatin1String("text")).toString(), QStringLiteral("hi"));
+}
+
+void TestOpenAiApiBackend::toolImageIsSentAsUserContent() {
+    QVERIFY(m_server.start());
+    m_server.setStreamEvents({chunkJson(
+        QJsonObject{{QStringLiteral("content"), QStringLiteral("done")}}, QStringLiteral("stop"))});
+
+    OpenAiApiBackend backend(apiConfig(m_server.port()));
+    ChatSession session;
+    session.appendMessage(Role::User, QStringLiteral("read the image"));
+    Message assistant;
+    assistant.role = Role::Assistant;
+    ToolCall call;
+    call.id = QStringLiteral("call-image");
+    call.name = QStringLiteral("builtin__read_file");
+    assistant.toolCalls.append(call);
+    ToolCall textCall;
+    textCall.id = QStringLiteral("call-text");
+    textCall.name = QStringLiteral("builtin__read_file");
+    assistant.toolCalls.append(textCall);
+    session.appendMessage(assistant);
+    Message tool;
+    tool.role = Role::Tool;
+    tool.toolCallId = call.id;
+    tool.toolName = call.name;
+    tool.content = QStringLiteral("{\"type\":\"image\",\"mimeType\":\"image/png\"}");
+    ImageAttachment image;
+    image.mimeType = QStringLiteral("image/png");
+    image.data = QByteArrayLiteral("\x89PNG");
+    tool.images.append(image);
+    session.appendMessage(tool);
+    Message textTool;
+    textTool.role = Role::Tool;
+    textTool.toolCallId = textCall.id;
+    textTool.toolName = textCall.name;
+    textTool.content = QStringLiteral("plain result");
+    session.appendMessage(textTool);
+
+    QSignalSpy finishedSpy(&backend, &IBackend::finished);
+    backend.sendMessage(&session, QStringLiteral("fake-model"));
+    QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 10000);
+
+    const QJsonArray messages = m_server.lastRequest().value(QStringLiteral("messages")).toArray();
+    QCOMPARE(messages.size(), 5);
+    const QJsonObject toolMessage = messages.at(2).toObject();
+    QCOMPARE(toolMessage.value(QStringLiteral("role")).toString(), QStringLiteral("tool"));
+    QCOMPARE(toolMessage.value(QStringLiteral("tool_call_id")).toString(), call.id);
+    QVERIFY(toolMessage.value(QStringLiteral("content")).isString());
+    const QJsonObject textToolMessage = messages.at(3).toObject();
+    QCOMPARE(textToolMessage.value(QStringLiteral("role")).toString(), QStringLiteral("tool"));
+    QCOMPARE(textToolMessage.value(QStringLiteral("tool_call_id")).toString(), textCall.id);
+    const QJsonObject imageMessage = messages.at(4).toObject();
+    QCOMPARE(imageMessage.value(QStringLiteral("role")).toString(), QStringLiteral("user"));
+    const QJsonArray content = imageMessage.value(QStringLiteral("content")).toArray();
+    QCOMPARE(content.size(), 1);
+    const QJsonObject part = content.first().toObject();
+    QCOMPARE(part.value(QStringLiteral("type")).toString(), QStringLiteral("image_url"));
+    const QString imageUrl =
+        part.value(QStringLiteral("image_url")).toObject().value(QStringLiteral("url")).toString();
+    QVERIFY(imageUrl.startsWith(QStringLiteral("data:image/png;base64,")));
+    QVERIFY(imageUrl.endsWith(QString::fromLatin1(image.data.toBase64())));
 }
 
 QTEST_GUILESS_MAIN(TestOpenAiApiBackend)

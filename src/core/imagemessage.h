@@ -27,7 +27,7 @@ struct ImageAttachment {
 
 class ImagePreprocessor {
 public:
-    // JPEG, PNG, WebP, JPEG XL, AVIF, TIFF and GIF are accepted as input.
+    // JPEG, PNG, WebP, JPEG XL, AVIF, TIFF, BMP and GIF are accepted as input.
     [[nodiscard]] static QStringList supportedMimeTypes();
     // Lower-cased file suffixes of the accepted image formats (without dot).
     [[nodiscard]] static QStringList supportedSuffixes();
@@ -37,6 +37,8 @@ public:
     // fills \p error when the file cannot be read or is not a supported image.
     [[nodiscard]] static std::optional<ImageAttachment> processFile(const QString &path,
                                                                     QString *error = nullptr);
+    [[nodiscard]] static std::optional<ImageAttachment>
+    processFileForVision(const QString &path, QString *error = nullptr);
     // Re-encodes a decoded image (e.g. after resizing or when the source
     // format is not widely supported by model providers).
     [[nodiscard]] static std::optional<ImageAttachment> processImage(const QImage &image,
@@ -51,6 +53,8 @@ public:
     [[nodiscard]] static int maxDimension() { return 1536; }
 
 private:
+    [[nodiscard]] static std::optional<ImageAttachment>
+    processFileInternal(const QString &path, QString *error, bool jpegOrPngOnly);
     [[nodiscard]] static std::optional<QString> sniffMimeType(const QByteArray &bytes);
     [[nodiscard]] static QByteArray encode(const QImage &image, QString *mimeType);
 };

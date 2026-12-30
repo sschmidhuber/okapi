@@ -17,6 +17,7 @@ private slots:
     void nameFilterListsAllExtensions();
     void processFileHandlesPng();
     void processFileHandlesJpeg();
+    void processFileConvertsBmpForVision();
     void processFileResizesOversizedImages();
     void processFileRejectsUnsupportedFormat();
     void processFileRejectsCorruptImage();
@@ -37,12 +38,14 @@ void TestImageMessage::supportedMimeTypesCoverAllFormats() {
     QVERIFY(types.contains(QStringLiteral("image/jxl")));
     QVERIFY(types.contains(QStringLiteral("image/avif")));
     QVERIFY(types.contains(QStringLiteral("image/tiff")));
+    QVERIFY(types.contains(QStringLiteral("image/bmp")));
     QVERIFY(types.contains(QStringLiteral("image/gif")));
 }
 
 void TestImageMessage::nameFilterListsAllExtensions() {
     const QString filter = ImagePreprocessor::supportedNameFilter();
-    for (const char *ext : {"jpg", "jpeg", "png", "webp", "jxl", "avif", "tif", "tiff", "gif"})
+    for (const char *ext :
+         {"jpg", "jpeg", "png", "webp", "jxl", "avif", "tif", "tiff", "bmp", "gif"})
         QVERIFY(filter.contains(QLatin1String(ext)));
 }
 
@@ -81,6 +84,18 @@ void TestImageMessage::processFileHandlesJpeg() {
     QCOMPARE(attachment->mimeType, QStringLiteral("image/jpeg"));
     QCOMPARE(attachment->width, 40);
     QVERIFY(!attachment->data.isEmpty());
+}
+
+void TestImageMessage::processFileConvertsBmpForVision() {
+    QImage image(20, 10, QImage::Format_RGB32);
+    image.fill(Qt::yellow);
+    const QString path = writeImage(image, QStringLiteral("yellow.bmp"));
+    QString error;
+    const auto attachment = ImagePreprocessor::processFileForVision(path, &error);
+    QVERIFY2(attachment.has_value(), qPrintable(error));
+    QCOMPARE(attachment->mimeType, QStringLiteral("image/png"));
+    QCOMPARE(attachment->width, 20);
+    QCOMPARE(attachment->height, 10);
 }
 
 void TestImageMessage::processFileResizesOversizedImages() {
@@ -136,6 +151,11 @@ void TestImageMessage::gifAnimationIsPreserved() {
     QVERIFY2(attachment.has_value(), qPrintable(error));
     QCOMPARE(attachment->mimeType, QStringLiteral("image/gif"));
     QVERIFY(!attachment->data.isEmpty());
+
+    const auto vision = ImagePreprocessor::processFileForVision(path, &error);
+    QVERIFY2(vision.has_value(), qPrintable(error));
+    QCOMPARE(vision->mimeType, QStringLiteral("image/png"));
+    QVERIFY(!vision->decode().isNull());
 }
 
 void TestImageMessage::fromBase64RoundTrip() {

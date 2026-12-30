@@ -100,6 +100,10 @@ void BuiltinPage::connectFileTools() {
         if (!m_updating)
             m_settings->setReadFilesEnabled(checked);
     });
+    connect(m_ui->openFilesEnabledBox, &QCheckBox::toggled, this, [this](bool checked) {
+        if (!m_updating)
+            m_settings->setOpenFilesEnabled(checked);
+    });
     connect(m_ui->writeFilesEnabledBox, &QCheckBox::toggled, this, [this](bool checked) {
         if (!m_updating)
             m_settings->setWriteFilesEnabled(checked);
@@ -163,6 +167,7 @@ void BuiltinPage::syncToSettings() {
     m_ui->mathEnabledBox->setChecked(m_settings->mathEnabled());
     m_ui->followUpEnabledBox->setChecked(m_settings->followUpEnabled());
     m_ui->readFilesEnabledBox->setChecked(m_settings->readFilesEnabled());
+    m_ui->openFilesEnabledBox->setChecked(m_settings->openFilesEnabled());
     m_ui->writeFilesEnabledBox->setChecked(m_settings->writeFilesEnabled());
     m_ui->deleteFilesEnabledBox->setChecked(m_settings->deleteFilesEnabled());
     m_ui->searchEnabledBox->setChecked(m_settings->searchEnabled());

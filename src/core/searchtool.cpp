@@ -14,6 +14,8 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 
+#include <algorithm>
+
 namespace okapi {
 
 namespace {
@@ -33,6 +35,7 @@ constexpr int kMaxQueryLength = 200;
 constexpr qint64 kMsPerDay = 24LL * 60 * 60 * 1000;
 
 enum class EntryType { Any, File, Directory };
+enum class SortField { None, Created, Changed, Name, Size };
 
 struct SearchCriteria {
     QRegularExpression namePattern;
@@ -46,12 +49,14 @@ struct SearchCriteria {
     QDateTime modifiedBefore;
     int maxResults = kDefaultMaxResults;
     int maxDepth = kDefaultMaxDepth;
+    SortField sortField = SortField::None;
+    bool sortDescending = false;
 };
 
 struct SearchState {
     const BuiltinFileAccess *access = nullptr;
     const SearchCriteria *criteria = nullptr;
-    QJsonArray matches;
+    QList<QFileInfo> matches;
     int visited = 0;
     bool truncated = false;
 };
@@ -94,6 +99,37 @@ bool parseDate(const QJsonObject &arguments, const QString &key, QDateTime *out,
             QObject::tr(R"msg(The date "%1" for "%2" is not valid ISO 8601.)msg").arg(text, key));
     *out = parsed;
     *present = true;
+    return true;
+}
+
+bool parseSortCriteria(const QJsonObject &arguments, SearchCriteria *criteria, QString *error) {
+    const QString sortBy = arguments.value(QStringLiteral("sortBy")).toString().trimmed();
+    if (sortBy.isEmpty())
+        criteria->sortField = SortField::None;
+    else if (sortBy == QLatin1String("created"))
+        criteria->sortField = SortField::Created;
+    else if (sortBy == QLatin1String("changed"))
+        criteria->sortField = SortField::Changed;
+    else if (sortBy == QLatin1String("name"))
+        criteria->sortField = SortField::Name;
+    else if (sortBy == QLatin1String("size"))
+        criteria->sortField = SortField::Size;
+    else
+        return failure(
+            error,
+            QObject::tr(R"msg(The sortBy value "%1" must be created, changed, name, or size.)msg")
+                .arg(sortBy));
+
+    const QString sortOrder =
+        arguments.value(QStringLiteral("sortOrder")).toString(QStringLiteral("asc"));
+    if (sortOrder == QLatin1String("asc"))
+        criteria->sortDescending = false;
+    else if (sortOrder == QLatin1String("desc"))
+        criteria->sortDescending = true;
+    else
+        return failure(
+            error,
+            QObject::tr(R"msg(The sortOrder value "%1" must be asc or desc.)msg").arg(sortOrder));
     return true;
 }
 
@@ -162,7 +198,8 @@ bool parseCriteria(const QJsonObject &arguments, SearchCriteria *criteria, QStri
     if (maxDepth < 1)
         return failure(error, QObject::tr("maxDepth must be at least 1."));
     criteria->maxDepth = qMin(maxDepth, kMaxMaxDepth);
-    return true;
+
+    return parseSortCriteria(arguments, criteria, error);
 }
 
 bool matchesCriteria(const QFileInfo &info, const SearchCriteria &criteria) {
@@ -195,7 +232,9 @@ void searchDirectory(const QString &dirPath, int depth, SearchState *state) {
                                  (criteria.includeHidden ? QDir::Hidden : QDir::Filters());
     const QFileInfoList entries = QDir(dirPath).entryInfoList(filter, QDir::Name | QDir::DirsFirst);
     for (const QFileInfo &info : entries) {
-        if (state->matches.size() >= criteria.maxResults || ++state->visited > kMaxVisitedEntries) {
+        if ((criteria.sortField == SortField::None &&
+             state->matches.size() >= criteria.maxResults) ||
+            ++state->visited > kMaxVisitedEntries) {
             state->truncated = true;
             return;
         }
@@ -203,17 +242,8 @@ void searchDirectory(const QString &dirPath, int depth, SearchState *state) {
         // Report only entries that match every filter and are inside the
         // granted read scope. canRead resolves symlinks, so a link that points
         // outside the allowed directories is never reported.
-        if (matchesCriteria(info, criteria) && state->access->canRead(path)) {
-            QJsonObject match;
-            match.insert(QStringLiteral("path"), path);
-            const bool isDir = info.isDir();
-            match.insert(QStringLiteral("type"),
-                         isDir ? QStringLiteral("directory") : QStringLiteral("file"));
-            if (!isDir)
-                match.insert(QStringLiteral("size"), info.size());
-            match.insert(QStringLiteral("modified"), info.lastModified().toString(Qt::ISODate));
-            state->matches.append(match);
-        }
+        if (matchesCriteria(info, criteria) && state->access->canRead(path))
+            state->matches.append(info);
         // Recurse into real subdirectories only (never symlinked ones, so a
         // link loop or an out-of-scope target cannot be traversed).
         if (info.isDir() && !info.isSymLink() && depth < criteria.maxDepth) {
@@ -271,16 +301,85 @@ bool resolveSearchRoots(const BuiltinFileAccess &access, const BuiltinSettings *
     return true;
 }
 
+QDateTime creationTime(const QFileInfo &info) {
+    const QDateTime birthTime = info.birthTime();
+    return birthTime.isValid() ? birthTime : info.lastModified();
+}
+
+template <typename T>
+int compareOrdered(const T &left, const T &right) {
+    if (left == right)
+        return 0;
+    return left < right ? -1 : 1;
+}
+
+int compareEntries(const QFileInfo &left, const QFileInfo &right, SortField field) {
+    switch (field) {
+    case SortField::Created: {
+        const QDateTime leftTime = creationTime(left);
+        const QDateTime rightTime = creationTime(right);
+        return compareOrdered(leftTime, rightTime);
+    }
+    case SortField::Changed: {
+        const QDateTime leftTime = left.lastModified();
+        const QDateTime rightTime = right.lastModified();
+        return compareOrdered(leftTime, rightTime);
+    }
+    case SortField::Name: {
+        const int comparison =
+            QString::compare(left.fileName(), right.fileName(), Qt::CaseInsensitive);
+        return comparison != 0
+                   ? comparison
+                   : QString::compare(left.fileName(), right.fileName(), Qt::CaseSensitive);
+    }
+    case SortField::Size:
+        return compareOrdered(left.size(), right.size());
+    case SortField::None:
+        return 0;
+    }
+    return 0;
+}
+
+void finalizeMatches(SearchState *state) {
+    const SearchCriteria &criteria = *state->criteria;
+    if (criteria.sortField != SortField::None) {
+        std::ranges::sort(
+            state->matches, [&criteria](const QFileInfo &left, const QFileInfo &right) {
+                const int comparison = compareEntries(left, right, criteria.sortField);
+                if (comparison == 0)
+                    return left.absoluteFilePath() < right.absoluteFilePath();
+                return criteria.sortDescending ? comparison > 0 : comparison < 0;
+            });
+    }
+    if (state->matches.size() > criteria.maxResults) {
+        state->matches.resize(criteria.maxResults);
+        state->truncated = true;
+    }
+}
+
 QString buildResultJson(const QString &query, const QStringList &roots, const SearchState &state) {
+    QJsonArray matches;
+    for (const QFileInfo &info : state.matches) {
+        QJsonObject match;
+        match.insert(QStringLiteral("path"), info.absoluteFilePath());
+        const bool isDir = info.isDir();
+        match.insert(QStringLiteral("type"),
+                     isDir ? QStringLiteral("directory") : QStringLiteral("file"));
+        if (!isDir)
+            match.insert(QStringLiteral("size"), info.size());
+        match.insert(QStringLiteral("modified"), info.lastModified().toString(Qt::ISODate));
+        matches.append(match);
+    }
+
     QJsonObject result;
     result.insert(QStringLiteral("query"), query);
-    result.insert(QStringLiteral("count"), state.matches.size());
+    result.insert(QStringLiteral("count"), matches.size());
     result.insert(QStringLiteral("truncated"), state.truncated);
     QJsonArray searchedRoots;
     for (const QString &root : roots)
         searchedRoots.append(root);
     result.insert(QStringLiteral("roots"), searchedRoots);
-    result.insert(QStringLiteral("matches"), state.matches);
+    result.insert(QStringLiteral("matches"), matches);
     return QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
 }
 
@@ -339,6 +438,7 @@ bool SearchToolProvider::executeToolCall(ChatSession *session, const ToolCall &c
         if (state.truncated)
             break;
     }
+    finalizeMatches(&state);
 
     appendResult(session, call, buildResultJson(query, roots, state), false);
     return true;

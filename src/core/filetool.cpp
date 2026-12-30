@@ -1,5 +1,6 @@
 #include "core/filetool.h"
 
+#include "core/attachmentopener.h"
 #include "core/builtinsettings.h"
 #include "core/builtintoolcatalog.h"
 #include "core/chatsession.h"
@@ -22,6 +23,7 @@ namespace okapi {
 namespace {
 
 constexpr auto kReadTool = "builtin__read_file";
+constexpr auto kOpenTool = "builtin__open_file";
 constexpr auto kWriteTool = "builtin__write_file";
 constexpr auto kDeleteTool = "builtin__delete_file";
 
@@ -182,18 +184,28 @@ bool writeText(const BuiltinSettings *settings, const QString &path, const QStri
 
 } // namespace
 
-FileToolProvider::FileToolProvider(BuiltinSettings *settings, QObject *parent, FileTrash fileTrash)
-    : BuiltinToolProvider(parent), m_settings(settings), m_fileTrash(std::move(fileTrash)) {}
+FileToolProvider::FileToolProvider(BuiltinSettings *settings, QObject *parent, FileTrash fileTrash,
+                                   OpenFileOperation openFile)
+    : BuiltinToolProvider(parent), m_settings(settings), m_fileTrash(std::move(fileTrash)),
+      m_openFile(std::move(openFile)) {
+    if (!m_openFile) {
+        m_openFile = [](const QString &path, QString *error) {
+            return AttachmentOpener::open(path, error);
+        };
+    }
+}
 
 bool FileToolProvider::handlesToolCall(const QString &name) {
-    return name == QLatin1String(kReadTool) || name == QLatin1String(kWriteTool) ||
-           name == QLatin1String(kDeleteTool);
+    return name == QLatin1String(kReadTool) || name == QLatin1String(kOpenTool) ||
+           name == QLatin1String(kWriteTool) || name == QLatin1String(kDeleteTool);
 }
 
 QJsonArray FileToolProvider::availableTools() const {
     QJsonArray tools;
     if (m_settings->readFilesEnabled())
         tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kReadTool)));
+    if (m_settings->openFilesEnabled())
+        tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kOpenTool)));
     if (m_settings->writeFilesEnabled())
         tools.append(BuiltinToolCatalog::tool(QString::fromLatin1(kWriteTool)));
     if (m_settings->deleteFilesEnabled())
@@ -206,6 +218,8 @@ bool FileToolProvider::executeToolCall(ChatSession *session, const ToolCall &cal
         return false;
     if (call.name == QLatin1String(kReadTool))
         executeRead(session, call);
+    else if (call.name == QLatin1String(kOpenTool))
+        executeOpen(session, call);
     else if (call.name == QLatin1String(kWriteTool))
         executeWrite(session, call);
     else
@@ -237,6 +251,27 @@ void FileToolProvider::executeRead(ChatSession *session, const ToolCall &call) {
         return;
     }
 
+    const QString suffix = QFileInfo(resolved).suffix().toLower();
+    if (ImagePreprocessor::supportedSuffixes().contains(suffix)) {
+        auto image = ImagePreprocessor::processFileForVision(resolved, &error);
+        if (!image) {
+            appendResult(session, call, error, true);
+            return;
+        }
+        const QJsonObject result{
+            {QStringLiteral("path"), resolved},
+            {QStringLiteral("type"), QStringLiteral("image")},
+            {QStringLiteral("mimeType"), image->mimeType},
+            {QStringLiteral("width"), image->width},
+            {QStringLiteral("height"), image->height},
+            {QStringLiteral("resized"), image->resized},
+        };
+        appendResult(session, call,
+                     QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact)), false,
+                     {std::move(*image)});
+        return;
+    }
+
     const QString text = TextExtractor::extractFromFile(resolved, &error);
     if (!error.isEmpty()) {
         appendResult(session, call, error, true);
@@ -245,6 +280,51 @@ void FileToolProvider::executeRead(ChatSession *session, const ToolCall &call) {
     const QJsonObject result{
         {QStringLiteral("path"), resolved},
         {QStringLiteral("text"), text},
+    };
+    appendResult(session, call,
+                 QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact)), false);
+}
+
+void FileToolProvider::executeOpen(ChatSession *session, const ToolCall &call) {
+    if (!m_settings->openFilesEnabled()) {
+        appendResult(session, call,
+                     tr("Built-in tool \"%1\" is disabled by the user.").arg(call.name), true);
+        return;
+    }
+    QString path;
+    QString error;
+    if (!validatePathArguments(call.arguments, &path, &error)) {
+        appendResult(session, call, error, true);
+        return;
+    }
+    const BuiltinFileAccess access(m_settings);
+    const QString resolved = access.resolveReadPath(path, &error);
+    if (resolved.isEmpty()) {
+        appendResult(session, call, error, true);
+        return;
+    }
+    const QFileInfo targetInfo(resolved);
+    if (!targetInfo.exists()) {
+        appendResult(session, call, tr("File does not exist: %1").arg(path), true);
+        return;
+    }
+    if (!targetInfo.isFile() || targetInfo.isDir()) {
+        appendResult(session, call, tr("The open target is not a regular file: %1").arg(path),
+                     true);
+        return;
+    }
+    if (!targetInfo.isReadable()) {
+        appendResult(session, call, tr("The file is not readable: %1").arg(path), true);
+        return;
+    }
+    if (!m_openFile(resolved, &error)) {
+        appendResult(session, call,
+                     error.isEmpty() ? tr("Could not open file: %1").arg(path) : error, true);
+        return;
+    }
+    const QJsonObject result{
+        {QStringLiteral("path"), resolved},
+        {QStringLiteral("opened"), true},
     };
     appendResult(session, call,
                  QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact)), false);
@@ -321,12 +401,13 @@ void FileToolProvider::executeDelete(ChatSession *session, const ToolCall &call)
 }
 
 void FileToolProvider::appendResult(ChatSession *session, const ToolCall &call, const QString &text,
-                                    bool isError) {
+                                    bool isError, const QVector<ImageAttachment> &images) {
     Message message;
     message.role = Role::Tool;
     message.toolCallId = call.id;
     message.toolName = call.name;
     message.content = text;
+    message.images = images;
     session->appendMessage(message);
     emit toolResultReady(session->id(), call.name, text, isError);
 }

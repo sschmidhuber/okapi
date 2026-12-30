@@ -23,6 +23,7 @@ void TestBuiltinSettings::defaults() {
     QVERIFY(settings.timeEnabled());
     QVERIFY(settings.followUpEnabled());
     QVERIFY(!settings.readFilesEnabled());
+    QVERIFY(!settings.openFilesEnabled());
     QVERIFY(!settings.writeFilesEnabled());
     QVERIFY(!settings.deleteFilesEnabled());
     QCOMPARE(settings.readDirectories(), QStringList{QDir::homePath()});
@@ -51,6 +52,7 @@ void TestBuiltinSettings::roundtrip() {
     settings.setTimeEnabled(false);
     settings.setFollowUpEnabled(false);
     settings.setReadFilesEnabled(true);
+    settings.setOpenFilesEnabled(true);
     settings.setWriteFilesEnabled(true);
     settings.setDeleteFilesEnabled(true);
     settings.setReadDirectories({dir.path(), dir.filePath(QStringLiteral("readable"))});
@@ -70,6 +72,7 @@ void TestBuiltinSettings::roundtrip() {
     QVERIFY(!loaded.timeEnabled());
     QVERIFY(!loaded.followUpEnabled());
     QVERIFY(loaded.readFilesEnabled());
+    QVERIFY(loaded.openFilesEnabled());
     QVERIFY(loaded.writeFilesEnabled());
     QVERIFY(loaded.deleteFilesEnabled());
     QCOMPARE(loaded.readDirectories(),

@@ -18,9 +18,10 @@ struct SignatureEntry {
     QString mimeType;
 };
 
-const std::array<SignatureEntry, 8> kSignatures{{
+const std::array<SignatureEntry, 9> kSignatures{{
     {.signature = QByteArrayLiteral("\xFF\xD8\xFF"), .mimeType = QStringLiteral("image/jpeg")},
     {.signature = QByteArrayLiteral("\x89PNG\r\n\x1A\n"), .mimeType = QStringLiteral("image/png")},
+    {.signature = QByteArrayLiteral("BM"), .mimeType = QStringLiteral("image/bmp")},
     {.signature = QByteArrayLiteral("II*\x0"), .mimeType = QStringLiteral("image/tiff")},
     {.signature = QByteArrayLiteral("MM\x0*"), .mimeType = QStringLiteral("image/tiff")},
     {.signature = QByteArrayLiteral("GIF87a"), .mimeType = QStringLiteral("image/gif")},
@@ -68,17 +69,19 @@ QStringList ImagePreprocessor::supportedMimeTypes() {
     return {QStringLiteral("image/jpeg"), QStringLiteral("image/png"),
             QStringLiteral("image/webp"), QStringLiteral("image/jxl"),
             QStringLiteral("image/avif"), QStringLiteral("image/tiff"),
-            QStringLiteral("image/gif")};
+            QStringLiteral("image/bmp"),  QStringLiteral("image/gif")};
 }
 
 QStringList ImagePreprocessor::supportedSuffixes() {
     return {QStringLiteral("jpg"),  QStringLiteral("jpeg"), QStringLiteral("png"),
             QStringLiteral("webp"), QStringLiteral("jxl"),  QStringLiteral("avif"),
-            QStringLiteral("tif"),  QStringLiteral("tiff"), QStringLiteral("gif")};
+            QStringLiteral("tif"),  QStringLiteral("tiff"), QStringLiteral("bmp"),
+            QStringLiteral("gif")};
 }
 
 QString ImagePreprocessor::supportedNameFilter() {
-    return QStringLiteral("Images (*.jpg *.jpeg *.png *.webp *.jxl *.avif *.tif *.tiff *.gif)");
+    return QStringLiteral(
+        "Images (*.jpg *.jpeg *.png *.webp *.jxl *.avif *.tif *.tiff *.bmp *.gif)");
 }
 
 std::optional<QString> ImagePreprocessor::sniffMimeType(const QByteArray &bytes) {
@@ -128,6 +131,16 @@ std::optional<ImageAttachment> ImagePreprocessor::processImage(const QImage &ima
 }
 
 std::optional<ImageAttachment> ImagePreprocessor::processFile(const QString &path, QString *error) {
+    return processFileInternal(path, error, false);
+}
+
+std::optional<ImageAttachment> ImagePreprocessor::processFileForVision(const QString &path,
+                                                                       QString *error) {
+    return processFileInternal(path, error, true);
+}
+
+std::optional<ImageAttachment>
+ImagePreprocessor::processFileInternal(const QString &path, QString *error, bool jpegOrPngOnly) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         if (error)
@@ -147,7 +160,7 @@ std::optional<ImageAttachment> ImagePreprocessor::processFile(const QString &pat
     const QString fileName = QFileInfo(path).fileName();
 
     // GIFs: keep the original (possibly animated) bytes when within limits.
-    if (mimeType == QLatin1String("image/gif")) {
+    if (!jpegOrPngOnly && mimeType == QLatin1String("image/gif")) {
         QImage probe;
         if (probe.loadFromData(raw, "gif")) {
             const int longest = qMax(probe.width(), probe.height());
@@ -178,7 +191,11 @@ std::optional<ImageAttachment> ImagePreprocessor::processFile(const QString &pat
     }
 
     const int longest = qMax(image.width(), image.height());
-    if (longest <= maxDimension() && providerFriendly(mimeType)) {
+    const bool keepOriginal =
+        longest <= maxDimension() && (jpegOrPngOnly ? (mimeType == QLatin1String("image/jpeg") ||
+                                                       mimeType == QLatin1String("image/png"))
+                                                    : providerFriendly(mimeType));
+    if (keepOriginal) {
         ImageAttachment attachment;
         attachment.mimeType = mimeType;
         attachment.fileName = fileName;

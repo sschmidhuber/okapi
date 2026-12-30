@@ -28,6 +28,9 @@ public:
     [[nodiscard]] bool readFilesEnabled() const { return m_readFilesEnabled; }
     void setReadFilesEnabled(bool enabled);
 
+    [[nodiscard]] bool openFilesEnabled() const { return m_openFilesEnabled; }
+    void setOpenFilesEnabled(bool enabled);
+
     [[nodiscard]] bool writeFilesEnabled() const { return m_writeFilesEnabled; }
     void setWriteFilesEnabled(bool enabled);
 
@@ -77,6 +80,7 @@ private:
     bool m_mathEnabled = true;
     bool m_followUpEnabled = true;
     bool m_readFilesEnabled = false;
+    bool m_openFilesEnabled = false;
     bool m_writeFilesEnabled = false;
     bool m_deleteFilesEnabled = false;
     bool m_searchEnabled = true;

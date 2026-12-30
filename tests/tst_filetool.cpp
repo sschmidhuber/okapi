@@ -5,6 +5,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
@@ -71,7 +72,10 @@ private slots:
     void schemasAndDisabledDefaults();
     void readReturnsExtractedText();
     void readUsesAvailableDocumentExtractors();
+    void readReturnsVisionImageWithoutOcr();
     void readEnforcesDirectoryPermissions();
+    void openUsesDefaultApplicationWithoutReturningContent();
+    void openEnforcesReadPermissions();
     void writeCreatesAppendsAndReplacesText();
     void writeEnforcesPermissionsAndTextOnly();
     void deleteMovesRegularFilesToTrash();
@@ -125,6 +129,16 @@ void TestFileTool::schemasAndDisabledDefaults() {
     const QJsonObject deleteParameters = function.value(QStringLiteral("parameters")).toObject();
     QCOMPARE(deleteParameters.value(QStringLiteral("required")).toArray().size(), 1);
     QCOMPARE(deleteParameters.value(QStringLiteral("additionalProperties")).toBool(), false);
+
+    settings.setOpenFilesEnabled(true);
+    tools = provider.availableTools();
+    QCOMPARE(tools.size(), 4);
+    function = tools.at(1).toObject().value(QStringLiteral("function")).toObject();
+    QCOMPARE(function.value(QStringLiteral("name")).toString(),
+             QStringLiteral("builtin__open_file"));
+    const QJsonObject openParameters = function.value(QStringLiteral("parameters")).toObject();
+    QCOMPARE(openParameters.value(QStringLiteral("required")).toArray().size(), 1);
+    QCOMPARE(openParameters.value(QStringLiteral("additionalProperties")).toBool(), false);
 }
 
 void TestFileTool::readReturnsExtractedText() {
@@ -192,6 +206,118 @@ void TestFileTool::readUsesAvailableDocumentExtractors() {
                      qPrintable(result.content));
         }
     }
+}
+
+void TestFileTool::readReturnsVisionImageWithoutOcr() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("large.png"));
+    QImage image(2000, 1000, QImage::Format_RGB32);
+    image.fill(Qt::blue);
+    QVERIFY(image.save(path, "PNG"));
+
+    BuiltinSettings settings;
+    settings.setReadDirectories({dir.path()});
+    settings.setReadWriteDirectories({});
+    settings.setReadFilesEnabled(true);
+    FileToolProvider provider(&settings);
+    ChatSession session;
+
+    Message result = runTool(provider, session, QStringLiteral("builtin__read_file"),
+                             QJsonObject{{QStringLiteral("path"), path}});
+    QCOMPARE(result.role, Role::Tool);
+    QCOMPARE(result.images.size(), 1);
+    QCOMPARE(result.images.constFirst().mimeType, QStringLiteral("image/png"));
+    QCOMPARE(result.images.constFirst().width, ImagePreprocessor::maxDimension());
+    QCOMPARE(result.images.constFirst().height, 768);
+    QVERIFY(result.images.constFirst().resized);
+    QVERIFY(!result.images.constFirst().data.isEmpty());
+    const QJsonObject json = readResult(result);
+    QCOMPARE(json.value(QStringLiteral("type")).toString(), QStringLiteral("image"));
+    QCOMPARE(json.value(QStringLiteral("mimeType")).toString(), QStringLiteral("image/png"));
+    QVERIFY(!json.contains(QStringLiteral("text")));
+
+    const QString corrupt = dir.filePath(QStringLiteral("broken.png"));
+    writeFixture(corrupt, QByteArrayLiteral("not an image"));
+    result = runTool(provider, session, QStringLiteral("builtin__read_file"),
+                     QJsonObject{{QStringLiteral("path"), corrupt}});
+    QVERIFY(result.images.isEmpty());
+    QVERIFY(result.content.contains(QStringLiteral("image"), Qt::CaseInsensitive));
+}
+
+void TestFileTool::openUsesDefaultApplicationWithoutReturningContent() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("document.txt"));
+    writeFixture(path, QByteArrayLiteral("must not enter the model context"));
+    BuiltinSettings settings;
+    settings.setReadDirectories({dir.path()});
+    settings.setReadWriteDirectories({});
+    settings.setOpenFilesEnabled(true);
+    QString openedPath;
+    int openCalls = 0;
+    bool failOpen = false;
+    FileToolProvider provider(&settings, nullptr, {}, [&](const QString &opened, QString *error) {
+        ++openCalls;
+        openedPath = opened;
+        if (failOpen) {
+            *error = QStringLiteral("open portal unavailable");
+            return false;
+        }
+        return true;
+    });
+    ChatSession session;
+
+    Message result = runTool(provider, session, QStringLiteral("builtin__open_file"),
+                             QJsonObject{{QStringLiteral("path"), path}});
+    const QJsonObject json = readResult(result);
+    QCOMPARE(openCalls, 1);
+    QCOMPARE(openedPath, QFileInfo(path).canonicalFilePath());
+    QCOMPARE(json.size(), 2);
+    QCOMPARE(json.value(QStringLiteral("path")).toString(), openedPath);
+    QVERIFY(json.value(QStringLiteral("opened")).toBool());
+    QVERIFY(result.images.isEmpty());
+    QVERIFY(!result.content.contains(QStringLiteral("must not enter")));
+    QVERIFY(QFileInfo::exists(path));
+
+    failOpen = true;
+    result = runTool(provider, session, QStringLiteral("builtin__open_file"),
+                     QJsonObject{{QStringLiteral("path"), path}});
+    QVERIFY(result.content.contains(QStringLiteral("open portal unavailable")));
+}
+
+void TestFileTool::openEnforcesReadPermissions() {
+    QTemporaryDir allowed;
+    QTemporaryDir outside;
+    QVERIFY(allowed.isValid());
+    QVERIFY(outside.isValid());
+    const QString outsideFile = outside.filePath(QStringLiteral("secret.txt"));
+    writeFixture(outsideFile, QByteArrayLiteral("secret"));
+    BuiltinSettings settings;
+    settings.setReadDirectories({allowed.path()});
+    settings.setReadWriteDirectories({});
+    int openCalls = 0;
+    FileToolProvider provider(&settings, nullptr, {}, [&](const QString &, QString *) {
+        ++openCalls;
+        return true;
+    });
+    ChatSession session;
+
+    Message result = runTool(provider, session, QStringLiteral("builtin__open_file"),
+                             QJsonObject{{QStringLiteral("path"), outsideFile}});
+    QVERIFY(result.content.contains(QStringLiteral("disabled")));
+    QCOMPARE(openCalls, 0);
+
+    settings.setOpenFilesEnabled(true);
+    result = runTool(provider, session, QStringLiteral("builtin__open_file"),
+                     QJsonObject{{QStringLiteral("path"), outsideFile}});
+    QVERIFY(result.content.contains(QStringLiteral("Access denied")));
+    QCOMPARE(openCalls, 0);
+
+    result = runTool(provider, session, QStringLiteral("builtin__open_file"),
+                     QJsonObject{{QStringLiteral("path"), allowed.path()}});
+    QVERIFY(result.content.contains(QStringLiteral("not a regular file")));
+    QCOMPARE(openCalls, 0);
 }
 
 void TestFileTool::readEnforcesDirectoryPermissions() {
