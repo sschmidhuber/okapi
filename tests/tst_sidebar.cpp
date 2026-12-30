@@ -1094,6 +1094,7 @@ void TestSidebar::deletableSelectionExcludesRunningAndUnread() {
 
 // The Delete key emits the deletable selected chats (running/unread are
 // filtered out).
+// NOLINTBEGIN(clang-analyzer-cplusplus.NewDelete): Qt 6.8.2 QPointer false positive
 void TestSidebar::deleteKeyEmitsDeletableSelection() {
     const QDateTime now = QDateTime::currentDateTime();
     auto running = makeSession(QStringLiteral("running chat"), now);
@@ -1122,6 +1123,7 @@ void TestSidebar::deleteKeyEmitsDeletableSelection() {
     QVERIFY(ids.contains(plain0->id()));
     QVERIFY(ids.contains(plain1->id()));
 }
+// NOLINTEND(clang-analyzer-cplusplus.NewDelete)
 
 // Regression: switching the chat programmatically (e.g. via the Ctrl+Tab
 // chat-cycling shortcuts) must leave exactly one selected item, even after

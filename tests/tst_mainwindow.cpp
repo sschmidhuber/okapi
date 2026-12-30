@@ -1843,6 +1843,7 @@ void TestMainWindow::chatCycleRespectsSidebarSearchFilter() {
 // Ctrl+F (the "focusSearch" shortcut) focuses the sidebar's search field;
 // when the sidebar is hidden it is shown first. Any existing query text is
 // selected, so typing replaces it.
+// NOLINTBEGIN(clang-analyzer-cplusplus.NewDelete): Qt 6.8.2 QPointer false positive
 void TestMainWindow::ctrlFShowsSidebarAndFocusesSearch() {
     MainWindow window;
     window.show();
@@ -1869,6 +1870,7 @@ void TestMainWindow::ctrlFShowsSidebarAndFocusesSearch() {
     QVERIFY(sidebar->isVisible());
     QVERIFY(QApplication::focusWidget() == searchBox);
 }
+// NOLINTEND(clang-analyzer-cplusplus.NewDelete)
 
 int main(int argc, char *argv[]) {
     // MainWindow is a QWidget, so the test needs a QApplication; force the
