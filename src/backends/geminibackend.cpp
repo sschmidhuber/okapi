@@ -33,6 +33,30 @@ QString geminiRole(Role role) {
     }
 }
 
+QJsonArray imagePartsForMessage(const Message &message) {
+    QJsonArray parts;
+    for (const auto &image : message.images) {
+        parts.append(QJsonObject{
+            {QStringLiteral("inlineData"),
+             QJsonObject{
+                 {QStringLiteral("mimeType"), image.mimeType},
+                 {QStringLiteral("data"), image.base64Data()},
+             }},
+        });
+    }
+    return parts;
+}
+
+QJsonArray partsForMessage(const Message &message) {
+    QJsonArray parts;
+    const QString text = message.textForModel();
+    if (!text.isEmpty())
+        parts.append(QJsonObject{{QStringLiteral("text"), text}});
+    for (const auto &part : imagePartsForMessage(message))
+        parts.append(part);
+    return parts;
+}
+
 } // namespace
 
 QStringList fallbackModels() {
@@ -98,6 +122,7 @@ void GeminiBackend::sendMessage(ChatSession *session, const QString &model,
 
     QString systemPrompt;
     QJsonArray contents;
+    QJsonArray pendingSystemImageParts;
     for (const auto &message : session->messages()) {
         // Skip the assistant message currently being generated only while it is
         // still empty (initial send); once it carries tool calls it must be
@@ -109,27 +134,33 @@ void GeminiBackend::sendMessage(ChatSession *session, const QString &model,
         if (!message.error.isEmpty())
             continue;
         if (message.role == Role::System) {
-            systemPrompt.append(message.content).append(QLatin1Char('\n'));
+            systemPrompt.append(message.textForModel()).append(QLatin1Char('\n'));
+            for (const auto &part : imagePartsForMessage(message))
+                pendingSystemImageParts.append(part);
             continue;
         }
-        QJsonArray parts;
-        const QString text = message.textForModel();
-        if (!text.isEmpty())
-            parts.append(QJsonObject{{QStringLiteral("text"), text}});
-        for (const auto &image : message.images) {
-            parts.append(QJsonObject{
-                {QStringLiteral("inlineData"),
-                 QJsonObject{
-                     {QStringLiteral("mimeType"), image.mimeType},
-                     {QStringLiteral("data"), image.base64Data()},
-                 }},
+        if (!pendingSystemImageParts.isEmpty() && message.role != Role::User) {
+            contents.append(QJsonObject{
+                {QStringLiteral("role"), QStringLiteral("user")},
+                {QStringLiteral("parts"), pendingSystemImageParts},
             });
+            pendingSystemImageParts = QJsonArray();
         }
+        QJsonArray parts = partsForMessage(message);
+        for (const auto &part : pendingSystemImageParts)
+            parts.append(part);
+        pendingSystemImageParts = QJsonArray();
         if (parts.isEmpty())
             continue;
         contents.append(QJsonObject{
             {QStringLiteral("role"), geminiRole(message.role)},
             {QStringLiteral("parts"), parts},
+        });
+    }
+    if (!pendingSystemImageParts.isEmpty()) {
+        contents.append(QJsonObject{
+            {QStringLiteral("role"), QStringLiteral("user")},
+            {QStringLiteral("parts"), pendingSystemImageParts},
         });
     }
     systemPrompt = systemPrompt.trimmed();

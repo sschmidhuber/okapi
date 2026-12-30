@@ -150,6 +150,21 @@ QJsonArray conversationToJson(const ChatSession *session, const QUuid &currentMe
             continue;
         if (!message.error.isEmpty())
             continue;
+        if (message.role == Role::System) {
+            flushImageMessages();
+            messages.append(QJsonObject{
+                {QStringLiteral("role"), QStringLiteral("system")},
+                {QStringLiteral("content"), message.textForModel()},
+            });
+            const QJsonArray imageParts = imagePartsForMessage(message);
+            if (!imageParts.isEmpty()) {
+                messages.append(QJsonObject{
+                    {QStringLiteral("role"), QStringLiteral("user")},
+                    {QStringLiteral("content"), imageParts},
+                });
+            }
+            continue;
+        }
         if (message.role == Role::Assistant && message.hasToolCalls()) {
             flushImageMessages();
             messages.append(assistantMessageToJson(message));

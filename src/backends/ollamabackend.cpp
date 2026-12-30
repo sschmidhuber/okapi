@@ -37,7 +37,7 @@ QJsonObject toOllamaMessage(const Message &message) {
         {QStringLiteral("role"), message.roleName()},
         {QStringLiteral("content"), message.textForModel()},
     };
-    if (!message.images.isEmpty()) {
+    if (message.role != Role::System && !message.images.isEmpty()) {
         QJsonArray images;
         for (const auto &image : message.images)
             images.append(QString::fromLatin1(image.data.toBase64()));
@@ -114,6 +114,12 @@ void OllamaBackend::sendMessage(ChatSession *session, const QString &model,
         if (!message.error.isEmpty())
             continue;
         messages.append(toOllamaMessage(message));
+        if (message.role == Role::System && !message.images.isEmpty()) {
+            Message imageMessage;
+            imageMessage.role = Role::User;
+            imageMessage.images = message.images;
+            messages.append(toOllamaMessage(imageMessage));
+        }
     }
 
     debugLogRequest(QStringLiteral("OllamaBackend"), messages);

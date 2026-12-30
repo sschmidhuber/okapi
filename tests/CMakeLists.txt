@@ -13,6 +13,7 @@ set(OKAPI_TESTS
     tst_backendfactory
     tst_ollamabackend
     tst_openaiapibackend
+    tst_anthropicbackend
     tst_geminibackend
     tst_sseparser
     tst_chatdatabase

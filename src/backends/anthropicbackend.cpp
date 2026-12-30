@@ -39,6 +39,33 @@ QNetworkRequest makeRequest(const QUrl &url, const QString &apiKey) {
     return request;
 }
 
+QJsonArray imagePartsForMessage(const Message &message) {
+    QJsonArray parts;
+    for (const auto &image : message.images) {
+        parts.append(QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("image")},
+            {QStringLiteral("source"),
+             QJsonObject{
+                 {QStringLiteral("type"), QStringLiteral("base64")},
+                 {QStringLiteral("media_type"), image.mimeType},
+                 {QStringLiteral("data"), image.base64Data()},
+             }},
+        });
+    }
+    return parts;
+}
+
+QJsonArray contentPartsForMessage(const Message &message) {
+    QJsonArray parts;
+    const QString text = message.textForModel();
+    if (!text.isEmpty())
+        parts.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
+                                 {QStringLiteral("text"), text}});
+    for (const auto &part : imagePartsForMessage(message))
+        parts.append(part);
+    return parts;
+}
+
 } // namespace
 
 AnthropicBackend::AnthropicBackend(BackendConfig config, QObject *parent)
@@ -89,6 +116,7 @@ void AnthropicBackend::sendMessage(ChatSession *session, const QString &model,
 
     QString systemPrompt;
     QJsonArray messages;
+    QJsonArray pendingSystemImageParts;
     for (const auto &message : session->messages()) {
         // Skip the assistant message currently being generated only while it is
         // still empty (initial send); once it carries tool calls it must be
@@ -100,31 +128,34 @@ void AnthropicBackend::sendMessage(ChatSession *session, const QString &model,
         if (!message.error.isEmpty())
             continue;
         if (message.role == Role::System) {
-            systemPrompt.append(message.content).append(QLatin1Char('\n'));
+            systemPrompt.append(message.textForModel()).append(QLatin1Char('\n'));
+            for (const auto &part : imagePartsForMessage(message))
+                pendingSystemImageParts.append(part);
             continue;
         }
-        QJsonArray contentParts;
-        const QString text = message.textForModel();
-        if (!text.isEmpty())
-            contentParts.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("text")},
-                                            {QStringLiteral("text"), text}});
-        for (const auto &image : message.images) {
-            contentParts.append(QJsonObject{
-                {QStringLiteral("type"), QStringLiteral("image")},
-                {QStringLiteral("source"),
-                 QJsonObject{
-                     {QStringLiteral("type"), QStringLiteral("base64")},
-                     {QStringLiteral("media_type"), image.mimeType},
-                     {QStringLiteral("data"), image.base64Data()},
-                 }},
+        if (!pendingSystemImageParts.isEmpty() && message.role != Role::User) {
+            messages.append(QJsonObject{
+                {QStringLiteral("role"), QStringLiteral("user")},
+                {QStringLiteral("content"), pendingSystemImageParts},
             });
+            pendingSystemImageParts = QJsonArray();
         }
+        QJsonArray contentParts = contentPartsForMessage(message);
+        for (const auto &part : pendingSystemImageParts)
+            contentParts.append(part);
+        pendingSystemImageParts = QJsonArray();
         if (contentParts.isEmpty())
             continue;
         messages.append(QJsonObject{
             {QStringLiteral("role"), message.role == Role::Assistant ? QStringLiteral("assistant")
                                                                      : QStringLiteral("user")},
             {QStringLiteral("content"), contentParts},
+        });
+    }
+    if (!pendingSystemImageParts.isEmpty()) {
+        messages.append(QJsonObject{
+            {QStringLiteral("role"), QStringLiteral("user")},
+            {QStringLiteral("content"), pendingSystemImageParts},
         });
     }
     systemPrompt = systemPrompt.trimmed();

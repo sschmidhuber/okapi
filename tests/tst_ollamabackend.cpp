@@ -119,6 +119,7 @@ private slots:
     void sendMessageContinuesExistingAssistantMessage();
     void contextWindowRequestedByDefault();
     void contextWindowOverrideAndOptOut();
+    void systemFilesAndImagesAreSerialized();
 
 private:
     FakeOllamaServer m_server;
@@ -444,6 +445,48 @@ void TestOllamaBackend::contextWindowOverrideAndOptOut() {
         QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 10000);
         QVERIFY(!m_server.lastRequest().contains(QLatin1String("options")));
     }
+}
+
+void TestOllamaBackend::systemFilesAndImagesAreSerialized() {
+    QVERIFY(m_server.start());
+    m_server.setStreamEvents(
+        {QStringLiteral(R"({"message":{"role":"assistant","content":"ok"},"done":true})")});
+
+    OllamaBackend backend(ollamaConfig(m_server.port()));
+    ChatSession session;
+    session.appendMessage(Role::User, QStringLiteral("question"));
+    Message system;
+    system.content = QStringLiteral("Topic context");
+    FileAttachment file;
+    file.fileName = QStringLiteral("topic.txt");
+    file.extractedText = QStringLiteral("Topic file text");
+    system.files.append(file);
+    ImageAttachment image;
+    image.mimeType = QStringLiteral("image/png");
+    image.data = QByteArrayLiteral("topic-image");
+    system.images.append(image);
+    session.setSystemMessage(system);
+
+    QSignalSpy finishedSpy(&backend, &IBackend::finished);
+    backend.sendMessage(&session, QStringLiteral("mock-model"));
+    QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 10000);
+
+    const QJsonArray messages = m_server.lastRequest().value(QStringLiteral("messages")).toArray();
+    QCOMPARE(messages.size(), 3);
+    const QJsonObject systemMessage = messages.at(0).toObject();
+    QCOMPARE(systemMessage.value(QStringLiteral("role")).toString(), QStringLiteral("system"));
+    QVERIFY(!systemMessage.contains(QStringLiteral("images")));
+    const QString systemText = systemMessage.value(QStringLiteral("content")).toString();
+    QVERIFY(systemText.contains(QStringLiteral("Topic context")));
+    QVERIFY(systemText.contains(QStringLiteral("Topic file text")));
+    const QJsonObject imageMessage = messages.at(1).toObject();
+    QCOMPARE(imageMessage.value(QStringLiteral("role")).toString(), QStringLiteral("user"));
+    const QJsonArray images = imageMessage.value(QStringLiteral("images")).toArray();
+    QCOMPARE(images.size(), 1);
+    QCOMPARE(images.first().toString(), QString::fromLatin1(image.data.toBase64()));
+    QCOMPARE(messages.at(2).toObject().value(QStringLiteral("content")).toString(),
+             QStringLiteral("question"));
+    QCOMPARE(session.messages().size(), 3);
 }
 
 QTEST_GUILESS_MAIN(TestOllamaBackend)
