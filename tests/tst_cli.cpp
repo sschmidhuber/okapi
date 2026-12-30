@@ -31,6 +31,8 @@ struct FakeState {
     int lastHistorySize = 0;
     QString lastModel;
     QString lastSystemPrompt;
+    QVector<ImageAttachment> lastSystemImages;
+    QVector<FileAttachment> lastSystemFiles;
     QString failWith;
     int failStatus = 0;
     QString reasoning;
@@ -73,7 +75,9 @@ public:
         m_state->lastModel = model;
         for (const auto &message : session->messages()) {
             if (message.role == Role::System) {
-                m_state->lastSystemPrompt = message.content;
+                m_state->lastSystemPrompt = message.textForModel();
+                m_state->lastSystemImages = message.images;
+                m_state->lastSystemFiles = message.files;
                 break;
             }
         }
@@ -297,6 +301,7 @@ private slots:
     void attachmentsMissingFile();
     void runnerSendsMessageAndPersists();
     void runnerSystemPromptContainsFilePermissions();
+    void runnerInjectsTopicContextWithoutPersistingIt();
     void runnerBuiltinToolRoundTrip();
     void runnerStreamsVisibleToolRoundOutput();
     void runnerMarkdownOmitsThinking();
@@ -856,6 +861,63 @@ void TestCli::runnerSystemPromptContainsFilePermissions() {
     QVERIFY(result.state.lastSystemPrompt.contains(dir.path()));
     QVERIFY(result.state.lastSystemPrompt.contains(writeDirectory));
     QVERIFY(!result.state.lastSystemPrompt.contains(QStringLiteral("{{file_permissions}}")));
+}
+
+void TestCli::runnerInjectsTopicContextWithoutPersistingIt() {
+    QTemporaryDir dir;
+    QTemporaryDir allowed;
+    QVERIFY(dir.isValid());
+    QVERIFY(allowed.isValid());
+    const QString dbPath = dir.filePath(QStringLiteral("okapi.sqlite"));
+    const QString backendId = makeDatabaseWithBackend(dbPath);
+    QVERIFY(!backendId.isEmpty());
+    setCliDefault(backendId, QStringLiteral("fake-model"));
+    {
+        QSettings settings(defaultConfigPath(), QSettings::IniFormat);
+        settings.setValue(QStringLiteral("systemPrompt/text"), QStringLiteral("Base prompt"));
+        settings.setValue(QStringLiteral("builtin/readDirectories"), QStringList{allowed.path()});
+        settings.setValue(QStringLiteral("builtin/readWriteDirectories"), QStringList{});
+        settings.sync();
+    }
+
+    QString sessionId;
+    {
+        ChatDatabase db;
+        QVERIFY(db.open(dbPath));
+        QVERIFY(db.insertTopic(QStringLiteral("topic-1"), QStringLiteral("Research")));
+        QVERIFY(db.setTopicContext(QStringLiteral("topic-1"), QStringLiteral("Topic context")));
+        QVERIFY(db.setTopicDirectories(QStringLiteral("topic-1"),
+                                       {{allowed.path(), QStringLiteral("Directory hint")}}));
+        ImageAttachment image;
+        image.data = QByteArrayLiteral("topic-image");
+        FileAttachment file;
+        file.fileName = QStringLiteral("topic.txt");
+        file.extractedText = QStringLiteral("Topic file text");
+        QVERIFY(db.setTopicAttachments(QStringLiteral("topic-1"), {image}, {file}));
+        ChatSession session(QStringLiteral("Topic chat"), backendId);
+        session.setModel(QStringLiteral("fake-model"));
+        session.setTopicId(QStringLiteral("topic-1"));
+        QVERIFY(db.insertSession(session));
+        sessionId = session.id().toString(QUuid::WithoutBraces);
+    }
+
+    const RunResult result = runRunner(messageOptions(QStringLiteral("Hi")), dbPath);
+    QCOMPARE(result.exitCode, 0);
+    QVERIFY(result.state.lastSystemPrompt.contains(QStringLiteral("Base prompt")));
+    QVERIFY(result.state.lastSystemPrompt.contains(QStringLiteral("Topic context")));
+    QVERIFY(result.state.lastSystemPrompt.contains(QStringLiteral("Directory hint")));
+    QVERIFY(result.state.lastSystemPrompt.contains(QStringLiteral("Topic file text")));
+    QCOMPARE(result.state.lastSystemImages.size(), 1);
+    QCOMPARE(result.state.lastSystemFiles.size(), 1);
+
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    QCOMPARE(db.loadSessions().size(), 1);
+    QCOMPARE(db.loadSessions().constFirst().topicId, QStringLiteral("topic-1"));
+    const auto messages = db.messagesForSession(sessionId);
+    QCOMPARE(messages.size(), 2);
+    QCOMPARE(messages.at(0).role, QStringLiteral("user"));
+    QCOMPARE(messages.at(1).role, QStringLiteral("assistant"));
 }
 
 void TestCli::runnerBuiltinToolRoundTrip() {

@@ -11,6 +11,7 @@
 #include "core/modeldefaults.h"
 #include "core/systemprompt.h"
 #include "core/textextractor.h"
+#include "core/topiccontext.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -947,6 +948,8 @@ bool CliRunner::collectAttachments() {
 }
 
 void CliRunner::persistMessage(const Message &message) {
+    if (message.role == Role::System)
+        return;
     if (!m_sessionPersisted) {
         m_db->insertSession(*m_session);
         m_sessionPersisted = true;
@@ -1000,20 +1003,13 @@ void CliRunner::startMessageTurn(const QString &text) {
 }
 
 void CliRunner::injectSystemPrompt(QSettings &settings) {
-    // Inject the system prompt as the first message, exactly like the GUI; it
-    // is not persisted and not printed.
     SystemPrompt systemPrompt;
     systemPrompt.load(settings);
     BuiltinSettings builtinSettings;
     builtinSettings.load(settings);
     systemPrompt.setBuiltinSettings(&builtinSettings);
-    const QString substituted = systemPrompt.substituted();
-    if (substituted.isEmpty())
-        return;
-    Message systemMessage;
-    systemMessage.role = Role::System;
-    systemMessage.content = substituted;
-    m_session->prependMessages({systemMessage});
+    m_session->setSystemMessage(TopicContext::buildMessage(
+        systemPrompt.substituted(), m_session->topicId(), *m_db, builtinSettings));
 }
 
 int CliRunner::streamTurn() {

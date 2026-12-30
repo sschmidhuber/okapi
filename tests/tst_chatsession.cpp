@@ -29,6 +29,7 @@ private slots:
     void clearRemovesAllMessages();
     void prependMessagesSplicesInOlderHistory();
     void prependMessagesWithAlreadyPresentIdsDuplicatesIds();
+    void systemMessageIsReplacedAndClearedWithAttachments();
     void sessionsHaveUniqueIds();
     void setThroughputUpdatesMessageAndEmitsSignal();
     void setThroughputIgnoresUnknownId();
@@ -327,6 +328,43 @@ void TestChatSession::prependMessagesWithAlreadyPresentIdsDuplicatesIds() {
         QCOMPARE(it.value(), 2);
     QCOMPARE(session.messages().at(0).id, session.messages().at(2).id);
     QCOMPARE(session.messages().at(1).id, session.messages().at(3).id);
+}
+
+void TestChatSession::systemMessageIsReplacedAndClearedWithAttachments() {
+    ChatSession session;
+    session.appendMessage(Role::User, QStringLiteral("question"));
+    QSignalSpy addedSpy(&session, &ChatSession::messageAdded);
+    QSignalSpy updatedSpy(&session, &ChatSession::messageUpdated);
+
+    Message system;
+    system.content = QStringLiteral("first context");
+    ImageAttachment image;
+    image.data = QByteArrayLiteral("image");
+    system.images.push_back(image);
+    FileAttachment file;
+    file.extractedText = QStringLiteral("file text");
+    system.files.push_back(file);
+    session.setSystemMessage(system);
+    QCOMPARE(session.messages().size(), 2);
+    QCOMPARE(session.messages().constFirst().role, Role::System);
+    QCOMPARE(session.messages().constFirst().content, QStringLiteral("first context"));
+    QCOMPARE(session.messages().constFirst().images.size(), 1);
+    QCOMPARE(session.messages().constFirst().files.size(), 1);
+
+    Message replacement;
+    replacement.content = QStringLiteral("replacement");
+    session.setSystemMessage(replacement);
+    QCOMPARE(session.messages().size(), 2);
+    QCOMPARE(session.messages().constFirst().content, QStringLiteral("replacement"));
+    QVERIFY(session.messages().constFirst().images.isEmpty());
+    QVERIFY(session.messages().constFirst().files.isEmpty());
+    QCOMPARE(session.messages().constLast().content, QStringLiteral("question"));
+
+    session.setSystemMessage(std::nullopt);
+    QCOMPARE(session.messages().size(), 1);
+    QCOMPARE(session.messages().constFirst().role, Role::User);
+    QCOMPARE(addedSpy.count(), 0);
+    QCOMPARE(updatedSpy.count(), 0);
 }
 
 void TestChatSession::sessionsHaveUniqueIds() {

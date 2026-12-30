@@ -8,6 +8,7 @@
 #include <QUuid>
 #include <QVector>
 
+#include <optional>
 #include <utility>
 
 namespace okapi {
@@ -75,6 +76,7 @@ public:
     Message &appendMessage(Role role, const QString &content = {}, bool streaming = false);
     Message &appendMessage(const Message &message);
     void prependMessages(const QVector<Message> &messages);
+    void setSystemMessage(std::optional<Message> message);
     void updateMessage(const QUuid &id, const QString &content, bool streaming);
     // Appends reasoning tokens to a message and marks whether the reasoning
     // stream is still running; emits messageUpdated so the collapsed

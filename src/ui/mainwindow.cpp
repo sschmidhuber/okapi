@@ -9,6 +9,7 @@
 #include "core/chatsession.h"
 #include "core/chattitlegenerator.h"
 #include "core/tooldebug.h"
+#include "core/topiccontext.h"
 #include "core/ttsplayer.h"
 #include "storage/chatdatabase.h"
 #include "ui/composer.h"
@@ -1790,7 +1791,7 @@ void MainWindow::persistSession(ChatSession *session) {
 }
 
 void MainWindow::persistMessageForSession(ChatSession *session, const Message &message) {
-    if (!m_database.isOpen() || !session)
+    if (!m_database.isOpen() || !session || message.role == Role::System)
         return;
     // A chat created this launch is persisted with its first message, so an
     // abandoned new chat never leaves a row behind.
@@ -2194,23 +2195,8 @@ void MainWindow::onSend(const QString &text, const QVector<ImageAttachment> &ima
     context->streaming = true;
     updateStreamingUi();
 
-    // Inject the system prompt (with dynamic fields substituted for right
-    // now) as the session's first message so every backend picks it up from
-    // the conversation. It is prepended without emitting messageAdded, so it
-    // is not persisted and not shown in the chat view.
-    const QString systemPrompt = m_systemPrompt.substituted();
-    if (!systemPrompt.isEmpty()) {
-        const auto &msgs = m_currentSession->messages();
-        if (!msgs.isEmpty() && msgs.constFirst().role == Role::System) {
-            if (msgs.constFirst().content != systemPrompt)
-                m_currentSession->updateMessage(msgs.constFirst().id, systemPrompt, false);
-        } else {
-            Message sys;
-            sys.role = Role::System;
-            sys.content = systemPrompt;
-            m_currentSession->prependMessages({sys});
-        }
-    }
+    m_currentSession->setSystemMessage(TopicContext::buildMessage(
+        m_systemPrompt.substituted(), m_currentSession->topicId(), m_database, m_builtinSettings));
 
     const qsizetype count = m_currentSession->messages().size();
     context->backend->sendMessage(m_currentSession, model);

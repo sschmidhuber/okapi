@@ -81,6 +81,8 @@ set(OKAPI_CORE_SOURCES
     core/sttregistry.cpp
     core/systemprompt.h
     core/systemprompt.cpp
+    core/topiccontext.h
+    core/topiccontext.cpp
     core/ttsconfig.h
     core/ttsconfig.cpp
     core/ttsregistry.h

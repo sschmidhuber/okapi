@@ -27,6 +27,7 @@ set(OKAPI_TESTS
     tst_sttconfig
     tst_sttregistry
     tst_systemprompt
+    tst_topiccontext
     tst_voiceinput
     tst_audiochunker
     tst_sttclient
