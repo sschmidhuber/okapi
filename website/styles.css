@@ -1117,6 +1117,64 @@ p {
   }
 }
 
+.screenshots {
+  border-block: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.screenshot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+}
+
+.screenshot-card {
+  min-width: 0;
+  margin: 0;
+}
+
+.screenshot-link {
+  display: block;
+  overflow: hidden;
+  border: 1px solid #cfc5ba;
+  border-radius: 16px;
+  background: var(--dark);
+  box-shadow: 0 14px 36px rgb(50 38 28 / 10%);
+  transition:
+    transform 200ms ease,
+    box-shadow 200ms ease,
+    border-color 200ms ease;
+}
+
+.screenshot-link:hover {
+  border-color: #b9ab9d;
+  box-shadow: 0 20px 46px rgb(50 38 28 / 14%);
+  transform: translateY(-3px);
+}
+
+.screenshot-link img {
+  width: 100%;
+  height: auto;
+}
+
+.screenshot-card figcaption {
+  display: grid;
+  gap: 4px;
+  padding: 18px 4px 0;
+}
+
+.screenshot-card figcaption strong {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  line-height: 1.4;
+}
+
+.screenshot-card figcaption span {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
 .workflow {
   position: relative;
   overflow: hidden;
@@ -1784,6 +1842,11 @@ code {
 
   .feature-card:last-child {
     grid-column: auto;
+  }
+
+  .screenshot-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
   }
 
   .steps {
