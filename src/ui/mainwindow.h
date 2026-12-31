@@ -117,6 +117,14 @@ public:
         onSessionsDropped(ids, section, topicId);
     }
     QString createTopicForTest(const QString &name) { return createTopic(name); }
+    QString createTopicWithContextForTest(const QString &name, const QString &context,
+                                          const QVector<ImageAttachment> &images,
+                                          const QVector<FileAttachment> &files,
+                                          const QVector<TopicDirectory> &directories,
+                                          QString *error = nullptr) {
+        return createTopic(name, context, images, files, directories, error);
+    }
+    void startNewChatInTopicForTest(const QString &topicId) { onTopicNewChatRequested(topicId); }
     void renameTopicForTest(const QString &topicId, const QString &name) {
         renameTopic(topicId, name);
     }
@@ -232,6 +240,7 @@ private slots:
     void onSessionsDropped(const QList<QUuid> &ids, const QString &section, const QString &topicId);
     // Topic management (sidebar context menus on "Topic"/a topic).
     void onTopicCreateRequested();
+    void onTopicNewChatRequested(const QString &topicId);
     void onTopicRenameRequested(const QString &topicId);
     void onTopicDeleteRequested(const QString &topicId);
     // Selects the next (direction 1) or previous (direction -1) chat of the
@@ -297,7 +306,8 @@ private:
     void onStreamFinished(StreamContext *context, const QUuid &messageId);
     void onStreamFailed(StreamContext *context, const QUuid &messageId, const QString &error,
                         int httpStatus = 0);
-    void createSession(const QString &backendId = {}, const QString &model = {});
+    void createSession(const QString &backendId = {}, const QString &model = {},
+                       const QString &topicId = {});
     [[nodiscard]] QString activeTopicId() const;
     // Moves a chat to the "Deleted" section (keeps it restorable).
     void softDeleteSession(const QUuid &id);
@@ -308,7 +318,10 @@ private:
     void moveSessionToTopic(const QUuid &id, const QString &topicId);
     // Creates/renames/deletes a topic (context menus; the ForTest wrappers
     // above drive the same code paths). Returns the new topic's id.
-    QString createTopic(const QString &name);
+    QString createTopic(const QString &name, const QString &context = {},
+                        const QVector<ImageAttachment> &images = {},
+                        const QVector<FileAttachment> &files = {},
+                        const QVector<TopicDirectory> &directories = {}, QString *error = nullptr);
     void renameTopic(const QString &topicId, const QString &name);
     void deleteTopic(const QString &topicId);
     // Removes a chat completely (messages included) and cancels its turn.

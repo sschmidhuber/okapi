@@ -252,6 +252,7 @@ private slots:
     void chatsDeletedOver30DaysAgoArePurgedOnStartup();
     void topicCreateRenameDeleteInSidebar();
     void topicPageSelectionAndNewChatInheritance();
+    void topicDialogDataPersistsAndContextMenuChatUsesTarget();
     void topicContextIsInjectedIntoGuiModelCalls();
     void topicAssignmentIsPersisted();
     void moveChatToTopicAndRemoveFromTopic();
@@ -2157,6 +2158,61 @@ void TestMainWindow::topicPageSelectionAndNewChatInheritance() {
     QVERIFY(page->isHidden());
     QVERIFY(composerColumn->isVisible());
     QVERIFY(window.sessionForTest(initialId));
+}
+
+void TestMainWindow::topicDialogDataPersistsAndContextMenuChatUsesTarget() {
+    QTemporaryDir allowed;
+    QVERIFY(allowed.isValid());
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    ImageAttachment image;
+    image.fileName = QStringLiteral("pixel.png");
+    image.data = QByteArrayLiteral("image");
+    FileAttachment file;
+    file.fileName = QStringLiteral("notes.txt");
+    file.extractedText = QStringLiteral("Dialog file text");
+    const QVector<TopicDirectory> directories{
+        {.path = QFileInfo(allowed.path()).canonicalFilePath(),
+         .hint = QStringLiteral("Dialog directory hint")}};
+    QString error;
+    const QString target = window.createTopicWithContextForTest(
+        QStringLiteral("Target"), QStringLiteral("Dialog context"), {image}, {file}, directories,
+        &error);
+    QVERIFY2(!target.isEmpty(), qPrintable(error));
+    const QString other = window.createTopicForTest(QStringLiteral("Other"));
+    QVERIFY(!other.isEmpty());
+
+    window.selectTopicForTest(other);
+    window.startNewChatInTopicForTest(target);
+    ChatSession *session = window.currentSession();
+    QVERIFY(session);
+    QCOMPARE(session->topicId(), target);
+    QVERIFY(window.currentTopicIdForTest().isEmpty());
+
+    const QString dbPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                           QStringLiteral("/okapi.sqlite");
+    {
+        ChatDatabase db;
+        QVERIFY(db.open(dbPath));
+        const auto stored = db.loadTopic(target);
+        QVERIFY(stored.has_value());
+        QCOMPARE(stored->context, QStringLiteral("Dialog context"));
+        QCOMPARE(stored->images.size(), 1);
+        QCOMPARE(stored->images.constFirst().data, QByteArrayLiteral("image"));
+        QCOMPARE(stored->files.size(), 1);
+        QCOMPARE(stored->files.constFirst().extractedText, QStringLiteral("Dialog file text"));
+        QCOMPARE(stored->directories.size(), 1);
+        QCOMPARE(stored->directories.constFirst().hint, QStringLiteral("Dialog directory hint"));
+        QCOMPARE(db.queryScalar(QStringLiteral("SELECT COUNT(*) FROM sessions WHERE id = '%1'")
+                                    .arg(session->id().toString(QUuid::WithoutBraces)))
+                     .toInt(),
+                 0);
+    }
+
+    window.deleteTopicForTest(other);
+    window.deleteTopicForTest(target);
 }
 
 void TestMainWindow::topicContextIsInjectedIntoGuiModelCalls() {

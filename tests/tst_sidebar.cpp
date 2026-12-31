@@ -211,6 +211,7 @@ private slots:
     void deletedSectionNotExpandedOnFirstBuildOrAfterDelete();
     void contextMenuTopicHeaderCreatesTopic();
     void contextMenuTopicItemRenamesAndDeletes();
+    void contextMenuTopicItemStartsNewChat();
     void contextMenuChatInTopic();
     void contextMenuChatInDateAndPinnedHasRenameAndMoveToTopic();
     void contextMenuChatInDeleted();
@@ -751,6 +752,24 @@ void TestSidebar::contextMenuTopicItemRenamesAndDeletes() {
     QSignalSpy createSpy(&sidebar, &Sidebar::topicCreateRequested);
     QVERIFY(triggerContextMenuAction(&sidebar, tree, t1, {QStringLiteral("New topic")}));
     QCOMPARE(createSpy.count(), 1);
+}
+
+void TestSidebar::contextMenuTopicItemStartsNewChat() {
+    Sidebar sidebar;
+    sidebar.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&sidebar));
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    QVERIFY(tree);
+    sidebar.setSessions({});
+    sidebar.setTopics(
+        {StoredTopic{.id = QStringLiteral("t1"), .name = QStringLiteral("Research")}});
+    auto *topic = topicItem(tree, QStringLiteral("t1"));
+    QVERIFY(topic);
+
+    QSignalSpy spy(&sidebar, &Sidebar::topicNewChatRequested);
+    QVERIFY(triggerContextMenuAction(&sidebar, tree, topic, {QStringLiteral("New Chat")}));
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.takeFirst().at(0).toString(), QStringLiteral("t1"));
 }
 
 // A chat inside a topic gets "Pin chat", "Rename", "Move to topic"

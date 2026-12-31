@@ -107,9 +107,9 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
             [this]() { m_removeFilesButton->setEnabled(!m_filesList->selectedItems().isEmpty()); });
 
     layout->addWidget(new QLabel(tr("Directories"), content));
-    m_directoriesTable = new QTableWidget(0, 2, content);
+    m_directoriesTable = new QTableWidget(0, 3, content);
     m_directoriesTable->setObjectName(QStringLiteral("topicDirectoriesTable"));
-    m_directoriesTable->setHorizontalHeaderLabels({tr("Path"), tr("Hint")});
+    m_directoriesTable->setHorizontalHeaderLabels({tr("Path"), tr("Hint"), tr("Permissions")});
     m_directoriesTable->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_directoriesTable->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_directoriesTable->setEditTriggers(QAbstractItemView::DoubleClicked |
@@ -118,6 +118,7 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
     m_directoriesTable->setAlternatingRowColors(true);
     m_directoriesTable->verticalHeader()->setVisible(false);
     m_directoriesTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    m_directoriesTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     m_directoriesTable->setMinimumHeight(140);
     m_directoriesTable->setMaximumHeight(240);
     layout->addWidget(m_directoriesTable);
@@ -150,6 +151,10 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
             showError(error);
         }
     });
+    if (m_settings) {
+        connect(m_settings, &BuiltinSettings::changed, this,
+                [this] { updateDirectoryPermissions(); });
+    }
 
     layout->addStretch();
     scrollArea->setWidget(content);
@@ -159,7 +164,7 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
 
 bool TopicPage::setTopic(const QString &topicId, QString *error) {
     clearError(error);
-    if (topicId == m_topicId)
+    if (!m_draftMode && topicId == m_topicId)
         return true;
     if (!saveContext(error))
         return false;
@@ -177,16 +182,27 @@ bool TopicPage::setTopic(const QString &topicId, QString *error) {
         return fail(error, message);
     }
 
+    m_draftMode = false;
     m_topicId = topic->id;
     m_images = topic->images;
     m_files = topic->files;
     m_directories = topic->directories;
+    m_titleLabel->show();
+    m_saveContextButton->show();
     m_titleLabel->setText(topic->name);
     m_contextEdit->setPlainText(topic->context);
     rebuildFileList();
     rebuildDirectoryTable();
     setEnabled(true);
     return true;
+}
+
+void TopicPage::startDraft() {
+    clearTopic();
+    m_draftMode = true;
+    m_titleLabel->hide();
+    m_saveContextButton->hide();
+    setEnabled(true);
 }
 
 void TopicPage::setTopicName(const QString &name) {
@@ -197,11 +213,18 @@ void TopicPage::focusContext() {
     m_contextEdit->setFocus();
 }
 
+QString TopicPage::context() const {
+    return m_contextEdit->toPlainText();
+}
+
 void TopicPage::clearTopic() {
+    m_draftMode = false;
     m_topicId.clear();
     m_images.clear();
     m_files.clear();
     m_directories.clear();
+    m_titleLabel->show();
+    m_saveContextButton->show();
     m_titleLabel->clear();
     m_contextEdit->clear();
     rebuildFileList();
@@ -211,7 +234,7 @@ void TopicPage::clearTopic() {
 
 bool TopicPage::saveContext(QString *error) {
     clearError(error);
-    if (m_topicId.isEmpty())
+    if (m_draftMode || m_topicId.isEmpty())
         return true;
     if (!m_database || !m_database->isOpen())
         return fail(error, tr("Topic storage is unavailable."));
@@ -224,6 +247,12 @@ bool TopicPage::saveContext(QString *error) {
 bool TopicPage::replaceAttachments(const QVector<ImageAttachment> &images,
                                    const QVector<FileAttachment> &files, QString *error) {
     clearError(error);
+    if (m_draftMode) {
+        m_images = images;
+        m_files = files;
+        rebuildFileList();
+        return true;
+    }
     if (m_topicId.isEmpty() || !m_database || !m_database->isOpen())
         return fail(error, tr("Topic storage is unavailable."));
     if (!m_database->setTopicAttachments(m_topicId, images, files))
@@ -236,6 +265,11 @@ bool TopicPage::replaceAttachments(const QVector<ImageAttachment> &images,
 
 bool TopicPage::replaceDirectories(const QVector<TopicDirectory> &directories, QString *error) {
     clearError(error);
+    if (m_draftMode) {
+        m_directories = directories;
+        rebuildDirectoryTable();
+        return true;
+    }
     if (m_topicId.isEmpty() || !m_database || !m_database->isOpen())
         return fail(error, tr("Topic storage is unavailable."));
     if (!m_database->setTopicDirectories(m_topicId, directories))
@@ -247,7 +281,7 @@ bool TopicPage::replaceDirectories(const QVector<TopicDirectory> &directories, Q
 
 bool TopicPage::addFile(const QString &path, QString *error) {
     clearError(error);
-    if (m_topicId.isEmpty())
+    if (!m_draftMode && m_topicId.isEmpty())
         return fail(error, tr("Select a topic first."));
     if (m_images.size() + m_files.size() >= kMaxTopicAttachments)
         return fail(error,
@@ -311,7 +345,7 @@ bool TopicPage::removeFile(const QUuid &id, QString *error) {
 
 bool TopicPage::addDirectory(const QString &path, const QString &hint, QString *error) {
     clearError(error);
-    if (m_topicId.isEmpty())
+    if (!m_draftMode && m_topicId.isEmpty())
         return fail(error, tr("Select a topic first."));
     const BuiltinFileAccess access(m_settings);
     const QString resolved = access.resolveReadPath(path, error);
@@ -370,11 +404,33 @@ void TopicPage::rebuildDirectoryTable() {
         auto *hintItem = new QTableWidgetItem(directory.hint);
         hintItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsEditable);
         hintItem->setToolTip(tr("Optional hint for the model"));
+        auto *permissionItem = new QTableWidgetItem;
+        permissionItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         m_directoriesTable->setItem(row, 0, pathItem);
         m_directoriesTable->setItem(row, 1, hintItem);
+        m_directoriesTable->setItem(row, 2, permissionItem);
     }
     m_loading = false;
+    updateDirectoryPermissions();
     m_removeDirectoriesButton->setEnabled(false);
+}
+
+void TopicPage::updateDirectoryPermissions() {
+    const BuiltinFileAccess access(m_settings);
+    for (qsizetype i = 0; i < m_directories.size(); ++i) {
+        const int row = static_cast<int>(i);
+        QTableWidgetItem *item = m_directoriesTable->item(row, 2);
+        if (!item)
+            continue;
+        const QString &path = m_directories.at(i).path;
+        if (access.canWrite(path))
+            item->setText(tr("Read/write"));
+        else if (access.canRead(path))
+            item->setText(tr("Read-only"));
+        else
+            item->setText(tr("No access"));
+        item->setToolTip(tr("Current access configured under Settings → Tools → Built-in"));
+    }
 }
 
 void TopicPage::removeSelectedFiles() {

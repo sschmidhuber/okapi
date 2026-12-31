@@ -34,6 +34,8 @@ private slots:
     void init();
     void contextAndDirectoriesAreEditedAndPersisted();
     void filesAreSnapshotsAndPermissionsAreEnforced();
+    void draftKeepsChangesInMemory();
+    void directoryPermissionsAreReadOnlyAndUpdate();
     void switchingTopicsSavesContextAndReloadsAttachments();
 
 private:
@@ -137,6 +139,62 @@ void TestTopicPage::filesAreSnapshotsAndPermissionsAreEnforced() {
 
     m_settings.setReadDirectories({});
     QVERIFY(!page.addFile(textPath, &error));
+}
+
+void TestTopicPage::draftKeepsChangesInMemory() {
+    QTemporaryDir allowed;
+    QVERIFY(allowed.isValid());
+    m_settings.setReadDirectories({allowed.path()});
+    const QString filePath = allowed.filePath(QStringLiteral("draft.txt"));
+    writeFile(filePath, QByteArrayLiteral("Draft file"));
+
+    TopicPage page(&m_database, &m_settings);
+    page.startDraft();
+    QVERIFY(page.isEnabled());
+    QVERIFY(page.topicId().isEmpty());
+    page.findChild<QPlainTextEdit *>(QStringLiteral("topicContextEdit"))
+        ->setPlainText(QStringLiteral("Draft context"));
+    QString error;
+    QVERIFY2(page.addFile(filePath, &error), qPrintable(error));
+    QVERIFY2(page.addDirectory(allowed.path(), QStringLiteral("Draft hint"), &error),
+             qPrintable(error));
+
+    QCOMPARE(page.context(), QStringLiteral("Draft context"));
+    QCOMPARE(page.files().size(), 1);
+    QCOMPARE(page.directories().size(), 1);
+    QVERIFY(page.saveContext(&error));
+    QCOMPARE(m_database.queryScalar(QStringLiteral("SELECT COUNT(*) FROM topics")).toInt(), 0);
+}
+
+void TestTopicPage::directoryPermissionsAreReadOnlyAndUpdate() {
+    QTemporaryDir readOnly;
+    QTemporaryDir readWrite;
+    QVERIFY(readOnly.isValid());
+    QVERIFY(readWrite.isValid());
+    m_settings.setReadDirectories({readOnly.path()});
+    m_settings.setReadWriteDirectories({readWrite.path()});
+    QVERIFY(m_database.insertTopic(QStringLiteral("topic-1"), QStringLiteral("Research")));
+    TopicPage page(&m_database, &m_settings);
+    QVERIFY(page.setTopic(QStringLiteral("topic-1")));
+    QString error;
+    QVERIFY2(page.addDirectory(readOnly.path(), QString(), &error), qPrintable(error));
+    QVERIFY2(page.addDirectory(readWrite.path(), QString(), &error), qPrintable(error));
+
+    auto *table = page.findChild<QTableWidget *>(QStringLiteral("topicDirectoriesTable"));
+    QVERIFY(table);
+    QCOMPARE(table->columnCount(), 3);
+    QCOMPARE(table->horizontalHeaderItem(2)->text(), QStringLiteral("Permissions"));
+    QCOMPARE(table->item(0, 2)->text(), QStringLiteral("Read-only"));
+    QCOMPARE(table->item(1, 2)->text(), QStringLiteral("Read/write"));
+    QVERIFY(!table->item(0, 2)->flags().testFlag(Qt::ItemIsEditable));
+    QVERIFY(!table->item(1, 2)->flags().testFlag(Qt::ItemIsEditable));
+
+    m_settings.setReadDirectories({});
+    m_settings.setReadWriteDirectories({readOnly.path()});
+    QCOMPARE(table->item(0, 2)->text(), QStringLiteral("Read/write"));
+    QCOMPARE(table->item(1, 2)->text(), QStringLiteral("No access"));
+    m_settings.setReadWriteDirectories({});
+    QCOMPARE(table->item(0, 2)->text(), QStringLiteral("No access"));
 }
 
 void TestTopicPage::switchingTopicsSavesContextAndReloadsAttachments() {

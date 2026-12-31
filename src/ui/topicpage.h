@@ -27,9 +27,11 @@ public:
                        QWidget *parent = nullptr);
 
     bool setTopic(const QString &topicId, QString *error = nullptr);
+    void startDraft();
     void setTopicName(const QString &name);
     void focusContext();
     [[nodiscard]] QString topicId() const { return m_topicId; }
+    [[nodiscard]] QString context() const;
     bool saveContext(QString *error = nullptr);
 
     bool addFile(const QString &path, QString *error = nullptr);
@@ -45,6 +47,7 @@ private:
     void clearTopic();
     void rebuildFileList();
     void rebuildDirectoryTable();
+    void updateDirectoryPermissions();
     bool replaceAttachments(const QVector<ImageAttachment> &images,
                             const QVector<FileAttachment> &files, QString *error);
     bool replaceDirectories(const QVector<TopicDirectory> &directories, QString *error);
@@ -68,6 +71,7 @@ private:
     QVector<FileAttachment> m_files;
     QVector<TopicDirectory> m_directories;
     bool m_loading = false;
+    bool m_draftMode = false;
 };
 
 } // namespace okapi

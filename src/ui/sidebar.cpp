@@ -677,8 +677,12 @@ void Sidebar::populateChatMenu(QMenu &menu, const QTreeWidgetItem *item, const Q
             [this]() { emit sessionDeleteRequested(deletableSelectedSessionIds()); });
 }
 
-// A topic item: create a new topic, or rename/delete this one.
+// A topic item: start a chat, create a topic, or rename/delete this one.
 void Sidebar::populateTopicMenu(QMenu &menu, const QString &topicId) {
+    QAction *newChatAction = menu.addAction(tr("New Chat"));
+    connect(newChatAction, &QAction::triggered, this,
+            [this, topicId]() { emit topicNewChatRequested(topicId); });
+    menu.addSeparator();
     QAction *createAction = menu.addAction(tr("New topic"));
     connect(createAction, &QAction::triggered, this, [this]() { emit topicCreateRequested(); });
     QAction *renameAction = menu.addAction(tr("Rename topic"));

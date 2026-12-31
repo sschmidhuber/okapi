@@ -17,6 +17,7 @@
 #include "ui/settingsdialog.h"
 #include "ui/sidebar.h"
 #include "ui/theme.h"
+#include "ui/topicdialog.h"
 #include "ui/topicpage.h"
 #include "ui/webchatview.h"
 
@@ -533,6 +534,7 @@ void MainWindow::setupConnections() {
             &MainWindow::onSessionRemoveFromTopicRequested);
     connect(m_sidebar, &Sidebar::sessionsDropped, this, &MainWindow::onSessionsDropped);
     connect(m_sidebar, &Sidebar::topicCreateRequested, this, &MainWindow::onTopicCreateRequested);
+    connect(m_sidebar, &Sidebar::topicNewChatRequested, this, &MainWindow::onTopicNewChatRequested);
     connect(m_sidebar, &Sidebar::topicRenameRequested, this, &MainWindow::onTopicRenameRequested);
     connect(m_sidebar, &Sidebar::topicDeleteRequested, this, &MainWindow::onTopicDeleteRequested);
     connect(m_sidebar, &Sidebar::searchTextChanged, this, &MainWindow::onSidebarSearchChanged);
@@ -676,8 +678,9 @@ QString MainWindow::activeTopicId() const {
     return m_currentSession ? m_currentSession->topicId() : m_currentTopicId;
 }
 
-void MainWindow::createSession(const QString &backendId, const QString &model) {
-    QString inheritedTopicId = activeTopicId();
+void MainWindow::createSession(const QString &backendId, const QString &model,
+                               const QString &topicId) {
+    QString inheritedTopicId = topicId.isEmpty() ? activeTopicId() : topicId;
     if (!inheritedTopicId.isEmpty() &&
         std::ranges::none_of(m_topics, [&inheritedTopicId](const StoredTopic &topic) {
             return topic.id == inheritedTopicId;
@@ -1090,19 +1093,65 @@ void MainWindow::onSessionsDropped(const QList<QUuid> &ids, const QString &secti
     updateEmptyState();
 }
 
-void MainWindow::onTopicCreateRequested() {
-    bool ok = false;
-    const QString name =
-        QInputDialog::getText(this, tr("New topic"), tr("Topic name:"), QLineEdit::Normal, {}, &ok);
-    if (ok && !name.trimmed().isEmpty())
-        createTopic(name.trimmed());
+void MainWindow::onTopicNewChatRequested(const QString &topicId) {
+    if (std::ranges::none_of(m_topics,
+                             [&topicId](const StoredTopic &topic) { return topic.id == topicId; }))
+        return;
+    const QString backendId = m_currentSession ? m_currentSession->backendId() : QString();
+    const QString model = m_currentSession ? m_currentSession->model() : QString();
+    createSession(backendId, model, topicId);
+    QTimer::singleShot(0, this, [this] { m_composer->focusInput(); });
 }
 
-QString MainWindow::createTopic(const QString &name) {
-    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+void MainWindow::onTopicCreateRequested() {
+    if (!m_database.isOpen()) {
+        QMessageBox::warning(this, tr("New topic"), tr("Topic storage is unavailable."));
+        return;
+    }
+    TopicDialog dialog(&m_database, &m_builtinSettings, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    QString error;
+    const QString topicId = createTopic(dialog.topicName(), dialog.context(), dialog.images(),
+                                        dialog.files(), dialog.directories(), &error);
+    if (topicId.isEmpty()) {
+        QMessageBox::warning(this, tr("New topic"),
+                             error.isEmpty() ? tr("Could not create the topic.") : error);
+        return;
+    }
+    onTopicSelected(topicId);
+}
+
+QString MainWindow::createTopic(const QString &name, const QString &context,
+                                const QVector<ImageAttachment> &images,
+                                const QVector<FileAttachment> &files,
+                                const QVector<TopicDirectory> &directories, QString *error) {
+    if (error)
+        error->clear();
+    QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (m_database.isOpen()) {
+        if (!m_database.insertTopic(id, name)) {
+            if (error)
+                *error = m_database.lastError();
+            return {};
+        }
+        const bool saved = m_database.setTopicContext(id, context) &&
+                           m_database.setTopicAttachments(id, images, files) &&
+                           m_database.setTopicDirectories(id, directories);
+        if (!saved) {
+            const QString message = m_database.lastError();
+            m_database.deleteTopic(id);
+            if (error)
+                *error = message.isEmpty() ? tr("Could not save the topic context.") : message;
+            return {};
+        }
+    } else if (!context.isEmpty() || !images.isEmpty() || !files.isEmpty() ||
+               !directories.isEmpty()) {
+        if (error)
+            *error = tr("Topic storage is unavailable.");
+        return {};
+    }
     m_topics.push_back(StoredTopic{.id = id, .name = name});
-    if (m_database.isOpen())
-        m_database.insertTopic(id, name);
     refreshSidebar();
     return id;
 }

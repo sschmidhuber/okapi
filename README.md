@@ -222,17 +222,23 @@ hints for the model. Context edits are saved with **Save context** and when
 switching to another topic or chat. Files can be added and removed like chat
 attachments; their extracted text, thumbnails, and image data are stored as
 snapshots in the SQLite database. Topic data is loaded on demand, not while
-the application starts.
+the application starts. Creating a topic opens a full dialog for its name,
+context, files, and directories; cancelling the dialog does not create a
+database row.
 
 Files and directories must be inside the read or read/write directories
 configured under **Settings → Tools → Built-in** when they are added. Directory
 entries are references rather than snapshots: their hints are editable in the
 table, and their paths, readability, and current permissions are checked again
-before every model call. Revoking a directory's permission therefore removes
-it from subsequent model context.
+before every model call. The read-only **Permissions** column shows **Read/write**,
+**Read-only**, or **No access** and updates when the configured directories
+change. Revoking a directory's permission therefore removes it from subsequent
+model context.
 
 A new chat inherits the selected topic, whether the topic page or a chat in
-that topic is currently selected. Merely opening the new chat still does not
+that topic is currently selected. The **New Chat** action in a topic's context
+menu explicitly starts a chat in that topic, even when another topic or chat
+is selected. Merely opening the new chat still does not
 create an empty database row. For every chat belonging to a topic, the topic
 text, attached file contents and images, and permitted directory paths/hints
 are added to the model request as hidden system context in both GUI and CLI

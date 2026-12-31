@@ -87,6 +87,13 @@ target_include_directories(tst_topicpage PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_topicpage PRIVATE okapi-core Qt6::Test Qt6::Widgets)
 add_test(NAME tst_topicpage COMMAND tst_topicpage)
 
+add_executable(tst_topicdialog tst_topicdialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/topicdialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/topicpage.cpp)
+target_include_directories(tst_topicdialog PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_topicdialog PRIVATE okapi-core Qt6::Test Qt6::Widgets)
+add_test(NAME tst_topicdialog COMMAND tst_topicdialog)
+
 add_executable(tst_modelpickerbutton tst_modelpickerbutton.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/modelpickerbutton.cpp)
 target_include_directories(tst_modelpickerbutton PRIVATE ${CMAKE_SOURCE_DIR}/src)
@@ -207,6 +214,7 @@ add_executable(tst_mainwindow tst_mainwindow.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/chatdelegate.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/composer.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/composer.ui
+    ${CMAKE_SOURCE_DIR}/src/ui/topicdialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/topicpage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/followuppanel.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/sidebar.cpp

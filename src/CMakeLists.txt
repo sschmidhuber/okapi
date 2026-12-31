@@ -258,6 +258,8 @@ set(OKAPI_UI_SOURCES
     ui/composer.h
     ui/composer.cpp
     ui/composer.ui
+    ui/topicdialog.h
+    ui/topicdialog.cpp
     ui/topicpage.h
     ui/topicpage.cpp
     ui/followuppanel.h
