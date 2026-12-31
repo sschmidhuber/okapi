@@ -4,6 +4,7 @@
 #include "ui/topicpage.h"
 
 #include <QApplication>
+#include <QBoxLayout>
 #include <QDialogButtonBox>
 #include <QFile>
 #include <QLineEdit>
@@ -21,6 +22,7 @@ class TestTopicDialog : public QObject {
 private slots:
     void init();
     void collectsCompleteDraftWithoutPersisting();
+    void layoutAdaptsToDialogWidth();
 
 private:
     QTemporaryDir m_tempDir;
@@ -94,6 +96,36 @@ void TestTopicDialog::collectsCompleteDraftWithoutPersisting() {
     buttons->button(QDialogButtonBox::Cancel)->click();
     QCOMPARE(cancelled.result(), QDialog::Rejected);
     QCOMPARE(m_database.queryScalar(QStringLiteral("SELECT COUNT(*) FROM topics")).toInt(), 0);
+}
+
+void TestTopicDialog::layoutAdaptsToDialogWidth() {
+    TopicDialog dialog(&m_database, &m_settings);
+    auto *nameLayout = dialog.findChild<QBoxLayout *>(QStringLiteral("topicNameLayout"));
+    auto *buttons = dialog.findChild<QDialogButtonBox *>(QStringLiteral("topicDialogButtons"));
+    QVERIFY(nameLayout);
+    QVERIFY(buttons);
+
+    dialog.resize(820, 780);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    QCOMPARE(nameLayout->direction(), QBoxLayout::LeftToRight);
+    QCOMPARE(buttons->orientation(), Qt::Horizontal);
+
+    dialog.resize(360, 700);
+    QVERIFY(QTest::qWaitFor(
+        [nameLayout, buttons]() {
+            return nameLayout->direction() == QBoxLayout::TopToBottom &&
+                   buttons->orientation() == Qt::Vertical;
+        },
+        1000));
+
+    dialog.resize(820, 780);
+    QVERIFY(QTest::qWaitFor(
+        [nameLayout, buttons]() {
+            return nameLayout->direction() == QBoxLayout::LeftToRight &&
+                   buttons->orientation() == Qt::Horizontal;
+        },
+        1000));
 }
 
 int main(int argc, char *argv[]) {

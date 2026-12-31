@@ -6,7 +6,10 @@
 
 #include <QDialog>
 
+class QBoxLayout;
+class QDialogButtonBox;
 class QLineEdit;
+class QResizeEvent;
 
 namespace okapi {
 
@@ -28,7 +31,14 @@ public:
 
     void accept() override;
 
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
 private:
+    void updateResponsiveLayout(int availableWidth);
+
+    QBoxLayout *m_nameLayout = nullptr;
+    QDialogButtonBox *m_buttonBox = nullptr;
     QLineEdit *m_nameEdit = nullptr;
     TopicPage *m_page = nullptr;
 };

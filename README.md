@@ -227,7 +227,9 @@ context, files, and directories; cancelling the dialog does not create a
 database row. The page is organized into **Context**, **Files and Directories**,
 and **Chats** tabs. The Chats tab lists the topic's current chats, opens the
 selected chat, and starts a new chat in the topic. It is disabled in the
-new-topic dialog until the topic has been created.
+new-topic dialog until the topic has been created. Editors, lists, and tables
+use the available height; at narrow widths, button rows and the dialog's name
+field and action buttons stack vertically instead of being clipped.
 
 Files and directories must be inside the read or read/write directories
 configured under **Settings → Tools → Built-in** when they are added. Directory

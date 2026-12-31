@@ -4,6 +4,7 @@
 #include "core/chatsession.h"
 
 #include <QApplication>
+#include <QBoxLayout>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -11,6 +12,7 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSignalSpy>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -40,6 +42,7 @@ private slots:
     void draftKeepsChangesInMemory();
     void directoryPermissionsAreReadOnlyAndUpdate();
     void tabsOrganizeContextFilesAndChats();
+    void layoutAdaptsToAvailableSize();
     void switchingTopicsSavesContextAndReloadsAttachments();
 
 private:
@@ -270,6 +273,79 @@ void TestTopicPage::tabsOrganizeContextFilesAndChats() {
     QCOMPARE(chats->count(), 2);
     page.focusContext();
     QCOMPARE(tabs->currentIndex(), 0);
+}
+
+void TestTopicPage::layoutAdaptsToAvailableSize() {
+    QVERIFY(m_database.insertTopic(QStringLiteral("topic-1"), QStringLiteral("Research")));
+    TopicPage page(&m_database, &m_settings);
+    QVERIFY(page.setTopic(QStringLiteral("topic-1")));
+    auto *scrollArea = page.findChild<QScrollArea *>(QStringLiteral("topicScrollArea"));
+    auto *content = page.findChild<QWidget *>(QStringLiteral("topicContent"));
+    auto *tabs = page.findChild<QTabWidget *>(QStringLiteral("topicTabs"));
+    auto *context = page.findChild<QPlainTextEdit *>(QStringLiteral("topicContextEdit"));
+    auto *files = page.findChild<QListWidget *>(QStringLiteral("topicFilesList"));
+    auto *directories = page.findChild<QTableWidget *>(QStringLiteral("topicDirectoriesTable"));
+    auto *fileButtons = page.findChild<QBoxLayout *>(QStringLiteral("topicFileButtonsLayout"));
+    auto *directoryButtons =
+        page.findChild<QBoxLayout *>(QStringLiteral("topicDirectoryButtonsLayout"));
+    auto *chatButtons = page.findChild<QBoxLayout *>(QStringLiteral("topicChatButtonsLayout"));
+    QVERIFY(scrollArea);
+    QVERIFY(content);
+    QVERIFY(tabs);
+    QVERIFY(context);
+    QVERIFY(files);
+    QVERIFY(directories);
+    QVERIFY(fileButtons);
+    QVERIFY(directoryButtons);
+    QVERIFY(chatButtons);
+    QCOMPARE(scrollArea->horizontalScrollBarPolicy(), Qt::ScrollBarAlwaysOff);
+    QCOMPARE(context->maximumHeight(), QWIDGETSIZE_MAX);
+    QCOMPARE(files->maximumHeight(), QWIDGETSIZE_MAX);
+    QCOMPARE(directories->maximumHeight(), QWIDGETSIZE_MAX);
+
+    page.resize(900, 700);
+    page.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&page));
+    QCOMPARE(fileButtons->direction(), QBoxLayout::LeftToRight);
+    QCOMPARE(directoryButtons->direction(), QBoxLayout::LeftToRight);
+    QCOMPARE(chatButtons->direction(), QBoxLayout::LeftToRight);
+    const int initialContextHeight = context->height();
+    page.resize(900, 950);
+    QVERIFY(QTest::qWaitFor(
+        [context, initialContextHeight]() { return context->height() > initialContextHeight; },
+        1000));
+
+    tabs->setCurrentIndex(1);
+    QTest::qWait(0);
+    const int initialFilesHeight = files->height();
+    const int initialDirectoriesHeight = directories->height();
+    page.resize(900, 1100);
+    QVERIFY(QTest::qWaitFor(
+        [files, directories, initialFilesHeight, initialDirectoriesHeight]() {
+            return files->height() > initialFilesHeight &&
+                   directories->height() > initialDirectoriesHeight;
+        },
+        1000));
+
+    page.resize(360, 640);
+    QVERIFY(QTest::qWaitFor(
+        [fileButtons, directoryButtons, chatButtons]() {
+            return fileButtons->direction() == QBoxLayout::TopToBottom &&
+                   directoryButtons->direction() == QBoxLayout::TopToBottom &&
+                   chatButtons->direction() == QBoxLayout::TopToBottom;
+        },
+        1000));
+    QTest::qWait(0);
+    QVERIFY(content->width() <= scrollArea->viewport()->width());
+
+    page.resize(900, 700);
+    QVERIFY(QTest::qWaitFor(
+        [fileButtons, directoryButtons, chatButtons]() {
+            return fileButtons->direction() == QBoxLayout::LeftToRight &&
+                   directoryButtons->direction() == QBoxLayout::LeftToRight &&
+                   chatButtons->direction() == QBoxLayout::LeftToRight;
+        },
+        1000));
 }
 
 void TestTopicPage::switchingTopicsSavesContextAndReloadsAttachments() {

@@ -7,10 +7,11 @@
 #include "core/textextractor.h"
 
 #include <QAbstractItemView>
+#include <QBoxLayout>
 #include <QDir>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QListWidget>
@@ -19,6 +20,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSet>
+#include <QSizePolicy>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -33,6 +35,7 @@ constexpr int kMaxTopicAttachments = 50;
 constexpr int kDocumentThumbRenderSize = 256;
 constexpr int kContextTabIndex = 0;
 constexpr int kChatsTabIndex = 2;
+constexpr int kNarrowLayoutWidth = 520;
 
 bool fail(QString *error, const QString &message) {
     if (error)
@@ -55,10 +58,14 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
     : QWidget(parent), m_database(database), m_settings(settings) {
     setObjectName(QStringLiteral("topicPage"));
     auto *outerLayout = new QVBoxLayout(this);
-    auto *scrollArea = new QScrollArea(this);
-    scrollArea->setWidgetResizable(true);
-    scrollArea->setFrameShape(QFrame::NoFrame);
-    auto *content = new QWidget(scrollArea);
+    m_scrollArea = new QScrollArea(this);
+    m_scrollArea->setObjectName(QStringLiteral("topicScrollArea"));
+    m_scrollArea->setWidgetResizable(true);
+    m_scrollArea->setFrameShape(QFrame::NoFrame);
+    m_scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *content = new QWidget(m_scrollArea);
+    content->setObjectName(QStringLiteral("topicContent"));
+    content->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     auto *layout = new QVBoxLayout(content);
     layout->setContentsMargins(16, 16, 16, 16);
     layout->setSpacing(8);
@@ -74,7 +81,8 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
 
     m_tabs = new QTabWidget(content);
     m_tabs->setObjectName(QStringLiteral("topicTabs"));
-    layout->addWidget(m_tabs);
+    m_tabs->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
+    layout->addWidget(m_tabs, 1);
 
     auto *contextTab = new QWidget(m_tabs);
     contextTab->setObjectName(QStringLiteral("topicContextTab"));
@@ -85,8 +93,8 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
     m_contextEdit->setPlaceholderText(
         tr("Information that should apply to every chat in this topic…"));
     m_contextEdit->setMinimumHeight(90);
-    m_contextEdit->setMaximumHeight(160);
-    contextLayout->addWidget(m_contextEdit);
+    m_contextEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    contextLayout->addWidget(m_contextEdit, 1);
     m_saveContextButton = new QPushButton(tr("Save context"), contextTab);
     m_saveContextButton->setObjectName(QStringLiteral("topicSaveContextButton"));
     contextLayout->addWidget(m_saveContextButton, 0, Qt::AlignRight);
@@ -95,7 +103,6 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
         if (!saveContext(&error))
             showError(error);
     });
-    contextLayout->addStretch();
 
     auto *filesDirectoriesTab = new QWidget(m_tabs);
     filesDirectoriesTab->setObjectName(QStringLiteral("topicFilesDirectoriesTab"));
@@ -106,9 +113,11 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
     m_filesList->setObjectName(QStringLiteral("topicFilesList"));
     m_filesList->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_filesList->setMinimumHeight(70);
-    m_filesList->setMaximumHeight(140);
-    filesDirectoriesLayout->addWidget(m_filesList);
-    auto *fileButtons = new QHBoxLayout();
+    m_filesList->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
+    filesDirectoriesLayout->addWidget(m_filesList, 1);
+    auto *fileButtons = new QBoxLayout(QBoxLayout::LeftToRight);
+    fileButtons->setObjectName(QStringLiteral("topicFileButtonsLayout"));
+    m_buttonLayouts.push_back(fileButtons);
     auto *addFilesButton = new QPushButton(tr("Add files…"), filesDirectoriesTab);
     addFilesButton->setObjectName(QStringLiteral("topicAddFilesButton"));
     m_removeFilesButton = new QPushButton(tr("Remove selected"), filesDirectoriesTab);
@@ -136,9 +145,11 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
     m_directoriesTable->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     m_directoriesTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     m_directoriesTable->setMinimumHeight(140);
-    m_directoriesTable->setMaximumHeight(240);
-    filesDirectoriesLayout->addWidget(m_directoriesTable);
-    auto *directoryButtons = new QHBoxLayout();
+    m_directoriesTable->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
+    filesDirectoriesLayout->addWidget(m_directoriesTable, 2);
+    auto *directoryButtons = new QBoxLayout(QBoxLayout::LeftToRight);
+    directoryButtons->setObjectName(QStringLiteral("topicDirectoryButtonsLayout"));
+    m_buttonLayouts.push_back(directoryButtons);
     auto *addDirectoryButton = new QPushButton(tr("Add directory…"), filesDirectoriesTab);
     addDirectoryButton->setObjectName(QStringLiteral("topicAddDirectoryButton"));
     m_removeDirectoriesButton = new QPushButton(tr("Remove selected"), filesDirectoriesTab);
@@ -171,7 +182,6 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
         connect(m_settings, &BuiltinSettings::changed, this,
                 [this] { updateDirectoryPermissions(); });
     }
-    filesDirectoriesLayout->addStretch();
 
     auto *chatsTab = new QWidget(m_tabs);
     chatsTab->setObjectName(QStringLiteral("topicChatsTab"));
@@ -187,8 +197,11 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
     m_chatsList->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_chatsList->setAlternatingRowColors(true);
     m_chatsList->setMinimumHeight(160);
-    chatsLayout->addWidget(m_chatsList);
-    auto *chatButtons = new QHBoxLayout();
+    m_chatsList->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
+    chatsLayout->addWidget(m_chatsList, 1);
+    auto *chatButtons = new QBoxLayout(QBoxLayout::LeftToRight);
+    chatButtons->setObjectName(QStringLiteral("topicChatButtonsLayout"));
+    m_buttonLayouts.push_back(chatButtons);
     m_openChatButton = new QPushButton(tr("Open selected"), chatsTab);
     m_openChatButton->setObjectName(QStringLiteral("topicOpenChatButton"));
     m_newChatButton = new QPushButton(tr("New Chat"), chatsTab);
@@ -208,12 +221,28 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
         m_chatsList->setCurrentItem(item);
         openSelectedChat();
     });
-    chatsLayout->addStretch();
 
-    layout->addStretch();
-    scrollArea->setWidget(content);
-    outerLayout->addWidget(scrollArea);
+    m_scrollArea->setWidget(content);
+    outerLayout->addWidget(m_scrollArea, 1);
+    m_scrollArea->viewport()->installEventFilter(this);
+    updateResponsiveLayout(m_scrollArea->viewport()->width());
     clearTopic();
+}
+
+void TopicPage::updateResponsiveLayout(int availableWidth) {
+    const QBoxLayout::Direction direction =
+        availableWidth > 0 && availableWidth < kNarrowLayoutWidth ? QBoxLayout::TopToBottom
+                                                                  : QBoxLayout::LeftToRight;
+    for (QBoxLayout *layout : m_buttonLayouts) {
+        if (layout->direction() != direction)
+            layout->setDirection(direction);
+    }
+}
+
+bool TopicPage::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == m_scrollArea->viewport() && event->type() == QEvent::Resize)
+        updateResponsiveLayout(m_scrollArea->viewport()->width());
+    return QWidget::eventFilter(watched, event);
 }
 
 bool TopicPage::setTopic(const QString &topicId, QString *error) {

@@ -9,10 +9,13 @@
 #include <QVector>
 #include <QWidget>
 
+class QBoxLayout;
+class QEvent;
 class QLabel;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
+class QScrollArea;
 class QTableWidget;
 class QTabWidget;
 
@@ -50,8 +53,12 @@ signals:
     void chatOpenRequested(const QUuid &id);
     void newChatRequested(const QString &topicId);
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     void clearTopic();
+    void updateResponsiveLayout(int availableWidth);
     void rebuildFileList();
     void rebuildDirectoryTable();
     void rebuildChatList();
@@ -70,7 +77,9 @@ private:
     const BuiltinSettings *m_settings;
     QString m_topicId;
     QLabel *m_titleLabel = nullptr;
+    QScrollArea *m_scrollArea = nullptr;
     QTabWidget *m_tabs = nullptr;
+    QVector<QBoxLayout *> m_buttonLayouts;
     QPlainTextEdit *m_contextEdit = nullptr;
     QPushButton *m_saveContextButton = nullptr;
     QListWidget *m_filesList = nullptr;
