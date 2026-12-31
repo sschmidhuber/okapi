@@ -2,6 +2,7 @@
 
 #include "core/builtinsettings.h"
 
+#include <QApplication>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -168,5 +169,11 @@ void TestTopicPage::switchingTopicsSavesContextAndReloadsAttachments() {
     QVERIFY(!page.isEnabled());
 }
 
-QTEST_MAIN(TestTopicPage)
+int main(int argc, char *argv[]) {
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    TestTopicPage test;
+    return QTest::qExec(&test, argc, argv);
+}
+
 #include "tst_topicpage.moc"
