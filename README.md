@@ -224,7 +224,10 @@ attachments; their extracted text, thumbnails, and image data are stored as
 snapshots in the SQLite database. Topic data is loaded on demand, not while
 the application starts. Creating a topic opens a full dialog for its name,
 context, files, and directories; cancelling the dialog does not create a
-database row.
+database row. The page is organized into **Context**, **Files and Directories**,
+and **Chats** tabs. The Chats tab lists the topic's current chats, opens the
+selected chat, and starts a new chat in the topic. It is disabled in the
+new-topic dialog until the topic has been created.
 
 Files and directories must be inside the read or read/write directories
 configured under **Settings → Tools → Built-in** when they are added. Directory

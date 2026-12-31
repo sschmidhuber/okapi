@@ -9,6 +9,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -55,6 +56,13 @@ void TestTopicDialog::collectsCompleteDraftWithoutPersisting() {
     QVERIFY(page);
     QVERIFY(page->isEnabled());
     QVERIFY(page->topicId().isEmpty());
+    auto *tabs = dialog.findChild<QTabWidget *>(QStringLiteral("topicTabs"));
+    auto *newChat = dialog.findChild<QPushButton *>(QStringLiteral("topicNewChatButton"));
+    QVERIFY(tabs);
+    QVERIFY(newChat);
+    QCOMPARE(tabs->count(), 3);
+    QVERIFY(!tabs->isTabEnabled(2));
+    QVERIFY(!newChat->isEnabled());
     name->setText(QStringLiteral("  Research  "));
     dialog.findChild<QPlainTextEdit *>(QStringLiteral("topicContextEdit"))
         ->setPlainText(QStringLiteral("Dialog context"));

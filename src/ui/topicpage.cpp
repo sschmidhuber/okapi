@@ -1,6 +1,7 @@
 #include "ui/topicpage.h"
 
 #include "core/builtinsettings.h"
+#include "core/chatsession.h"
 #include "core/fileaccess.h"
 #include "core/filepreview.h"
 #include "core/textextractor.h"
@@ -18,6 +19,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSet>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -29,6 +31,8 @@ namespace {
 
 constexpr int kMaxTopicAttachments = 50;
 constexpr int kDocumentThumbRenderSize = 256;
+constexpr int kContextTabIndex = 0;
+constexpr int kChatsTabIndex = 2;
 
 bool fail(QString *error, const QString &message) {
     if (error)
@@ -68,46 +72,58 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
     m_titleLabel->setFont(titleFont);
     layout->addWidget(m_titleLabel);
 
-    layout->addWidget(new QLabel(tr("Context"), content));
-    m_contextEdit = new QPlainTextEdit(content);
+    m_tabs = new QTabWidget(content);
+    m_tabs->setObjectName(QStringLiteral("topicTabs"));
+    layout->addWidget(m_tabs);
+
+    auto *contextTab = new QWidget(m_tabs);
+    contextTab->setObjectName(QStringLiteral("topicContextTab"));
+    auto *contextLayout = new QVBoxLayout(contextTab);
+    m_tabs->addTab(contextTab, tr("Context"));
+    m_contextEdit = new QPlainTextEdit(contextTab);
     m_contextEdit->setObjectName(QStringLiteral("topicContextEdit"));
     m_contextEdit->setPlaceholderText(
         tr("Information that should apply to every chat in this topic…"));
     m_contextEdit->setMinimumHeight(90);
     m_contextEdit->setMaximumHeight(160);
-    layout->addWidget(m_contextEdit);
-    m_saveContextButton = new QPushButton(tr("Save context"), content);
+    contextLayout->addWidget(m_contextEdit);
+    m_saveContextButton = new QPushButton(tr("Save context"), contextTab);
     m_saveContextButton->setObjectName(QStringLiteral("topicSaveContextButton"));
-    layout->addWidget(m_saveContextButton, 0, Qt::AlignRight);
+    contextLayout->addWidget(m_saveContextButton, 0, Qt::AlignRight);
     connect(m_saveContextButton, &QPushButton::clicked, this, [this]() {
         QString error;
         if (!saveContext(&error))
             showError(error);
     });
+    contextLayout->addStretch();
 
-    layout->addWidget(new QLabel(tr("Files"), content));
-    m_filesList = new QListWidget(content);
+    auto *filesDirectoriesTab = new QWidget(m_tabs);
+    filesDirectoriesTab->setObjectName(QStringLiteral("topicFilesDirectoriesTab"));
+    auto *filesDirectoriesLayout = new QVBoxLayout(filesDirectoriesTab);
+    m_tabs->addTab(filesDirectoriesTab, tr("Files and Directories"));
+    filesDirectoriesLayout->addWidget(new QLabel(tr("Files"), filesDirectoriesTab));
+    m_filesList = new QListWidget(filesDirectoriesTab);
     m_filesList->setObjectName(QStringLiteral("topicFilesList"));
     m_filesList->setSelectionMode(QAbstractItemView::ExtendedSelection);
     m_filesList->setMinimumHeight(70);
     m_filesList->setMaximumHeight(140);
-    layout->addWidget(m_filesList);
+    filesDirectoriesLayout->addWidget(m_filesList);
     auto *fileButtons = new QHBoxLayout();
-    auto *addFilesButton = new QPushButton(tr("Add files…"), content);
+    auto *addFilesButton = new QPushButton(tr("Add files…"), filesDirectoriesTab);
     addFilesButton->setObjectName(QStringLiteral("topicAddFilesButton"));
-    m_removeFilesButton = new QPushButton(tr("Remove selected"), content);
+    m_removeFilesButton = new QPushButton(tr("Remove selected"), filesDirectoriesTab);
     m_removeFilesButton->setObjectName(QStringLiteral("topicRemoveFilesButton"));
     fileButtons->addWidget(addFilesButton);
     fileButtons->addWidget(m_removeFilesButton);
     fileButtons->addStretch();
-    layout->addLayout(fileButtons);
+    filesDirectoriesLayout->addLayout(fileButtons);
     connect(addFilesButton, &QPushButton::clicked, this, &TopicPage::chooseFiles);
     connect(m_removeFilesButton, &QPushButton::clicked, this, &TopicPage::removeSelectedFiles);
     connect(m_filesList, &QListWidget::itemSelectionChanged, this,
             [this]() { m_removeFilesButton->setEnabled(!m_filesList->selectedItems().isEmpty()); });
 
-    layout->addWidget(new QLabel(tr("Directories"), content));
-    m_directoriesTable = new QTableWidget(0, 3, content);
+    filesDirectoriesLayout->addWidget(new QLabel(tr("Directories"), filesDirectoriesTab));
+    m_directoriesTable = new QTableWidget(0, 3, filesDirectoriesTab);
     m_directoriesTable->setObjectName(QStringLiteral("topicDirectoriesTable"));
     m_directoriesTable->setHorizontalHeaderLabels({tr("Path"), tr("Hint"), tr("Permissions")});
     m_directoriesTable->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -121,16 +137,16 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
     m_directoriesTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     m_directoriesTable->setMinimumHeight(140);
     m_directoriesTable->setMaximumHeight(240);
-    layout->addWidget(m_directoriesTable);
+    filesDirectoriesLayout->addWidget(m_directoriesTable);
     auto *directoryButtons = new QHBoxLayout();
-    auto *addDirectoryButton = new QPushButton(tr("Add directory…"), content);
+    auto *addDirectoryButton = new QPushButton(tr("Add directory…"), filesDirectoriesTab);
     addDirectoryButton->setObjectName(QStringLiteral("topicAddDirectoryButton"));
-    m_removeDirectoriesButton = new QPushButton(tr("Remove selected"), content);
+    m_removeDirectoriesButton = new QPushButton(tr("Remove selected"), filesDirectoriesTab);
     m_removeDirectoriesButton->setObjectName(QStringLiteral("topicRemoveDirectoriesButton"));
     directoryButtons->addWidget(addDirectoryButton);
     directoryButtons->addWidget(m_removeDirectoriesButton);
     directoryButtons->addStretch();
-    layout->addLayout(directoryButtons);
+    filesDirectoriesLayout->addLayout(directoryButtons);
     connect(addDirectoryButton, &QPushButton::clicked, this, &TopicPage::chooseDirectory);
     connect(m_removeDirectoriesButton, &QPushButton::clicked, this,
             &TopicPage::removeSelectedDirectories);
@@ -155,6 +171,44 @@ TopicPage::TopicPage(ChatDatabase *database, const BuiltinSettings *settings, QW
         connect(m_settings, &BuiltinSettings::changed, this,
                 [this] { updateDirectoryPermissions(); });
     }
+    filesDirectoriesLayout->addStretch();
+
+    auto *chatsTab = new QWidget(m_tabs);
+    chatsTab->setObjectName(QStringLiteral("topicChatsTab"));
+    auto *chatsLayout = new QVBoxLayout(chatsTab);
+    m_tabs->addTab(chatsTab, tr("Chats"));
+    m_chatsEmptyLabel = new QLabel(tr("No chats in this topic yet."), chatsTab);
+    m_chatsEmptyLabel->setObjectName(QStringLiteral("topicChatsEmptyLabel"));
+    m_chatsEmptyLabel->setWordWrap(true);
+    chatsLayout->addWidget(m_chatsEmptyLabel);
+    m_chatsList = new QListWidget(chatsTab);
+    m_chatsList->setObjectName(QStringLiteral("topicChatsList"));
+    m_chatsList->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_chatsList->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_chatsList->setAlternatingRowColors(true);
+    m_chatsList->setMinimumHeight(160);
+    chatsLayout->addWidget(m_chatsList);
+    auto *chatButtons = new QHBoxLayout();
+    m_openChatButton = new QPushButton(tr("Open selected"), chatsTab);
+    m_openChatButton->setObjectName(QStringLiteral("topicOpenChatButton"));
+    m_newChatButton = new QPushButton(tr("New Chat"), chatsTab);
+    m_newChatButton->setObjectName(QStringLiteral("topicNewChatButton"));
+    chatButtons->addWidget(m_openChatButton);
+    chatButtons->addWidget(m_newChatButton);
+    chatButtons->addStretch();
+    chatsLayout->addLayout(chatButtons);
+    connect(m_openChatButton, &QPushButton::clicked, this, &TopicPage::openSelectedChat);
+    connect(m_newChatButton, &QPushButton::clicked, this, [this] {
+        if (!m_topicId.isEmpty())
+            emit newChatRequested(m_topicId);
+    });
+    connect(m_chatsList, &QListWidget::itemSelectionChanged, this,
+            [this] { m_openChatButton->setEnabled(m_chatsList->currentItem() != nullptr); });
+    connect(m_chatsList, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) {
+        m_chatsList->setCurrentItem(item);
+        openSelectedChat();
+    });
+    chatsLayout->addStretch();
 
     layout->addStretch();
     scrollArea->setWidget(content);
@@ -191,8 +245,10 @@ bool TopicPage::setTopic(const QString &topicId, QString *error) {
     m_saveContextButton->show();
     m_titleLabel->setText(topic->name);
     m_contextEdit->setPlainText(topic->context);
+    m_tabs->setTabEnabled(kChatsTabIndex, true);
     rebuildFileList();
     rebuildDirectoryTable();
+    rebuildChatList();
     setEnabled(true);
     return true;
 }
@@ -202,7 +258,15 @@ void TopicPage::startDraft() {
     m_draftMode = true;
     m_titleLabel->hide();
     m_saveContextButton->hide();
+    m_tabs->setTabEnabled(kChatsTabIndex, false);
+    m_tabs->setCurrentIndex(kContextTabIndex);
+    rebuildChatList();
     setEnabled(true);
+}
+
+void TopicPage::setSessions(const QVector<ChatSession *> &sessions) {
+    m_sessions = sessions;
+    rebuildChatList();
 }
 
 void TopicPage::setTopicName(const QString &name) {
@@ -210,6 +274,7 @@ void TopicPage::setTopicName(const QString &name) {
 }
 
 void TopicPage::focusContext() {
+    m_tabs->setCurrentIndex(kContextTabIndex);
     m_contextEdit->setFocus();
 }
 
@@ -227,8 +292,10 @@ void TopicPage::clearTopic() {
     m_saveContextButton->show();
     m_titleLabel->clear();
     m_contextEdit->clear();
+    m_tabs->setCurrentIndex(kContextTabIndex);
     rebuildFileList();
     rebuildDirectoryTable();
+    rebuildChatList();
     setEnabled(false);
 }
 
@@ -431,6 +498,40 @@ void TopicPage::updateDirectoryPermissions() {
             item->setText(tr("No access"));
         item->setToolTip(tr("Current access configured under Settings → Tools → Built-in"));
     }
+}
+
+void TopicPage::rebuildChatList() {
+    QVector<ChatSession *> chats;
+    if (!m_topicId.isEmpty()) {
+        for (ChatSession *session : m_sessions) {
+            if (session && session->topicId() == m_topicId && !session->deletedAt().isValid())
+                chats.push_back(session);
+        }
+    }
+    std::ranges::sort(chats, [](const ChatSession *a, const ChatSession *b) {
+        return a->lastActivityAt() > b->lastActivityAt();
+    });
+
+    m_chatsList->clear();
+    for (const ChatSession *session : chats) {
+        auto *item = new QListWidgetItem(session->title(), m_chatsList);
+        item->setData(Qt::UserRole, session->id().toString(QUuid::WithoutBraces));
+        item->setToolTip(session->lastActivityAt().toString(Qt::ISODate));
+    }
+    const bool hasChats = !chats.isEmpty();
+    m_chatsEmptyLabel->setVisible(!hasChats);
+    m_chatsList->setVisible(hasChats);
+    m_openChatButton->setEnabled(false);
+    m_newChatButton->setEnabled(!m_draftMode && !m_topicId.isEmpty());
+}
+
+void TopicPage::openSelectedChat() {
+    const QListWidgetItem *item = m_chatsList->currentItem();
+    if (!item)
+        return;
+    const QUuid id(item->data(Qt::UserRole).toString());
+    if (!id.isNull())
+        emit chatOpenRequested(id);
 }
 
 void TopicPage::removeSelectedFiles() {

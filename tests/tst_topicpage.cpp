@@ -1,6 +1,7 @@
 #include "ui/topicpage.h"
 
 #include "core/builtinsettings.h"
+#include "core/chatsession.h"
 
 #include <QApplication>
 #include <QFile>
@@ -10,6 +11,8 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSignalSpy>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -36,6 +39,7 @@ private slots:
     void filesAreSnapshotsAndPermissionsAreEnforced();
     void draftKeepsChangesInMemory();
     void directoryPermissionsAreReadOnlyAndUpdate();
+    void tabsOrganizeContextFilesAndChats();
     void switchingTopicsSavesContextAndReloadsAttachments();
 
 private:
@@ -195,6 +199,77 @@ void TestTopicPage::directoryPermissionsAreReadOnlyAndUpdate() {
     QCOMPARE(table->item(1, 2)->text(), QStringLiteral("No access"));
     m_settings.setReadWriteDirectories({});
     QCOMPARE(table->item(0, 2)->text(), QStringLiteral("No access"));
+}
+
+void TestTopicPage::tabsOrganizeContextFilesAndChats() {
+    QVERIFY(m_database.insertTopic(QStringLiteral("topic-1"), QStringLiteral("First topic")));
+    QVERIFY(m_database.insertTopic(QStringLiteral("topic-2"), QStringLiteral("Second topic")));
+    const QDateTime now = QDateTime::currentDateTime();
+    ChatSession first(QStringLiteral("First chat"), QStringLiteral("backend"));
+    ChatSession second(QStringLiteral("Second chat"), QStringLiteral("backend"));
+    ChatSession other(QStringLiteral("Other chat"), QStringLiteral("backend"));
+    ChatSession deleted(QStringLiteral("Deleted chat"), QStringLiteral("backend"));
+    first.setTopicId(QStringLiteral("topic-1"));
+    second.setTopicId(QStringLiteral("topic-1"));
+    other.setTopicId(QStringLiteral("topic-2"));
+    deleted.setTopicId(QStringLiteral("topic-1"));
+    first.setLastActivityAt(now.addSecs(-60));
+    second.setLastActivityAt(now);
+    other.setLastActivityAt(now.addSecs(120));
+    deleted.setLastActivityAt(now.addSecs(60));
+    deleted.setDeletedAt(now);
+
+    TopicPage page(&m_database, &m_settings);
+    page.setSessions({&first, &second, &other, &deleted});
+    QVERIFY(page.setTopic(QStringLiteral("topic-1")));
+    auto *tabs = page.findChild<QTabWidget *>(QStringLiteral("topicTabs"));
+    QVERIFY(tabs);
+    QCOMPARE(tabs->count(), 3);
+    QCOMPARE(tabs->tabText(0), QStringLiteral("Context"));
+    QCOMPARE(tabs->tabText(1), QStringLiteral("Files and Directories"));
+    QCOMPARE(tabs->tabText(2), QStringLiteral("Chats"));
+    QCOMPARE(tabs->widget(0)->objectName(), QStringLiteral("topicContextTab"));
+    QCOMPARE(tabs->widget(1)->objectName(), QStringLiteral("topicFilesDirectoriesTab"));
+    QCOMPARE(tabs->widget(2)->objectName(), QStringLiteral("topicChatsTab"));
+
+    auto *chats = page.findChild<QListWidget *>(QStringLiteral("topicChatsList"));
+    auto *empty = page.findChild<QLabel *>(QStringLiteral("topicChatsEmptyLabel"));
+    auto *open = page.findChild<QPushButton *>(QStringLiteral("topicOpenChatButton"));
+    auto *newChat = page.findChild<QPushButton *>(QStringLiteral("topicNewChatButton"));
+    QVERIFY(chats);
+    QVERIFY(empty);
+    QVERIFY(open);
+    QVERIFY(newChat);
+    QCOMPARE(chats->count(), 2);
+    QCOMPARE(chats->item(0)->text(), QStringLiteral("Second chat"));
+    QCOMPARE(chats->item(1)->text(), QStringLiteral("First chat"));
+    QVERIFY(empty->isHidden());
+    QVERIFY(!chats->isHidden());
+    QVERIFY(newChat->isEnabled());
+
+    tabs->setCurrentIndex(2);
+    chats->setCurrentRow(1);
+    QVERIFY(open->isEnabled());
+    QSignalSpy openSpy(&page, &TopicPage::chatOpenRequested);
+    open->click();
+    QCOMPARE(openSpy.count(), 1);
+    QCOMPARE(openSpy.takeFirst().at(0).value<QUuid>(), first.id());
+    QSignalSpy newChatSpy(&page, &TopicPage::newChatRequested);
+    newChat->click();
+    QCOMPARE(newChatSpy.count(), 1);
+    QCOMPARE(newChatSpy.takeFirst().at(0).toString(), QStringLiteral("topic-1"));
+
+    page.startDraft();
+    QVERIFY(!tabs->isTabEnabled(2));
+    QVERIFY(!newChat->isEnabled());
+    QCOMPARE(chats->count(), 0);
+    QVERIFY(!empty->isHidden());
+    QCOMPARE(tabs->currentIndex(), 0);
+    QVERIFY(page.setTopic(QStringLiteral("topic-1")));
+    QVERIFY(tabs->isTabEnabled(2));
+    QCOMPARE(chats->count(), 2);
+    page.focusContext();
+    QCOMPARE(tabs->currentIndex(), 0);
 }
 
 void TestTopicPage::switchingTopicsSavesContextAndReloadsAttachments() {

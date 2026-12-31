@@ -14,10 +14,12 @@ class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
 class QTableWidget;
+class QTabWidget;
 
 namespace okapi {
 
 class BuiltinSettings;
+class ChatSession;
 
 class TopicPage : public QWidget {
     Q_OBJECT
@@ -28,6 +30,7 @@ public:
 
     bool setTopic(const QString &topicId, QString *error = nullptr);
     void startDraft();
+    void setSessions(const QVector<ChatSession *> &sessions);
     void setTopicName(const QString &name);
     void focusContext();
     [[nodiscard]] QString topicId() const { return m_topicId; }
@@ -43,16 +46,22 @@ public:
     [[nodiscard]] const QVector<FileAttachment> &files() const { return m_files; }
     [[nodiscard]] const QVector<TopicDirectory> &directories() const { return m_directories; }
 
+signals:
+    void chatOpenRequested(const QUuid &id);
+    void newChatRequested(const QString &topicId);
+
 private:
     void clearTopic();
     void rebuildFileList();
     void rebuildDirectoryTable();
+    void rebuildChatList();
     void updateDirectoryPermissions();
     bool replaceAttachments(const QVector<ImageAttachment> &images,
                             const QVector<FileAttachment> &files, QString *error);
     bool replaceDirectories(const QVector<TopicDirectory> &directories, QString *error);
     void removeSelectedFiles();
     void removeSelectedDirectories();
+    void openSelectedChat();
     void chooseFiles();
     void chooseDirectory();
     void showError(const QString &error);
@@ -61,12 +70,18 @@ private:
     const BuiltinSettings *m_settings;
     QString m_topicId;
     QLabel *m_titleLabel = nullptr;
+    QTabWidget *m_tabs = nullptr;
     QPlainTextEdit *m_contextEdit = nullptr;
     QPushButton *m_saveContextButton = nullptr;
     QListWidget *m_filesList = nullptr;
     QPushButton *m_removeFilesButton = nullptr;
     QTableWidget *m_directoriesTable = nullptr;
     QPushButton *m_removeDirectoriesButton = nullptr;
+    QListWidget *m_chatsList = nullptr;
+    QLabel *m_chatsEmptyLabel = nullptr;
+    QPushButton *m_openChatButton = nullptr;
+    QPushButton *m_newChatButton = nullptr;
+    QVector<ChatSession *> m_sessions;
     QVector<ImageAttachment> m_images;
     QVector<FileAttachment> m_files;
     QVector<TopicDirectory> m_directories;

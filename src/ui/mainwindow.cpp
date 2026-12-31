@@ -537,6 +537,8 @@ void MainWindow::setupConnections() {
     connect(m_sidebar, &Sidebar::topicNewChatRequested, this, &MainWindow::onTopicNewChatRequested);
     connect(m_sidebar, &Sidebar::topicRenameRequested, this, &MainWindow::onTopicRenameRequested);
     connect(m_sidebar, &Sidebar::topicDeleteRequested, this, &MainWindow::onTopicDeleteRequested);
+    connect(m_topicPage, &TopicPage::chatOpenRequested, this, &MainWindow::onSessionSelected);
+    connect(m_topicPage, &TopicPage::newChatRequested, this, &MainWindow::onTopicNewChatRequested);
     connect(m_sidebar, &Sidebar::searchTextChanged, this, &MainWindow::onSidebarSearchChanged);
     connect(m_composer, &Composer::sendRequested, this,
             [this](const QString &text, const QVector<ImageAttachment> &images,
@@ -2025,6 +2027,8 @@ void MainWindow::refreshSidebar() {
     std::ranges::sort(m_sessions, [](const ChatSession *a, const ChatSession *b) {
         return a->lastActivityAt() > b->lastActivityAt();
     });
+    if (m_topicPage)
+        m_topicPage->setSessions(m_sessions);
     // Sessions first: setTopics() also rebuilds the tree, and the sidebar's
     // stored session list must be up to date by then (a session may have
     // been deleted just before this call). Topics are plain values, so a

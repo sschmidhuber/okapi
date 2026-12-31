@@ -253,6 +253,7 @@ private slots:
     void topicCreateRenameDeleteInSidebar();
     void topicPageSelectionAndNewChatInheritance();
     void topicDialogDataPersistsAndContextMenuChatUsesTarget();
+    void topicChatsTabOpensChatsAndStartsNewChat();
     void topicContextIsInjectedIntoGuiModelCalls();
     void topicAssignmentIsPersisted();
     void moveChatToTopicAndRemoveFromTopic();
@@ -2213,6 +2214,51 @@ void TestMainWindow::topicDialogDataPersistsAndContextMenuChatUsesTarget() {
 
     window.deleteTopicForTest(other);
     window.deleteTopicForTest(target);
+}
+
+void TestMainWindow::topicChatsTabOpensChatsAndStartsNewChat() {
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const QString topicId = window.createTopicForTest(QStringLiteral("Target"));
+    const QString other = window.createTopicForTest(QStringLiteral("Other"));
+    QVERIFY(!topicId.isEmpty());
+    QVERIFY(!other.isEmpty());
+    window.startNewChatInTopicForTest(topicId);
+    ChatSession *existing = window.currentSession();
+    QVERIFY(existing);
+
+    window.selectTopicForTest(other);
+    window.selectTopicForTest(topicId);
+    auto *page = window.topicPageForTest();
+    auto *tabs = page->findChild<QTabWidget *>(QStringLiteral("topicTabs"));
+    auto *chats = page->findChild<QListWidget *>(QStringLiteral("topicChatsList"));
+    auto *open = page->findChild<QPushButton *>(QStringLiteral("topicOpenChatButton"));
+    auto *newChat = page->findChild<QPushButton *>(QStringLiteral("topicNewChatButton"));
+    QVERIFY(tabs);
+    QVERIFY(chats);
+    QVERIFY(open);
+    QVERIFY(newChat);
+    QCOMPARE(chats->count(), 1);
+    QCOMPARE(QUuid(chats->item(0)->data(Qt::UserRole).toString()), existing->id());
+
+    tabs->setCurrentIndex(2);
+    chats->setCurrentRow(0);
+    open->click();
+    QCOMPARE(window.currentSession()->id(), existing->id());
+    QVERIFY(page->isHidden());
+
+    window.selectTopicForTest(topicId);
+    tabs->setCurrentIndex(2);
+    newChat->click();
+    ChatSession *created = window.currentSession();
+    QVERIFY(created);
+    QVERIFY(created != existing);
+    QCOMPARE(created->topicId(), topicId);
+    QVERIFY(page->isHidden());
+
+    window.deleteTopicForTest(other);
+    window.deleteTopicForTest(topicId);
 }
 
 void TestMainWindow::topicContextIsInjectedIntoGuiModelCalls() {
