@@ -207,7 +207,7 @@ are installed at build time, and picks them up as automatic dependencies.
 
 ```sh
 # Debian/Ubuntu:  sudo apt-get install build-essential cmake ninja-build \
-#     qt6-base-dev qt6-base-dev-tools qt6-linguist-tools qt6-multimedia-dev qt6-websockets-dev \
+#     qt6-base-dev qt6-base-dev-tools qt6-tools-dev qt6-multimedia-dev qt6-websockets-dev \
 #     qt6-webengine-dev qt6-webchannel-dev qt6-svg-dev libqt6sql6-sqlite \
 #     libgl-dev dpkg-dev fakeroot
 packaging/deb/build-deb.sh 0.1.0 dist            # distribution flavour

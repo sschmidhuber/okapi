@@ -25,7 +25,7 @@ void TestTranslationManager::explicitLanguageTakesPrecedence() {
 }
 
 void TestTranslationManager::managerLoadsEmbeddedCatalog() {
-    TranslationManager manager(*QCoreApplication::instance());
+    TranslationManager manager;
     QVERIFY(manager.load(QStringLiteral("de")));
     QCOMPARE(QCoreApplication::translate("okapi::SettingsDialog", "General"),
              QStringLiteral("Allgemein"));

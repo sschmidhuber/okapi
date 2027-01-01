@@ -67,7 +67,7 @@ QString UiSettings::normalizedLanguage(const QString &language) {
     if (normalized.isEmpty() || normalized.compare(QLatin1String("auto"), Qt::CaseInsensitive) == 0)
         return {};
     normalized.replace(QLatin1Char('-'), QLatin1Char('_'));
-    const QString code = normalized.section(QLatin1Char('_'), 0, 0).toLower();
+    QString code = normalized.section(QLatin1Char('_'), 0, 0).toLower();
     if (code == QLatin1String("zh"))
         return QStringLiteral("zh_CN");
     if (supportedLanguages().contains(code))

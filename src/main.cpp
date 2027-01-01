@@ -160,7 +160,7 @@ int main(int argc, char *argv[]) {
     QSettings settings(okapi::defaultConfigPath(), QSettings::IniFormat);
     okapi::UiSettings uiSettings;
     uiSettings.load(settings);
-    okapi::TranslationManager translationManager(app);
+    okapi::TranslationManager translationManager;
     translationManager.load(uiSettings.language());
     // The display name is what Qt appends to the window title when the title
     // does not already end with it (QPlatformWindow); keep it in sync with
