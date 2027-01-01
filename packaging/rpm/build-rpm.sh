@@ -16,7 +16,7 @@
 #
 # Requirements (Fedora / RHEL / openSUSE):
 #   sudo dnf install rpm-build cmake ninja-build gcc-c++ qt6-qtbase-devel \
-#     qt6-qtbase-gui qt6-qtmultimedia-devel qt6-qtwebsockets-devel \
+#     qt6-qtbase-gui qt6-qttools-devel qt6-qtmultimedia-devel qt6-qtwebsockets-devel \
 #     qt6-qtwebchannel-devel qt6-qtwebengine-devel qt6-qtsvg-devel
 #   # --bundled additionally needs:
 #   sudo dnf install patchelf poppler-cpp-devel tesseract-devel libarchive-devel

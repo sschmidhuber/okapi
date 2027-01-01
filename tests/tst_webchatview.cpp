@@ -54,6 +54,7 @@ private slots:
     void removingMessageTailAlsoRemovesWorking();
     void streamingUpdatePreservesUnchangedHistoryDom();
     void sessionBridgePassesWorkingDuration();
+    void customTranslationsApplyToWebUi();
 
 private:
     QString evalString(const QString &expression) {
@@ -319,6 +320,38 @@ void TestWebChatView::sessionBridgePassesWorkingDuration() {
             .arg(message.id.toString(QUuid::WithoutBraces));
     QTRY_VERIFY_WITH_TIMEOUT(evalString(labelExpression) == QStringLiteral("Worked for 4 seconds"),
                              10000);
+}
+
+void TestWebChatView::customTranslationsApplyToWebUi() {
+    evalString(
+        QStringLiteral("setTranslations({thinking: 'Denken', working: 'Aktiv: %1', "
+                       "workedFor: 'Arbeitsdauer: %1', second: 'Sekunde', seconds: 'Sekunden', "
+                       "minute: 'Minute', minutes: 'Minuten', moveToBottom: 'Zum Ende springen', "
+                       "copyCode: 'Code kopieren'}, 'de')"));
+    QCOMPARE(evalString(QStringLiteral("document.documentElement.lang")), QStringLiteral("de"));
+    QCOMPARE(evalString(QStringLiteral("document.getElementById('jump-btn').title")),
+             QStringLiteral("Zum Ende springen"));
+
+    evalString(QStringLiteral("setMessage('localized', 'assistant', '', true, ['phase'], true, [], "
+                              "['thinking:0'], -1, {}, -1)"));
+    QCOMPARE(evalString(QStringLiteral(
+                 "document.querySelector('#msg-localized-working .working-label').textContent")),
+             QStringLiteral("Aktiv: Denken"));
+
+    evalString(QStringLiteral(
+        "setMessage('localized', 'assistant', '```js\\nlet x = 1;\\n```', false, ['phase'], "
+        "false, [], ['thinking:0', 'text'], -1, {}, 2000)"));
+    QCOMPARE(evalString(QStringLiteral(
+                 "document.querySelector('#msg-localized-working .working-label').textContent")),
+             QStringLiteral("Arbeitsdauer: 2 Sekunden"));
+    QCOMPARE(
+        evalString(QStringLiteral("document.querySelector('#msg-localized .code-copy-btn').title")),
+        QStringLiteral("Code kopieren"));
+    QCOMPARE(
+        evalString(QStringLiteral(
+            "(() => { const button = document.querySelector('#msg-localized .code-copy-btn'); "
+            "flashCopied(button); flashCopied(button); return button.dataset.copyLabel; })()")),
+        QStringLiteral("Code kopieren"));
 }
 
 int main(int argc, char *argv[]) {

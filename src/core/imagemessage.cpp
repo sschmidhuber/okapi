@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QImageReader>
 #include <QImageWriter>
+#include <QObject>
 #include <QUuid>
 
 namespace okapi {
@@ -80,8 +81,7 @@ QStringList ImagePreprocessor::supportedSuffixes() {
 }
 
 QString ImagePreprocessor::supportedNameFilter() {
-    return QStringLiteral(
-        "Images (*.jpg *.jpeg *.png *.webp *.jxl *.avif *.tif *.tiff *.bmp *.gif)");
+    return QObject::tr("Images (*.jpg *.jpeg *.png *.webp *.jxl *.avif *.tif *.tiff *.bmp *.gif)");
 }
 
 std::optional<QString> ImagePreprocessor::sniffMimeType(const QByteArray &bytes) {

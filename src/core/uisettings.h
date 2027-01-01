@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QSettings>
+#include <QStringList>
 
 namespace okapi {
 
@@ -41,6 +42,12 @@ public:
     [[nodiscard]] static QString themeKey(Theme theme);
     [[nodiscard]] static Theme themeFromString(const QString &key);
 
+    [[nodiscard]] QString language() const { return m_language; }
+    void setLanguage(const QString &language);
+    [[nodiscard]] static const QStringList &supportedLanguages();
+    [[nodiscard]] static QString normalizedLanguage(const QString &language);
+    [[nodiscard]] static QString nativeLanguageName(const QString &language);
+
     // Whether the chat-history sidebar is shown; persisted so the state
     // survives restarts (toggled via the toolbar button or the shortcut).
     [[nodiscard]] bool sidebarVisible() const { return m_sidebarVisible; }
@@ -57,6 +64,7 @@ private:
     bool m_showThroughput = false;
     int m_composerHeight = 96;
     Theme m_theme = Theme::Auto;
+    QString m_language;
     bool m_sidebarVisible = true;
     QString m_persistPath;
     QSettings::Format m_persistFormat = QSettings::IniFormat;

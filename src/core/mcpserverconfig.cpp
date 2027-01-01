@@ -1,5 +1,7 @@
 #include "core/mcpserverconfig.h"
 
+#include <QObject>
+
 #include <algorithm>
 
 namespace okapi {
@@ -9,11 +11,11 @@ QString McpServerConfig::transportName(McpTransport transport) {
     case McpTransport::Stdio:
         return QStringLiteral("stdio");
     case McpTransport::StreamableHttp:
-        return QStringLiteral("Streamable HTTP");
+        return QObject::tr("Streamable HTTP");
     case McpTransport::HttpSse:
-        return QStringLiteral("HTTP + SSE (legacy)");
+        return QObject::tr("HTTP + SSE (legacy)");
     }
-    return QStringLiteral("unknown");
+    return QObject::tr("unknown");
 }
 
 QString McpServerConfig::transportKey(McpTransport transport) {
@@ -64,13 +66,13 @@ QStringList McpServerConfig::effectiveHeaders() const {
 QString McpServerConfig::permissionName(McpPermission permission) {
     switch (permission) {
     case McpPermission::Off:
-        return QStringLiteral("Off");
+        return QObject::tr("Off");
     case McpPermission::Ask:
-        return QStringLiteral("Ask");
+        return QObject::tr("Ask");
     case McpPermission::Allow:
-        return QStringLiteral("Allow");
+        return QObject::tr("Allow");
     }
-    return QStringLiteral("unknown");
+    return QObject::tr("unknown");
 }
 
 QString McpServerConfig::permissionKey(McpPermission permission) {

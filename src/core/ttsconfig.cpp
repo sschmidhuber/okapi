@@ -1,6 +1,7 @@
 #include "core/ttsconfig.h"
 
 #include <QHash>
+#include <QObject>
 
 namespace okapi {
 
@@ -55,19 +56,19 @@ TtsServiceKind TtsServiceConfig::kindFromString(const QString &key) {
 QString TtsServiceConfig::kindDescription(TtsServiceKind kind) {
     switch (kind) {
     case TtsServiceKind::OpenAiApi:
-        return QStringLiteral("OpenAI speech API (tts-1, tts-1-hd, gpt-4o-mini-tts, \u2026)");
+        return QObject::tr("OpenAI speech API (tts-1, tts-1-hd, gpt-4o-mini-tts, \u2026)");
     case TtsServiceKind::Groq:
-        return QStringLiteral("Groq TTS models (OpenAI-compatible speech API)");
+        return QObject::tr("Groq TTS models (OpenAI-compatible speech API)");
     case TtsServiceKind::Mistral:
-        return QStringLiteral("Mistral AI speech API (Voxtral TTS 3; voice = voice ID, "
-                              "e.g. gb_jane_neutral, voice_478; pace via [pace=...] input tags)");
+        return QObject::tr("Mistral AI speech API (Voxtral TTS 3; voice = voice ID, "
+                           "e.g. gb_jane_neutral, voice_478; pace via [pace=...] input tags)");
     case TtsServiceKind::ElevenLabs:
-        return QStringLiteral("ElevenLabs speech synthesis (v2.5/flash/turbo, multilingual)");
+        return QObject::tr("ElevenLabs speech synthesis (v2.5/flash/turbo, multilingual)");
     case TtsServiceKind::OpenAiTts:
-        return QStringLiteral("Any OpenAI-compatible TTS server, local or remote (e.g. "
-                              "OpenAI-TTS-compatible gateways)");
+        return QObject::tr("Any OpenAI-compatible TTS server, local or remote (e.g. "
+                           "OpenAI-TTS-compatible gateways)");
     case TtsServiceKind::Piper:
-        return QStringLiteral("Piper HTTP server (rhasspy/piper), local or remote");
+        return QObject::tr("Piper HTTP server (rhasspy/piper), local or remote");
     }
     return {};
 }
@@ -280,15 +281,15 @@ QString TtsServiceConfig::speedLabel(double speed, TtsServiceKind kind) {
     if (kind == TtsServiceKind::Mistral) {
         switch (paceFromSpeed(speed)) {
         case TtsPace::VerySlow:
-            return QStringLiteral("very slow");
+            return QObject::tr("very slow");
         case TtsPace::Slow:
-            return QStringLiteral("slow");
+            return QObject::tr("slow");
         case TtsPace::Moderate:
-            return QStringLiteral("moderate");
+            return QObject::tr("moderate");
         case TtsPace::Fast:
-            return QStringLiteral("fast");
+            return QObject::tr("fast");
         case TtsPace::VeryFast:
-            return QStringLiteral("very fast");
+            return QObject::tr("very fast");
         }
     }
     return QStringLiteral("%1\u00d7").arg(QString::number(speed, 'f', 2));

@@ -14,6 +14,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QMenu>
 #include <QMimeData>
 #include <QPlainTextEdit>
@@ -34,6 +35,29 @@ QString jsString(const QString &s) {
     arr.append(s);
     QString json = QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
     return json.mid(1, json.size() - 2); // strip the array brackets -> bare JSON string
+}
+
+QString webTranslationsToJs() {
+    const QJsonObject translations{
+        {QStringLiteral("copyCode"), WebChatView::tr("Copy code")},
+        {QStringLiteral("copyMessage"), WebChatView::tr("Copy message")},
+        {QStringLiteral("copied"), WebChatView::tr("Copied")},
+        {QStringLiteral("editMessage"), WebChatView::tr("Edit message")},
+        {QStringLiteral("moveToBottom"), WebChatView::tr("Move to Bottom")},
+        {QStringLiteral("thinking"), WebChatView::tr("Thinking")},
+        {QStringLiteral("parameters"), WebChatView::tr("Parameters")},
+        {QStringLiteral("result"), WebChatView::tr("Result")},
+        {QStringLiteral("working"), WebChatView::tr("Working: %1")},
+        {QStringLiteral("workedFor"), WebChatView::tr("Worked for %1")},
+        {QStringLiteral("second"), WebChatView::tr("second")},
+        {QStringLiteral("seconds"), WebChatView::tr("seconds")},
+        {QStringLiteral("minute"), WebChatView::tr("minute")},
+        {QStringLiteral("minutes"), WebChatView::tr("minutes")},
+        {QStringLiteral("outputTokens"), WebChatView::tr("%1 output token/s")},
+        {QStringLiteral("image"), WebChatView::tr("image")},
+        {QStringLiteral("file"), WebChatView::tr("file")},
+    };
+    return QString::fromUtf8(QJsonDocument(translations).toJson(QJsonDocument::Compact));
 }
 
 QString toolCallStatusToJs(ToolCallStatus status) {
@@ -160,6 +184,9 @@ WebChatView::WebChatView(QWidget *parent) : QWebEngineView(parent) {
         if (!ok)
             return;
         m_ready = true;
+        callJs(QStringLiteral("setTranslations(%1, %2)")
+                   .arg(webTranslationsToJs(),
+                        jsString(QLocale().name().replace(QLatin1Char('_'), QLatin1Char('-')))));
         // Apply the throughput flag that may have been set before the page
         // was ready (callJs() is a no-op until then).
         callJs(QStringLiteral("setShowThroughput(%1)")

@@ -25,6 +25,7 @@ using okapi::MessageTextEdit;
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QObject>
 #include <QPixmap>
 #include <QScrollArea>
 #include <QShortcut>
@@ -81,16 +82,16 @@ bool isDocumentFile(const QUrl &url) {
 QString nameFilter() {
     // "All supported files" is the first entry, so the dialog defaults to
     // it; the specific categories remain selectable as alternatives.
-    return QStringLiteral("All supported files (*.jpg *.jpeg *.png *.webp *.jxl *.avif "
-                          "*.tif *.tiff *.gif *.pdf *.docx *.xlsx *.pptx *.odt *.ods *.odp "
-                          "*.zip *.tar *.tar.gz *.tgz *.tar.bz2 *.tar.xz *.7z *.eml *.mbox "
-                          "*.txt *.md *.csv *.json *.xml *.yaml *.yml *.log *.c *.cc *.cpp "
-                          "*.cxx *.h *.hpp *.py *.js *.ts *.java *.rs *.go *.rb *.sh *.sql);;") +
+    return QObject::tr("All supported files (*.jpg *.jpeg *.png *.webp *.jxl *.avif "
+                       "*.tif *.tiff *.gif *.pdf *.docx *.xlsx *.pptx *.odt *.ods *.odp "
+                       "*.zip *.tar *.tar.gz *.tgz *.tar.bz2 *.tar.xz *.7z *.eml *.mbox "
+                       "*.txt *.md *.csv *.json *.xml *.yaml *.yml *.log *.c *.cc *.cpp "
+                       "*.cxx *.h *.hpp *.py *.js *.ts *.java *.rs *.go *.rb *.sh *.sql);;") +
            ImagePreprocessor::supportedNameFilter() +
-           QStringLiteral(";;PDF documents (*.pdf);;Office documents "
-                          "(*.docx *.xlsx *.pptx *.odt *.ods *.odp);;Archives "
-                          "(*.zip *.tar *.tar.gz *.tgz *.tar.bz2 *.tar.xz *.7z);;E-mail "
-                          "(*.eml *.mbox);;All files (*)");
+           QObject::tr(";;PDF documents (*.pdf);;Office documents "
+                       "(*.docx *.xlsx *.pptx *.odt *.ods *.odp);;Archives "
+                       "(*.zip *.tar *.tar.gz *.tgz *.tar.bz2 *.tar.xz *.7z);;E-mail "
+                       "(*.eml *.mbox);;All files (*)");
 }
 
 // An attachment chip in the composer strip: clicking it (outside the

@@ -290,10 +290,23 @@ Install the dependencies, e.g. on Debian/Ubuntu:
 sudo apt install libpoppler-cpp-dev libtesseract-dev tesseract-ocr-eng libarchive-dev libkf6syntaxhighlighting-dev libqalculate-dev
 ```
 
+## User interface languages
+
+Open **Settings → General → User Interface → Language** to choose the interface
+language. **Auto (system)** is the default. English, German, French, Spanish,
+Mandarin, Japanese, Hindi, Portuguese, Italian, Dutch, Croatian, and Turkish
+are available; language changes take effect after restarting okapi. The Qt
+catalogs in [`translations/`](translations/) are compiled and embedded in the
+application binary.
+
+After changing translatable source strings, update the catalogs with
+`cmake --build build --target update_translations`, fill in any new entries,
+and rebuild with `cmake --build build --target release_translations`.
+
 ## Building
 
 Requirements: CMake ≥ 3.21, a C++23 compiler (GCC 13+, Clang 17+), Qt 6.5+
-(Widgets, Network, Test for the unit tests).
+(Widgets, Network, LinguistTools, Test for the unit tests).
 
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release

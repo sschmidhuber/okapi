@@ -23,6 +23,9 @@ private slots:
     void setThemeEmitsChangedAndPersists();
     void sidebarVisibleDefaultsToShown();
     void sidebarVisibleEmitsChangedAndPersists();
+    void languageDefaultsToSystem();
+    void languageNormalizesSupportedLocales();
+    void languageEmitsChangedAndPersists();
 };
 
 void TestUiSettings::defaultsToHiddenThroughput() {
@@ -189,6 +192,50 @@ void TestUiSettings::sidebarVisibleEmitsChangedAndPersists() {
         loaded.load(file);
     }
     QVERIFY(!loaded.sidebarVisible());
+}
+
+void TestUiSettings::languageDefaultsToSystem() {
+    UiSettings settings;
+    QVERIFY(settings.language().isEmpty());
+    QCOMPARE(UiSettings::supportedLanguages().size(), 12);
+    for (const QString &language : UiSettings::supportedLanguages())
+        QVERIFY(!UiSettings::nativeLanguageName(language).isEmpty());
+}
+
+void TestUiSettings::languageNormalizesSupportedLocales() {
+    QCOMPARE(UiSettings::normalizedLanguage(QStringLiteral("de_DE")), QStringLiteral("de"));
+    QCOMPARE(UiSettings::normalizedLanguage(QStringLiteral("en-US")), QStringLiteral("en"));
+    QCOMPARE(UiSettings::normalizedLanguage(QStringLiteral("zh_TW")), QStringLiteral("zh_CN"));
+    QCOMPARE(UiSettings::normalizedLanguage(QStringLiteral("pt_BR")), QStringLiteral("pt"));
+    QVERIFY(UiSettings::normalizedLanguage(QStringLiteral("auto")).isEmpty());
+    QVERIFY(UiSettings::normalizedLanguage(QStringLiteral("bogus")).isEmpty());
+    QVERIFY(UiSettings::normalizedLanguage(QString()).isEmpty());
+}
+
+void TestUiSettings::languageEmitsChangedAndPersists() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("okapi.conf"));
+    UiSettings settings;
+    {
+        QSettings file(path, QSettings::IniFormat);
+        settings.load(file);
+    }
+    QSignalSpy spy(&settings, &UiSettings::changed);
+    settings.setLanguage(QStringLiteral("fr"));
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(settings.language(), QStringLiteral("fr"));
+    settings.setLanguage(QStringLiteral("fr_FR"));
+    QCOMPARE(spy.count(), 1);
+
+    UiSettings loaded;
+    {
+        QSettings file(path, QSettings::IniFormat);
+        loaded.load(file);
+    }
+    QCOMPARE(loaded.language(), QStringLiteral("fr"));
+    loaded.setLanguage(QStringLiteral("auto"));
+    QVERIFY(loaded.language().isEmpty());
 }
 
 #include "tst_uisettings.moc"

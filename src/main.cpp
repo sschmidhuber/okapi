@@ -8,6 +8,8 @@
 #include "core/mcpregistry.h"
 #include "core/mcpserverconfig.h"
 #include "core/timetool.h"
+#include "core/translationmanager.h"
+#include "core/uisettings.h"
 #include "storage/chatdatabase.h"
 #include "ui/builtinmanager.h"
 
@@ -155,6 +157,11 @@ int main(int argc, char *argv[]) {
         builtinManager.setHeadless(true);
         return okapi::runCli(&builtinManager);
     }
+    QSettings settings(okapi::defaultConfigPath(), QSettings::IniFormat);
+    okapi::UiSettings uiSettings;
+    uiSettings.load(settings);
+    okapi::TranslationManager translationManager(app);
+    translationManager.load(uiSettings.language());
     // The display name is what Qt appends to the window title when the title
     // does not already end with it (QPlatformWindow); keep it in sync with
     // the title "Okapi" so the title bar shows just "Okapi", not

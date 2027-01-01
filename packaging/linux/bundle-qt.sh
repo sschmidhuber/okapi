@@ -230,6 +230,13 @@ else
     log "QtWebEngine not part of the Qt installation, skipping its payload"
 fi
 
+for language in de fr es zh_CN ja hi pt it nl hr tr; do
+    catalog="$QT_INSTALL_TRANSLATIONS/qtbase_$language.qm"
+    if [ -f "$catalog" ]; then
+        cp -a "$catalog" "$STAGING/translations/"
+    fi
+done
+
 declare -A bundled=()
 declare -A system_libraries=()
 

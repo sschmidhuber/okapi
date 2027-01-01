@@ -102,6 +102,7 @@ private slots:
     void mcpHttpAuthModeShowsOnlyRelevantField();
     void mcpToolPermissionComboPersistsChange();
     void mcpTransportSwitchHidesOtherGroupIncludingLabels();
+    void languageComboPersistsSelection();
     void themeComboAppliesImmediately();
     void defaultsPagePersistsChanges();
     void themedIconFollowsPaletteInDarkMode();
@@ -507,6 +508,29 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     TestSettingsDialog test;
     return QTest::qExec(&test, argc, argv);
+}
+
+void TestSettingsDialog::languageComboPersistsSelection() {
+    UiSettings settings;
+    UserInterfacePage page(&settings);
+    auto *combo = page.findChild<QComboBox *>(QStringLiteral("languageCombo"));
+    QVERIFY(combo);
+    QCOMPARE(combo->count(), 13);
+    QCOMPARE(combo->currentIndex(), 0);
+    QVERIFY(settings.language().isEmpty());
+
+    const int germanIndex = combo->findData(QStringLiteral("de"));
+    QVERIFY(germanIndex > 0);
+    combo->setCurrentIndex(germanIndex);
+    QCOMPARE(settings.language(), QStringLiteral("de"));
+    QCOMPARE(combo->itemText(germanIndex), QStringLiteral("Deutsch"));
+
+    const int chineseIndex = combo->findData(QStringLiteral("zh_CN"));
+    QVERIFY(chineseIndex > 0);
+    combo->setCurrentIndex(chineseIndex);
+    QCOMPARE(settings.language(), QStringLiteral("zh_CN"));
+    combo->setCurrentIndex(0);
+    QVERIFY(settings.language().isEmpty());
 }
 
 // The User Interface page offers Auto/Light/Dark (Auto default); changing it
