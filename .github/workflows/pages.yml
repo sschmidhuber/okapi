@@ -1,0 +1,62 @@
+name: GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'website/**'
+      - 'tests/test_website.py'
+      - '.github/workflows/pages.yml'
+      - '.github/workflows/ci.yml'
+      - '.htmlhintrc'
+      - '.stylelintrc.json'
+      - '.stylelintignore'
+      - '.prettierrc'
+      - '.prettierignore'
+      - '.eslintrc.json'
+      - '.eslintignore'
+      - 'package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install web lint tools
+        run: npm install --no-audit --no-fund
+      - name: Run web lint
+        run: npm run lint:web
+      - name: Test website structure
+        run: python3 tests/test_website.py
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: website
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

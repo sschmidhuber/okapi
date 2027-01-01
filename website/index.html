@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Okapi is an open-source desktop client for agentic work with local models, cloud APIs, built-in tools, and MCP support."
+    />
+    <meta name="theme-color" content="#f7f4ee" />
+    <title>Okapi — Agentic work, right on your desktop</title>
+    <link rel="icon" href="assets/okapi.png" type="image/png" />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="script.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <div class="container nav-wrap">
+        <a class="brand" href="#top" aria-label="Okapi home">
+          <img src="assets/okapi.png" alt="" width="42" height="42" />
+          <span>okapi</span>
+        </a>
+        <button
+          class="nav-toggle"
+          type="button"
+          aria-label="Toggle navigation"
+          aria-expanded="false"
+          aria-controls="site-nav"
+          data-nav-toggle
+        >
+          <span aria-hidden="true"></span>
+        </button>
+        <nav class="site-nav" id="site-nav" aria-label="Main navigation" data-nav>
+          <a href="#features">Features</a>
+          <a href="#screenshots">Screenshots</a>
+          <a href="#workflow">Workflow</a>
+          <a href="#get-started">Get started</a>
+          <a
+            class="button button-small button-dark nav-github"
+            href="https://github.com/sschmidhuber/okapi"
+          >
+            GitHub
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6"></path>
+            </svg>
+          </a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content">
+      <section class="hero" id="top">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow">
+              <span></span>
+              Open-source AI desktop client
+            </p>
+            <h1>
+              Agentic work.
+              <br />
+              <em>Right on your desktop.</em>
+            </h1>
+            <p class="hero-intro">
+              Okapi brings local inference servers and cloud APIs into one native workspace, with
+              streaming chat, useful tools, and the context your work demands.
+            </p>
+            <div class="hero-actions">
+              <a class="button button-primary" href="#get-started">
+                Get Okapi
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6"></path>
+                </svg>
+              </a>
+              <a class="button button-secondary" href="#features">Explore features</a>
+            </div>
+            <ul class="hero-meta" aria-label="Project technologies">
+              <li>C++23</li>
+              <li>Qt 6</li>
+              <li>GPL-3.0</li>
+            </ul>
+          </div>
+
+          <div class="app-preview">
+            <div class="preview-glow"></div>
+            <a
+              class="hero-screenshot"
+              href="assets/screenshots/okapi-chat.png"
+              aria-label="Open full-size screenshot of the Okapi chat workspace"
+            >
+              <img
+                src="assets/screenshots/okapi-chat.png"
+                alt="Okapi chat with a searchable session sidebar and a German daily news summary"
+                width="2351"
+                height="1378"
+                decoding="async"
+              />
+            </a>
+            <div class="preview-note">
+              <span class="preview-note-icon">⌁</span>
+              <span>
+                <strong>Your models. Your tools.</strong>
+                <small>One coherent workflow</small>
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="backends" aria-labelledby="backends-title">
+        <div class="container backends-inner">
+          <h2 id="backends-title">One app. All your models.</h2>
+          <ul aria-label="Supported model backends">
+            <li>Ollama</li>
+            <li>llama.cpp</li>
+            <li>vLLM</li>
+            <li>OpenAI</li>
+            <li>Anthropic</li>
+            <li>Gemini</li>
+            <li>Mistral AI</li>
+            <li>OpenRouter</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section features" id="features">
+        <div class="container">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">
+                <span></span>
+                Why Okapi
+              </p>
+              <h2>
+                A capable AI workspace,
+                <br />
+                without the lock-in.
+              </h2>
+            </div>
+            <p>
+              From a quick question to a multi-step workflow, Okapi keeps your models, context, and
+              tools working together.
+            </p>
+          </div>
+
+          <div class="feature-grid">
+            <article class="feature-card feature-local">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="12" rx="2"></rect>
+                  <path d="M8 20h8M12 16v4M7 9l2 2-2 2M12 13h4"></path>
+                </svg>
+              </div>
+              <p class="card-kicker">Flexible by default</p>
+              <h3>Local first. Cloud ready.</h3>
+              <p>
+                Run models on your own machine or connect a remote server and your favorite cloud
+                provider. Switch backends without changing your workflow.
+              </p>
+              <div class="backend-flow" aria-hidden="true">
+                <span>Your device</span>
+                <i>↔</i>
+                <span>Okapi</span>
+                <i>↔</i>
+                <span>Any API</span>
+              </div>
+            </article>
+
+            <article class="feature-card feature-tools">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M14.7 6.3a4 4 0 0 0-5-5L12 3.6 9.6 6 7.3 3.7a4 4 0 0 0 5 5L4 17a2.1 2.1 0 0 0 3 3l8.3-8.3a4 4 0 0 0 5-5L18 9l-2.4-2.4L18 4.3a4 4 0 0 0-3.3 2Z"
+                  ></path>
+                </svg>
+              </div>
+              <p class="card-kicker">Built in, under control</p>
+              <h3>Tools that do real work.</h3>
+              <p>
+                Read files, search, browse, calculate, and more—with explicit permissions and
+                visible tool calls.
+              </p>
+              <ul class="tool-tags" aria-label="Built-in tool examples">
+                <li>Files</li>
+                <li>Search</li>
+                <li>Browser</li>
+                <li>Math</li>
+                <li>Time</li>
+              </ul>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M8 9a4 4 0 0 1 4-4 4 4 0 0 1 4 4v1a4 4 0 0 1 4 4 4 4 0 0 1-4 4H8a4 4 0 0 1-4-4 4 4 0 0 1 4-4V9Z"
+                  ></path>
+                  <path d="M8 9v8M12 5v14M16 10v8"></path>
+                </svg>
+              </div>
+              <p class="card-kicker">Open protocol</p>
+              <h3>MCP, connected.</h3>
+              <p>
+                Add tools, resources, and prompts from MCP servers over stdio or HTTP. Choose
+                exactly what each model may use.
+              </p>
+              <div class="mcp-diagram" aria-hidden="true">
+                <span>Okapi</span>
+                <i></i>
+                <span>MCP</span>
+                <i></i>
+                <span>Tools</span>
+              </div>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"></path>
+                  <path d="M14 2v6h6M8 13h8M8 17h5"></path>
+                </svg>
+              </div>
+              <p class="card-kicker">Context included</p>
+              <h3>Bring your documents.</h3>
+              <p>
+                Attach images, PDFs, office files, archives, e-mail, and source code. Okapi makes
+                their contents part of the conversation.
+              </p>
+              <ul class="format-list" aria-label="Supported attachment examples">
+                <li>PDF</li>
+                <li>Images</li>
+                <li>Office</li>
+                <li>Text</li>
+                <li>Archives</li>
+              </ul>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="9" y="2" width="6" height="12" rx="3"></rect>
+                  <path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8M19 3v4M21 5h-4"></path>
+                </svg>
+              </div>
+              <p class="card-kicker">Speak naturally</p>
+              <h3>Voice in. Voice out.</h3>
+              <p>
+                Dictate messages with speech-to-text and listen to streamed responses with
+                low-latency text-to-speech.
+              </p>
+              <div class="sound-wave" aria-hidden="true">
+                <i></i>
+                <i></i>
+                <i></i>
+                <i></i>
+                <i></i>
+                <i></i>
+                <i></i>
+                <i></i>
+                <i></i>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section screenshots" id="screenshots" aria-labelledby="screenshots-title">
+        <div class="container">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">
+                <span></span>
+                Screenshots
+              </p>
+              <h2 id="screenshots-title">A closer look at Okapi.</h2>
+            </div>
+            <p>
+              Explore the chat workspace and rich response rendering. Select any screenshot to open
+              it at full size.
+            </p>
+          </div>
+
+          <div class="screenshot-grid">
+            <figure class="screenshot-card">
+              <a
+                class="screenshot-link"
+                href="assets/screenshots/okapi-chat.png"
+                aria-label="Open full-size screenshot of the Okapi chat workspace"
+              >
+                <img
+                  src="assets/screenshots/okapi-chat.png"
+                  alt="Okapi chat with a searchable session sidebar and a German daily news summary"
+                  width="2351"
+                  height="1378"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </a>
+              <figcaption>
+                <strong>Chats that stay organized</strong>
+                <span>Search, pin, and revisit conversations by topic or date.</span>
+              </figcaption>
+            </figure>
+
+            <figure class="screenshot-card">
+              <a
+                class="screenshot-link"
+                href="assets/screenshots/okapi-markdown-math.png"
+                aria-label="Open full-size screenshot of Markdown and math rendering in Okapi"
+              >
+                <img
+                  src="assets/screenshots/okapi-markdown-math.png"
+                  alt="Okapi rendering an RSA explanation with formatted Markdown and mathematical equations"
+                  width="2350"
+                  height="1378"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </a>
+              <figcaption>
+                <strong>Rich answers, rendered clearly</strong>
+                <span>Markdown, links, and LaTeX math appear directly in the conversation.</span>
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <section class="section workflow" id="workflow">
+        <div class="container">
+          <div class="section-heading section-heading-dark">
+            <div>
+              <p class="eyebrow">
+                <span></span>
+                How it works
+              </p>
+              <h2>
+                From question
+                <br />
+                to done.
+              </h2>
+            </div>
+            <p>
+              A focused desktop interface for thinking, making, and checking—plus a CLI when you
+              want to stay in the terminal.
+            </p>
+          </div>
+
+          <div class="workflow-grid">
+            <ol class="steps">
+              <li>
+                <span>01</span>
+                <div>
+                  <h3>Connect your models</h3>
+                  <p>Add a local or remote backend, pick a model, and start chatting.</p>
+                </div>
+              </li>
+              <li>
+                <span>02</span>
+                <div>
+                  <h3>Add your context</h3>
+                  <p>Bring documents, enable tools, and connect the MCP servers you trust.</p>
+                </div>
+              </li>
+              <li>
+                <span>03</span>
+                <div>
+                  <h3>Keep moving</h3>
+                  <p>
+                    Follow each tool call, steer the conversation, and continue in the GUI or CLI.
+                  </p>
+                </div>
+              </li>
+            </ol>
+
+            <div class="terminal-card">
+              <div class="terminal-header">
+                <div class="window-dots" aria-hidden="true">
+                  <span></span>
+                  <span></span>
+                  <span></span>
+                </div>
+                <span>Terminal — okapi</span>
+                <span class="terminal-badge">CLI</span>
+              </div>
+              <div class="terminal-body">
+                <p class="terminal-label">THE SAME CHATS. THE SAME TOOLS.</p>
+                <div class="code-line">
+                  <pre><code id="cli-command">okapi -a report.pdf -a notes.txt \
+  "Summarize these documents"</code></pre>
+                  <button
+                    class="copy-button copy-button-dark"
+                    type="button"
+                    aria-label="Copy CLI command"
+                    data-copy-target="cli-command"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <rect x="8" y="8" width="12" height="12" rx="2"></rect>
+                      <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path>
+                    </svg>
+                    <span data-copy-label>Copy</span>
+                  </button>
+                </div>
+                <div class="terminal-divider"></div>
+                <ul class="terminal-features">
+                  <li>
+                    <span>✓</span>
+                    Streaming text, Markdown, or JSON output
+                  </li>
+                  <li>
+                    <span>✓</span>
+                    Shared history between GUI and terminal
+                  </li>
+                  <li>
+                    <span>✓</span>
+                    Built-in tools available in both modes
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section get-started" id="get-started">
+        <div class="container">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">
+                <span></span>
+                Get started
+              </p>
+              <h2>Make Okapi yours.</h2>
+            </div>
+            <p>
+              Build from source for full control, or use an installable package for your desktop.
+            </p>
+          </div>
+
+          <div class="start-grid">
+            <article class="start-card build-card">
+              <div class="start-card-header">
+                <span class="start-number">01</span>
+                <div>
+                  <p class="card-kicker">Build from source</p>
+                  <h3>Native, transparent, yours.</h3>
+                </div>
+              </div>
+              <p>All you need is CMake, a C++23 compiler, and Qt 6.</p>
+              <div class="code-block">
+                <pre><code id="build-commands">cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/src/okapi</code></pre>
+                <button
+                  class="copy-button"
+                  type="button"
+                  aria-label="Copy build commands"
+                  data-copy-target="build-commands"
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="8" y="8" width="12" height="12" rx="2"></rect>
+                    <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"></path>
+                  </svg>
+                  <span data-copy-label>Copy</span>
+                </button>
+              </div>
+              <a class="text-link" href="https://github.com/sschmidhuber/okapi#building">
+                Read the building guide
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12h14M13 6l6 6-6 6"></path>
+                </svg>
+              </a>
+            </article>
+
+            <article class="start-card package-card">
+              <div class="start-card-header">
+                <span class="start-number">02</span>
+                <div>
+                  <p class="card-kicker">Installable packages</p>
+                  <h3>Ready for your desktop.</h3>
+                </div>
+              </div>
+              <p>Package scripts and automated builds cover Linux and Windows.</p>
+              <ul class="package-list">
+                <li>
+                  <span>Linux</span>
+                  <strong>Flatpak · RPM · DEB</strong>
+                </li>
+                <li>
+                  <span>Windows</span>
+                  <strong>MSIX · MSI · EXE</strong>
+                </li>
+              </ul>
+              <div class="package-actions">
+                <a
+                  class="button button-primary"
+                  href="https://github.com/sschmidhuber/okapi/releases"
+                >
+                  Browse releases
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 12h14M13 6l6 6-6 6"></path>
+                  </svg>
+                </a>
+                <a
+                  class="text-link"
+                  href="https://github.com/sschmidhuber/okapi/tree/main/packaging"
+                >
+                  Packaging guide
+                </a>
+              </div>
+            </article>
+          </div>
+
+          <div class="closing-cta">
+            <img src="assets/okapi.png" alt="" width="72" height="72" />
+            <div>
+              <p class="card-kicker">Free and open source</p>
+              <h2>Give your AI workflow a home.</h2>
+            </div>
+            <a class="button button-light" href="https://github.com/sschmidhuber/okapi">
+              Star on GitHub
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 12h14M13 6l6 6-6 6"></path>
+              </svg>
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-main">
+        <a class="brand" href="#top" aria-label="Okapi home">
+          <img src="assets/okapi.png" alt="" width="36" height="36" />
+          <span>okapi</span>
+        </a>
+        <p>A desktop chat client for agentic work.</p>
+        <nav aria-label="Footer navigation">
+          <a href="https://github.com/sschmidhuber/okapi">GitHub</a>
+          <a href="https://github.com/sschmidhuber/okapi/blob/main/README.md">Documentation</a>
+          <a href="https://github.com/sschmidhuber/okapi/blob/main/LICENSE">License</a>
+        </nav>
+      </div>
+      <div class="container footer-bottom">
+        <span>© Okapi contributors</span>
+        <span>Licensed under GPL-3.0-or-later</span>
+      </div>
+    </footer>
+    <div class="sr-only" aria-live="polite" data-copy-status></div>
+  </body>
+</html>

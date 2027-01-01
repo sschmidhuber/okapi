@@ -248,6 +248,20 @@ Install the dependencies, e.g. on Debian/Ubuntu:
 sudo apt install libpoppler-cpp-dev libtesseract-dev tesseract-ocr-eng libarchive-dev libkf6syntaxhighlighting-dev libqalculate-dev
 ```
 
+## Project website
+
+The static project website lives in [`website/`](website/) and is published to
+[GitHub Pages](https://sschmidhuber.github.io/okapi/) by
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml) after changes reach `main`.
+To preview it locally:
+
+```sh
+python3 -m http.server 8080 --bind 127.0.0.1 --directory website
+```
+
+Then open <http://127.0.0.1:8080>. Run `npm run lint:web` and
+`python3 tests/test_website.py` to check the website.
+
 ## Building
 
 Requirements: CMake ≥ 3.21, a C++23 compiler (GCC 13+, Clang 17+), Qt 6.5+

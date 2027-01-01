@@ -89,10 +89,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install ruff
         run: pipx install ruff
-      - name: Lint e2e test suite
-        run: ruff check tests/e2e/
+      - name: Lint Python tests
+        run: ruff check tests/e2e/ tests/test_website.py
       - name: Check formatting
-        run: ruff format --check tests/e2e/
+        run: ruff format --check tests/e2e/ tests/test_website.py
 
   package-deb:
     name: Package DEB (distro + bundled)
@@ -196,6 +196,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run web lint (JS, CSS, HTML, formatting)
         run: npm run lint:web
+      - name: Test website structure
+        run: python3 tests/test_website.py
 
   e2e:
     name: E2E (selenium-webdriver-at-spi, Ubuntu)

@@ -213,18 +213,21 @@ scripts/clang-tidy-changed.sh
 
 ### Web assets: ESLint / Stylelint / HTMLHint / Prettier
 
-Lints `resources/web/chat.html` (inline JS via `eslint-plugin-html`,
-embedded CSS via Stylelint with `postcss-html`, HTML via HTMLHint) and
-checks formatting with Prettier — the same checks as the CI `web-lint` job:
+Lints `resources/web/chat.html` and the static website in `website/`
+(inline JS via `eslint-plugin-html`, embedded CSS via Stylelint with
+`postcss-html`, HTML via HTMLHint) and checks formatting with Prettier — the
+same checks as the CI `web-lint` job. The website structure test is run with
+`python3 tests/test_website.py`:
 
 ```bash
 cd /workspace/github__sschmidhuber__ocapi
 npm run lint:web          # all four checks
-npm run lint:js           # eslint resources/web/chat.html
-npm run lint:css          # stylelint "resources/web/chat.html"
-npm run lint:html         # htmlhint resources/web/chat.html
-npm run lint:format       # prettier --check resources/web/chat.html
-npx prettier --write resources/web/chat.html   # auto-fix formatting
+npm run lint:js           # eslint resources/web/chat.html website/script.js
+npm run lint:css          # stylelint resources/web/chat.html website/styles.css
+npm run lint:html         # htmlhint resources/web/chat.html website/index.html
+npm run lint:format       # prettier --check resources/web/chat.html website/
+npx prettier --write resources/web/chat.html website/index.html website/styles.css website/script.js
+python3 tests/test_website.py
 ```
 
 ## 9. Environment Variables (save these)
