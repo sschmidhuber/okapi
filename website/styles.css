@@ -130,6 +130,37 @@ p {
   transform: translateY(0);
 }
 
+.alpha-banner {
+  border-bottom: 1px solid #d7a48e;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+
+.alpha-banner-inner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding-block: 10px;
+}
+
+.alpha-banner svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.alpha-banner p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.alpha-banner strong {
+  font-weight: 800;
+}
+
 .site-header {
   position: sticky;
   top: 0;
@@ -853,7 +884,6 @@ p {
     box-shadow 200ms ease,
     border-color 200ms ease;
 }
-
 
 .screenshot-link img {
   width: 100%;
