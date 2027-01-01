@@ -1,6 +1,7 @@
 #include "core/sttconfig.h"
 
 #include <QHash>
+#include <QObject>
 
 #include <algorithm>
 
@@ -62,23 +63,22 @@ SttServiceKind SttServiceConfig::kindFromString(const QString &key) {
 QString SttServiceConfig::kindDescription(SttServiceKind kind) {
     switch (kind) {
     case SttServiceKind::OpenAiApi:
-        return QStringLiteral("OpenAI transcription API (whisper-1, gpt-4o-transcribe, …)");
+        return QObject::tr("OpenAI transcription API (whisper-1, gpt-4o-transcribe, …)");
     case SttServiceKind::Groq:
-        return QStringLiteral("Groq whisper models (OpenAI-compatible transcription API)");
+        return QObject::tr("Groq whisper models (OpenAI-compatible transcription API)");
     case SttServiceKind::Mistral:
-        return QStringLiteral("Mistral AI audio transcription API");
+        return QObject::tr("Mistral AI audio transcription API");
     case SttServiceKind::WhisperApi:
-        return QStringLiteral("Any OpenAI-compatible transcription server, local or remote (e.g. "
-                              "faster-whisper-server, Speaches, LocalAI)");
+        return QObject::tr("Any OpenAI-compatible transcription server, local or remote (e.g. "
+                           "faster-whisper-server, Speaches, LocalAI)");
     case SttServiceKind::WhisperCpp:
-        return QStringLiteral("whisper.cpp server (whisper-server), local or remote");
+        return QObject::tr("whisper.cpp server (whisper-server), local or remote");
     case SttServiceKind::OpenAiRealtime:
-        return QStringLiteral(
-            "OpenAI Realtime transcription API: word-level streaming over WebSocket "
-            "(gpt-live-transcribe)");
+        return QObject::tr("OpenAI Realtime transcription API: word-level streaming over WebSocket "
+                           "(gpt-live-transcribe)");
     case SttServiceKind::MistralRealtime:
-        return QStringLiteral("Mistral Voxtral Realtime: word-level streaming over "
-                              "WebSocket (voxtral-mini-transcribe-realtime)");
+        return QObject::tr("Mistral Voxtral Realtime: word-level streaming over "
+                           "WebSocket (voxtral-mini-transcribe-realtime)");
     }
     return {};
 }

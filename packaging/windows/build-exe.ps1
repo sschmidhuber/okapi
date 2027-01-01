@@ -85,7 +85,7 @@ if (-not (Test-Path (Join-Path $DeployTarget "okapi.exe"))) {
     # Fallback: deploy next to the built exe and let CPack's install rules pick it up.
     $DeployTarget = Split-Path $AppExe -Parent
 }
-& $windeployqt.Source --release --no-translations --dir $DeployTarget $AppExe
+& $windeployqt.Source --release --dir $DeployTarget $AppExe
 if ($LASTEXITCODE -ne 0) { Write-Error "windeployqt failed" }
 
 Write-Host ">> Creating EXE installer with CPack"

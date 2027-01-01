@@ -64,6 +64,7 @@ BuildRequires:  gcc-c++ >= 13
 BuildRequires:  ninja-build
 BuildRequires:  qt6-qtbase-devel
 BuildRequires:  qt6-qtbase-gui
+BuildRequires:  qt6-qttools-devel
 BuildRequires:  qt6-qtmultimedia-devel
 BuildRequires:  qt6-qtwebsockets-devel
 BuildRequires:  qt6-qtwebchannel-devel

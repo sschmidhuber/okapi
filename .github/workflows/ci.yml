@@ -108,7 +108,7 @@ jobs:
           apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build dpkg-dev fakeroot patchelf \
             git ca-certificates \
-            qt6-base-dev qt6-base-dev-tools qt6-multimedia-dev \
+            qt6-base-dev qt6-base-dev-tools qt6-tools-dev qt6-multimedia-dev \
             qt6-websockets-dev qt6-webengine-dev qt6-webchannel-dev \
             qt6-svg-dev libqt6sql6-sqlite libgl-dev \
             libpoppler-cpp-dev libtesseract-dev libarchive-dev \
@@ -152,7 +152,7 @@ jobs:
       - name: Install build dependencies
         run: |
           dnf install -y rpm-build cmake ninja-build gcc-c++ git-core patchelf \
-            qt6-qtbase-devel qt6-qtbase-gui qt6-qtmultimedia-devel \
+            qt6-qtbase-devel qt6-qtbase-gui qt6-qttools-devel qt6-qtmultimedia-devel \
             qt6-qtwebsockets-devel qt6-qtwebchannel-devel \
             qt6-qtwebengine-devel qt6-qtsvg-devel \
             poppler-cpp-devel tesseract-devel libarchive-devel libqalculate-devel

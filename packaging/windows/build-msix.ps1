@@ -81,7 +81,7 @@ if ($LASTEXITCODE -ne 0) { Write-Error "okapi --version failed" }
 if ($cliVersion -ne "okapi $Version") {
     Write-Error "okapi --version reports '$cliVersion', expected 'okapi $Version'"
 }
-& $windeployqt.Source --release --no-translations --dir $PackageDir $AppExe
+& $windeployqt.Source --release --dir $PackageDir $AppExe
 if ($LASTEXITCODE -ne 0) { Write-Error "windeployqt failed" }
 
 Write-Host ">> Staging package layout"

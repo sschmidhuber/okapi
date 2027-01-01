@@ -37,6 +37,7 @@ set(OKAPI_TESTS
     tst_ttsregistry
     tst_shortcutregistry
     tst_uisettings
+    tst_translationmanager
     tst_builtinsettings
     tst_builtintoolcatalog
     tst_fileaccess
@@ -62,6 +63,15 @@ foreach(test_name ${OKAPI_TESTS})
     target_link_libraries(${test_name} PRIVATE okapi-core Qt6::Test)
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
+
+target_compile_definitions(tst_translationmanager PRIVATE OKAPI_QM_DIR="${CMAKE_BINARY_DIR}/src")
+add_dependencies(tst_translationmanager release_translations)
+set(OKAPI_TEST_QM_FILE ${CMAKE_BINARY_DIR}/src/okapi_de.qm)
+set_source_files_properties(${OKAPI_TEST_QM_FILE} PROPERTIES GENERATED TRUE)
+qt_add_resources(tst_translationmanager "tst_translationmanager_catalogs"
+    PREFIX "/i18n"
+    BASE "${CMAKE_BINARY_DIR}/src"
+    FILES ${OKAPI_TEST_QM_FILE})
 
 add_executable(tst_builtinbrowser tst_builtinbrowser.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/builtinmanager.cpp

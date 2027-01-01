@@ -30,6 +30,7 @@ private:
     UiSettings *m_uiSettings;
     QCheckBox *m_showThroughputBox = nullptr;
     QComboBox *m_themeCombo = nullptr;
+    QComboBox *m_languageCombo = nullptr;
 };
 
 } // namespace okapi

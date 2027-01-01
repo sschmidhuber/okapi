@@ -20,7 +20,7 @@
 #
 # Requirements (Debian / Ubuntu):
 #   sudo apt-get install build-essential cmake ninja-build qt6-base-dev \
-#     qt6-base-dev-tools qt6-multimedia-dev qt6-websockets-dev qt6-webengine-dev \
+#     qt6-base-dev-tools qt6-tools-dev qt6-multimedia-dev qt6-websockets-dev qt6-webengine-dev \
 #     qt6-webchannel-dev qt6-svg-dev libqt6sql6-sqlite libgl-dev dpkg-dev fakeroot
 #   # --bundled additionally needs patchelf and the optional feature libraries:
 #   sudo apt-get install patchelf libpoppler-cpp-dev libtesseract-dev libarchive-dev libqalculate-dev

@@ -89,6 +89,8 @@ set(OKAPI_CORE_SOURCES
     core/ttsregistry.cpp
     core/uisettings.h
     core/uisettings.cpp
+    core/translationmanager.h
+    core/translationmanager.cpp
     core/builtinsettings.h
     core/builtinsettings.cpp
     core/builtintoolcatalog.h
@@ -377,4 +379,27 @@ qt_add_resources(okapi "okapi_katex_fonts"
         ../resources/web/katex-fonts/KaTeX_Size3-Regular.woff2
         ../resources/web/katex-fonts/KaTeX_Size4-Regular.woff2
         ../resources/web/katex-fonts/KaTeX_Typewriter-Regular.woff2
+)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS LinguistTools)
+set(OKAPI_TRANSLATION_LANGUAGES de fr es zh_CN ja hi pt it nl hr tr)
+set(OKAPI_TS_FILES)
+foreach(language ${OKAPI_TRANSLATION_LANGUAGES})
+    list(APPEND OKAPI_TS_FILES ${CMAKE_SOURCE_DIR}/translations/okapi_${language}.ts)
+endforeach()
+qt_add_lupdate(
+    LUPDATE_TARGET okapi_lupdate
+    TS_FILES ${OKAPI_TS_FILES}
+    SOURCES ${OKAPI_CORE_SOURCES} ${OKAPI_UI_SOURCES} main.cpp
+    INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}
+    OPTIONS -locations none -no-ui-lines
+)
+qt_add_lrelease(okapi
+    TS_FILES ${OKAPI_TS_FILES}
+    QM_FILES_OUTPUT_VARIABLE OKAPI_QM_FILES
+)
+qt_add_resources(okapi "okapi_translations"
+    PREFIX "/i18n"
+    BASE "${CMAKE_CURRENT_BINARY_DIR}"
+    FILES ${OKAPI_QM_FILES}
 )

@@ -76,7 +76,7 @@ if ($cliVersion -ne "okapi $Version") {
 }
 $InstallRoot = Join-Path $BuildDir "install"
 New-Item -ItemType Directory -Force -Path $InstallRoot | Out-Null
-& $windeployqt.Source --release --no-translations --dir $InstallRoot $AppExe
+& $windeployqt.Source --release --dir $InstallRoot $AppExe
 if ($LASTEXITCODE -ne 0) { Write-Error "windeployqt failed" }
 # CPack WiX packages the CMake install tree; point it at the deployed one.
 $env:OKAPI_WINDEPLOY_DIR = $InstallRoot

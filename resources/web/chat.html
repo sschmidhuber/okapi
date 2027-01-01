@@ -526,14 +526,59 @@
       var CHECK_ICON =
         '<svg class="icon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M20 6L9 17l-5-5"/></svg>';
 
+      var translations = {};
+      var englishTranslations = {
+        copyCode: 'Copy code',
+        copyMessage: 'Copy message',
+        copied: 'Copied',
+        editMessage: 'Edit message',
+        moveToBottom: 'Move to Bottom',
+        thinking: 'Thinking',
+        parameters: 'Parameters',
+        result: 'Result',
+        working: 'Working: %1',
+        workedFor: 'Worked for %1',
+        second: 'second',
+        seconds: 'seconds',
+        minute: 'minute',
+        minutes: 'minutes',
+        outputTokens: '%1 output token/s',
+        image: 'image',
+        file: 'file',
+      };
+
+      function t(key) {
+        return translations[key] || englishTranslations[key] || key;
+      }
+
+      function formatText(key, value) {
+        return t(key).replace('%1', value);
+      }
+
+      function setTranslations(values, language) {
+        translations = values || {};
+        document.documentElement.lang = language || 'en';
+        const jumpButton = document.getElementById('jump-btn');
+        if (jumpButton) {
+          jumpButton.title = t('moveToBottom');
+          jumpButton.setAttribute('aria-label', t('moveToBottom'));
+        }
+      }
+
       // Briefly swaps the given button's icon to a checkmark ("Copied").
       function flashCopied(btn) {
+        if (!btn.dataset.copyLabel) btn.dataset.copyLabel = btn.title || t('copyMessage');
+        const originalLabel = btn.dataset.copyLabel;
         btn.innerHTML = CHECK_ICON;
+        btn.title = t('copied');
+        btn.setAttribute('aria-label', t('copied'));
         btn.style.color = 'var(--accent)';
         clearTimeout(btn._timer);
         btn._timer = setTimeout(function () {
           btn.style.color = '';
           btn.innerHTML = COPY_ICON;
+          btn.title = originalLabel;
+          btn.setAttribute('aria-label', originalLabel);
         }, 1500);
       }
 
@@ -605,8 +650,8 @@
           if (pre.querySelector(':scope > .code-copy-btn')) continue;
           const btn = document.createElement('button');
           btn.className = 'code-copy-btn';
-          btn.title = 'Copy code';
-          btn.setAttribute('aria-label', 'Copy code');
+          btn.title = t('copyCode');
+          btn.setAttribute('aria-label', t('copyCode'));
           btn.innerHTML = COPY_ICON;
           const code = pre.innerText.replace(/\n$/, '');
           btn.addEventListener('click', function (ev) {
@@ -683,9 +728,10 @@
         d.innerHTML =
           '<summary>' +
           '<svg class="chev" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" d="m6 3 5 5-5 5-1-1 4-4-4-4z"/></svg>' +
-          '<span class="tlabel">Thinking</span>' +
+          '<span class="tlabel"></span>' +
           '<span class="spinner" style="display:none"></span></summary>' +
           '<div class="reasoning-body"></div>';
+        d.querySelector('.tlabel').textContent = t('thinking');
         // Collapse each phase on first appearance.
         d.removeAttribute('open');
         return d;
@@ -700,11 +746,13 @@
           '<span class="tc-name"></span>' +
           '<span class="spinner" style="display:none"></span></summary>' +
           '<div class="tc-body">' +
-          '<div class="tc-label">Parameters</div>' +
+          '<div class="tc-label tc-parameters-label"></div>' +
           '<pre><code class="tc-params"></code></pre>' +
           '<div class="tc-result-wrap" style="display:none">' +
-          '<div class="tc-label">Result</div>' +
+          '<div class="tc-label tc-result-label"></div>' +
           '<div class="tc-result"></div></div></div>';
+        d.querySelector('.tc-parameters-label').textContent = t('parameters');
+        d.querySelector('.tc-result-label').textContent = t('result');
         return d;
       }
 
@@ -776,12 +824,12 @@
       function formatWorkingDuration(durationMs) {
         const totalSeconds = Math.max(0, Math.floor((Number(durationMs) || 0) / 1000));
         if (totalSeconds < 60)
-          return totalSeconds + ' ' + (totalSeconds === 1 ? 'second' : 'seconds');
+          return totalSeconds + ' ' + t(totalSeconds === 1 ? 'second' : 'seconds');
         const minutes = Math.floor(totalSeconds / 60);
         const seconds = totalSeconds % 60;
-        const minuteText = minutes + ' ' + (minutes === 1 ? 'minute' : 'minutes');
+        const minuteText = minutes + ' ' + t(minutes === 1 ? 'minute' : 'minutes');
         return seconds
-          ? minuteText + ' ' + seconds + ' ' + (seconds === 1 ? 'second' : 'seconds')
+          ? minuteText + ' ' + seconds + ' ' + t(seconds === 1 ? 'second' : 'seconds')
           : minuteText;
       }
 
@@ -809,7 +857,7 @@
           const parts = token.split(':');
           const idx = Number(parts[1]);
           if (parts[0] === 'thinking' && reasoningStreaming && idx === thinking.length - 1) {
-            activeLabel = 'Thinking';
+            activeLabel = t('thinking');
           } else if (parts[0] === 'tool' && toolCalls[idx]?.status === 'running') {
             activeLabel = toolCalls[idx].name.replace('__', ': ');
           }
@@ -820,8 +868,8 @@
       function updateWorkingSummary(wrap, activeLabel, workingDurationMs) {
         const active = activeLabel !== null;
         wrap.querySelector('.working-label').textContent = active
-          ? 'Working: ' + activeLabel
-          : 'Worked for ' + formatWorkingDuration(workingDurationMs);
+          ? formatText('working', activeLabel)
+          : formatText('workedFor', formatWorkingDuration(workingDurationMs));
         wrap.querySelector('.working > summary .spinner').style.display = active ? '' : 'none';
         wrap.dataset.active = active ? 'true' : 'false';
       }
@@ -980,13 +1028,13 @@
             chip(
               'data:' + (img.mimeType || 'image/png') + ';base64,' + img.data,
               '?',
-              img.fileName || 'image',
+              img.fileName || t('image'),
               img.sourcePath,
             ),
           );
         for (const f of files) {
           const src = f.thumbnail ? 'data:image/png;base64,' + f.thumbnail : null;
-          box.appendChild(chip(src, '?', f.fileName || 'file', f.sourcePath));
+          box.appendChild(chip(src, '?', f.fileName || t('file'), f.sourcePath));
         }
       }
 
@@ -1034,6 +1082,8 @@
             actions.className = 'actions';
             const btn = document.createElement('button');
             btn.className = 'copy-btn';
+            btn.title = t('copyMessage');
+            btn.setAttribute('aria-label', t('copyMessage'));
             btn.innerHTML = COPY_ICON;
             btn.addEventListener('click', function (ev) {
               ev.stopPropagation();
@@ -1048,8 +1098,8 @@
               // the composer (text + attachments).
               const editBtn = document.createElement('button');
               editBtn.className = 'edit-btn';
-              editBtn.title = 'Edit message';
-              editBtn.setAttribute('aria-label', 'Edit message');
+              editBtn.title = t('editMessage');
+              editBtn.setAttribute('aria-label', t('editMessage'));
               editBtn.innerHTML =
                 '<svg class="icon" viewBox="0 0 22 22" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path fill="currentColor" d="m14.996094 3-11.992188 11.992188h-.003906v4.00781h1 2 1.00781v-.003906l11.992188-11.992188-.001953-.001953.001953-.001953-4-4-.001953.001953-.001953-.001953m-1.998047 3.412109 2.589844 2.589844-7.587891 7.587891v-1.589844h-1-1v-1-.589844l6.998047-6.998047m-7.998047 7.998047v1.589844h1 1v1 .589844l-.410156.410156h-1.589844l-1-1v-1.589844 1-1"/></svg>';
               editBtn.addEventListener('click', function (ev) {
@@ -1125,7 +1175,7 @@
           if (showThroughput && typeof tokensPerSecond === 'number' && tokensPerSecond > 0) {
             const rounded = Math.round(tokensPerSecond);
             throughputEl.textContent = rounded + ' t/s';
-            throughputEl.title = rounded + ' output token/s';
+            throughputEl.title = formatText('outputTokens', rounded);
             throughputEl.style.display = '';
           } else {
             throughputEl.style.display = 'none';

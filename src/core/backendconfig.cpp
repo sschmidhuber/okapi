@@ -1,6 +1,7 @@
 #include "core/backendconfig.h"
 
 #include <QHash>
+#include <QObject>
 
 namespace okapi {
 
@@ -85,29 +86,29 @@ BackendKind BackendConfig::kindFromString(const QString &key) {
 QString BackendConfig::kindDescription(BackendKind kind) {
     switch (kind) {
     case BackendKind::Ollama:
-        return QStringLiteral("Local or remote Ollama server (recommended for local models)");
+        return QObject::tr("Local or remote Ollama server (recommended for local models)");
     case BackendKind::LlamaCpp:
-        return QStringLiteral("llama.cpp server (llama-server), local or remote");
+        return QObject::tr("llama.cpp server (llama-server), local or remote");
     case BackendKind::Vllm:
-        return QStringLiteral("vLLM OpenAI-compatible server, local or remote");
+        return QObject::tr("vLLM OpenAI-compatible server, local or remote");
     case BackendKind::OpenAi:
-        return QStringLiteral("OpenAI API or any OpenAI-compatible endpoint");
+        return QObject::tr("OpenAI API or any OpenAI-compatible endpoint");
     case BackendKind::Anthropic:
-        return QStringLiteral("Anthropic Messages API (Claude)");
+        return QObject::tr("Anthropic Messages API (Claude)");
     case BackendKind::Gemini:
-        return QStringLiteral("Google Gemini API");
+        return QObject::tr("Google Gemini API");
     case BackendKind::Mistral:
-        return QStringLiteral("Mistral AI API (OpenAI-compatible)");
+        return QObject::tr("Mistral AI API (OpenAI-compatible)");
     case BackendKind::Zai:
-        return QStringLiteral("Z.ai API with GLM models (OpenAI-compatible)");
+        return QObject::tr("Z.ai API with GLM models (OpenAI-compatible)");
     case BackendKind::Qwen:
-        return QStringLiteral("Alibaba Cloud Model Studio / DashScope API (OpenAI-compatible)");
+        return QObject::tr("Alibaba Cloud Model Studio / DashScope API (OpenAI-compatible)");
     case BackendKind::DeepSeek:
-        return QStringLiteral("DeepSeek API (OpenAI-compatible)");
+        return QObject::tr("DeepSeek API (OpenAI-compatible)");
     case BackendKind::Groq:
-        return QStringLiteral("Groq API (OpenAI-compatible)");
+        return QObject::tr("Groq API (OpenAI-compatible)");
     case BackendKind::OpenRouter:
-        return QStringLiteral("OpenRouter API (OpenAI-compatible access to many models)");
+        return QObject::tr("OpenRouter API (OpenAI-compatible access to many models)");
     }
     return {};
 }
