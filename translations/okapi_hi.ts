@@ -317,11 +317,11 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
     </message>
     <message>
         <source>Prompt Template</source>
-        <translation>प्रॉम्प्ट टेम्प्लेट</translation>
+        <translation>Prompt टेम्पलेट</translation>
     </message>
     <message>
         <source>Insert a prompt template into the composer</source>
-        <translation>कंपोजर में प्रॉम्प्ट टेम्प्लेट डालें</translation>
+        <translation>कंपोजर में Prompt टेम्पलेट डालें</translation>
     </message>
     <message>
         <source>Browser</source>
@@ -463,11 +463,11 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
     </message>
     <message>
         <source>Prompt text:</source>
-        <translation>प्रॉम्प्ट टेक्स्ट:</translation>
+        <translation>Prompt टेक्स्ट:</translation>
     </message>
     <message>
         <source>Prompt text inserted into the composer</source>
-        <translation>प्रॉम्प्ट टेक्स्ट कंपोजर में डाला गया</translation>
+        <translation>कंपोजर में डाला गया Prompt टेक्स्ट</translation>
     </message>
     <message>
         <source>Attachments:</source>
@@ -1267,7 +1267,7 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
     </message>
     <message>
         <source>Prompt (Markdown)</source>
-        <translation>प्रॉम्प्ट (markdown)</translation>
+        <translation>Prompt (Markdown)</translation>
     </message>
     <message>
         <source>Preview (fields substituted, rendered as Markdown)</source>
@@ -1869,11 +1869,11 @@ Click to open</source>
     </message>
     <message>
         <source>No prompt templates yet</source>
-        <translation>अभी तक कोई त्वरित टेम्पलेट नहीं</translation>
+        <translation>अभी तक कोई Prompt टेम्पलेट नहीं</translation>
     </message>
     <message>
         <source>New prompt template…</source>
-        <translation>नया त्वरित टेम्पलेट...</translation>
+        <translation>नया Prompt टेम्पलेट…</translation>
     </message>
     <message>
         <source>Dictation finished.</source>
@@ -2257,7 +2257,7 @@ Ollama, llama.cpp, vLLM, OpenAI, Anthropic, Google Gemini, Mistral AI या क
     </message>
     <message>
         <source>prompts</source>
-        <translation>संकेत</translation>
+        <translation>Prompts</translation>
     </message>
     <message>
         <source>logging</source>
@@ -2317,7 +2317,7 @@ Ollama, llama.cpp, vLLM, OpenAI, Anthropic, Google Gemini, Mistral AI या क
     </message>
     <message>
         <source>A prompt template needs a name and a prompt text.</source>
-        <translation>एक प्रॉम्प्ट टेम्पलेट को एक नाम और एक प्रॉम्प्ट टेक्स्ट की आवश्यकता होती है।</translation>
+        <translation>Prompt टेम्पलेट को नाम और Prompt टेक्स्ट आवश्यक है।</translation>
     </message>
     <message>
         <source>Attach files to the template</source>
@@ -2347,11 +2347,11 @@ Ollama, llama.cpp, vLLM, OpenAI, Anthropic, Google Gemini, Mistral AI या क
     </message>
     <message>
         <source>System Prompt</source>
-        <translation>सिस्टम प्रॉम्प्ट</translation>
+        <translation>सिस्टम Prompt</translation>
     </message>
     <message>
         <source>Prompt Templates</source>
-        <translation>प्रॉम्प्ट टेम्पलेट्स</translation>
+        <translation>Prompt टेम्पलेट्स</translation>
     </message>
     <message>
         <source>User Interface</source>
@@ -2463,7 +2463,7 @@ Clear the field to remove the shortcut.</source>
     </message>
     <message>
         <source>Insert prompt template</source>
-        <translation>प्रॉम्प्ट टेम्प्लेट डालें</translation>
+        <translation>Prompt टेम्पलेट डालें</translation>
     </message>
 </context>
 <context>

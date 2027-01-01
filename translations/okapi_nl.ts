@@ -317,11 +317,11 @@ Stel een backend in via &quot;Instellingen… → Backends modelleren&quot; om a
     </message>
     <message>
         <source>Prompt Template</source>
-        <translation>Promptsjabloon</translation>
+        <translation>Prompt-sjabloon</translation>
     </message>
     <message>
         <source>Insert a prompt template into the composer</source>
-        <translation>Een promptsjabloon in de componist invoegen</translation>
+        <translation>Een Prompt-sjabloon in de composer invoegen</translation>
     </message>
     <message>
         <source>Browser</source>
@@ -467,7 +467,7 @@ Stel een backend in via &quot;Instellingen… → Backends modelleren&quot; om a
     </message>
     <message>
         <source>Prompt text inserted into the composer</source>
-        <translation>Prompttekst ingevoegd in de componist</translation>
+        <translation>Prompttekst ingevoegd in de composer</translation>
     </message>
     <message>
         <source>Attachments:</source>
@@ -1869,11 +1869,11 @@ Klik om te openen</translation>
     </message>
     <message>
         <source>No prompt templates yet</source>
-        <translation>Nog geen promptsjablonen</translation>
+        <translation>Nog geen Prompt-sjablonen</translation>
     </message>
     <message>
         <source>New prompt template…</source>
-        <translation>Nieuwe promptsjabloon…</translation>
+        <translation>Nieuw Prompt-sjabloon…</translation>
     </message>
     <message>
         <source>Dictation finished.</source>
@@ -2259,7 +2259,7 @@ OpenAI-compatibel eindpunt (lokaal of op afstand).</translation>
     </message>
     <message>
         <source>prompts</source>
-        <translation>prompts</translation>
+        <translation>Prompts</translation>
     </message>
     <message>
         <source>logging</source>
@@ -2319,7 +2319,7 @@ OpenAI-compatibel eindpunt (lokaal of op afstand).</translation>
     </message>
     <message>
         <source>A prompt template needs a name and a prompt text.</source>
-        <translation>Een promptsjabloon heeft een naam en een prompt nodig text.</translation>
+        <translation>Een Prompt-sjabloon heeft een naam en een Prompttekst nodig.</translation>
     </message>
     <message>
         <source>Attach files to the template</source>
@@ -2349,11 +2349,11 @@ OpenAI-compatibel eindpunt (lokaal of op afstand).</translation>
     </message>
     <message>
         <source>System Prompt</source>
-        <translation>Systeemprompt</translation>
+        <translation>Systeem Prompt</translation>
     </message>
     <message>
         <source>Prompt Templates</source>
-        <translation>Promptsjablonen</translation>
+        <translation>Prompt-sjablonen</translation>
     </message>
     <message>
         <source>User Interface</source>
@@ -2465,7 +2465,7 @@ Maak het veld leeg om de snelkoppeling te verwijderen.</translation>
     </message>
     <message>
         <source>Insert prompt template</source>
-        <translation>Promptsjabloon invoegen</translation>
+        <translation>Prompt-sjabloon invoegen</translation>
     </message>
 </context>
 <context>

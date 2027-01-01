@@ -317,11 +317,11 @@ Başlamak için &quot;Ayarlar… → Model arka uçları&quot; aracılığıyla 
     </message>
     <message>
         <source>Prompt Template</source>
-        <translation>İstem Şablonu</translation>
+        <translation>Prompt Şablonu</translation>
     </message>
     <message>
         <source>Insert a prompt template into the composer</source>
-        <translation>Besteciye bir bilgi istemi şablonu ekle</translation>
+        <translation>Prompt şablonunu besteciye ekle</translation>
     </message>
     <message>
         <source>Browser</source>
@@ -463,11 +463,11 @@ Başlamak için &quot;Ayarlar… → Model arka uçları&quot; aracılığıyla 
     </message>
     <message>
         <source>Prompt text:</source>
-        <translation>İstem metni:</translation>
+        <translation>Prompt metni:</translation>
     </message>
     <message>
         <source>Prompt text inserted into the composer</source>
-        <translation>Besteciye eklenen bilgi istemi metni</translation>
+        <translation>Besteciye eklenen Prompt metni</translation>
     </message>
     <message>
         <source>Attachments:</source>
@@ -1267,7 +1267,7 @@ Başlamak için &quot;Ayarlar… → Model arka uçları&quot; aracılığıyla 
     </message>
     <message>
         <source>Prompt (Markdown)</source>
-        <translation>İstem (Markdown)</translation>
+        <translation>Prompt (Markdown)</translation>
     </message>
     <message>
         <source>Preview (fields substituted, rendered as Markdown)</source>
@@ -1868,11 +1868,11 @@ Açmak için tıklayın</translation>
     </message>
     <message>
         <source>No prompt templates yet</source>
-        <translation>Henüz bilgi istemi şablonu yok</translation>
+        <translation>Henüz Prompt şablonu yok</translation>
     </message>
     <message>
         <source>New prompt template…</source>
-        <translation>Yeni bilgi istemi şablonu…</translation>
+        <translation>Yeni Prompt şablonu…</translation>
     </message>
     <message>
         <source>Dictation finished.</source>
@@ -2256,7 +2256,7 @@ OpenAI uyumlu uç nokta (yerel veya uzak).</translation>
     </message>
     <message>
         <source>prompts</source>
-        <translation>istemler</translation>
+        <translation>Promptlar</translation>
     </message>
     <message>
         <source>logging</source>
@@ -2315,7 +2315,7 @@ OpenAI uyumlu uç nokta (yerel veya uzak).</translation>
     </message>
     <message>
         <source>A prompt template needs a name and a prompt text.</source>
-        <translation>A bilgi istemi şablonu için bir ad ve bilgi istemi metni gerekir.</translation>
+        <translation>Bir Prompt şablonu için ad ve Prompt metni gerekir.</translation>
     </message>
     <message>
         <source>Attach files to the template</source>
@@ -2345,11 +2345,11 @@ OpenAI uyumlu uç nokta (yerel veya uzak).</translation>
     </message>
     <message>
         <source>System Prompt</source>
-        <translation>Sistem İstemi</translation>
+        <translation>Sistem Promptu</translation>
     </message>
     <message>
         <source>Prompt Templates</source>
-        <translation>İstem Şablonlar</translation>
+        <translation>Prompt Şablonları</translation>
     </message>
     <message>
         <source>User Interface</source>
@@ -2461,7 +2461,7 @@ Kısayolu kaldırmak için alanı temizleyin.</translation>
     </message>
     <message>
         <source>Insert prompt template</source>
-        <translation>İstem şablonunu ekle</translation>
+        <translation>Prompt şablonunu ekle</translation>
     </message>
 </context>
 <context>

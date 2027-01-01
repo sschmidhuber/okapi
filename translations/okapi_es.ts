@@ -317,11 +317,11 @@ Configure un backend a través de &quot;Configuración... → Model backends&quo
     </message>
     <message>
         <source>Prompt Template</source>
-        <translation>Plantilla de mensaje</translation>
+        <translation>Plantilla de Prompt</translation>
     </message>
     <message>
         <source>Insert a prompt template into the composer</source>
-        <translation>Insertar una plantilla de mensaje en el compositor</translation>
+        <translation>Insertar una plantilla de Prompt en el compositor</translation>
     </message>
     <message>
         <source>Browser</source>
@@ -463,11 +463,11 @@ Configure un backend a través de &quot;Configuración... → Model backends&quo
     </message>
     <message>
         <source>Prompt text:</source>
-        <translation>Texto de solicitud:</translation>
+        <translation>Texto de Prompt:</translation>
     </message>
     <message>
         <source>Prompt text inserted into the composer</source>
-        <translation>Texto de solicitud insertado en el compositor</translation>
+        <translation>Texto de Prompt insertado en el compositor</translation>
     </message>
     <message>
         <source>Attachments:</source>
@@ -1267,7 +1267,7 @@ Configure un backend a través de &quot;Configuración... → Model backends&quo
     </message>
     <message>
         <source>Prompt (Markdown)</source>
-        <translation>Mensaje (Markdown)</translation>
+        <translation>Prompt (Markdown)</translation>
     </message>
     <message>
         <source>Preview (fields substituted, rendered as Markdown)</source>
@@ -1869,11 +1869,11 @@ Haga clic para abrir</translation>
     </message>
     <message>
         <source>No prompt templates yet</source>
-        <translation>Aún no hay plantillas de mensajes</translation>
+        <translation>Aún no hay plantillas de Prompt</translation>
     </message>
     <message>
         <source>New prompt template…</source>
-        <translation>Nueva plantilla de mensajes…</translation>
+        <translation>Nueva plantilla de Prompt…</translation>
     </message>
     <message>
         <source>Dictation finished.</source>
@@ -2259,7 +2259,7 @@ Punto final compatible con OpenAI (local o remoto).</translation>
     </message>
     <message>
         <source>prompts</source>
-        <translation>indicaciones</translation>
+        <translation>Prompts</translation>
     </message>
     <message>
         <source>logging</source>
@@ -2319,7 +2319,7 @@ Punto final compatible con OpenAI (local o remoto).</translation>
     </message>
     <message>
         <source>A prompt template needs a name and a prompt text.</source>
-        <translation>Una plantilla de solicitud necesita un nombre y una solicitud text.</translation>
+        <translation>Una plantilla de Prompt necesita un nombre y un texto de Prompt.</translation>
     </message>
     <message>
         <source>Attach files to the template</source>
@@ -2349,11 +2349,11 @@ Punto final compatible con OpenAI (local o remoto).</translation>
     </message>
     <message>
         <source>System Prompt</source>
-        <translation>Mensaje del sistema</translation>
+        <translation>Prompt del sistema</translation>
     </message>
     <message>
         <source>Prompt Templates</source>
-        <translation>Plantillas de mensajes</translation>
+        <translation>Plantillas de Prompt</translation>
     </message>
     <message>
         <source>User Interface</source>
@@ -2465,7 +2465,7 @@ Borre el campo para eliminar el acceso directo.</translation>
     </message>
     <message>
         <source>Insert prompt template</source>
-        <translation>Insertar plantilla de mensaje</translation>
+        <translation>Insertar plantilla de Prompt</translation>
     </message>
 </context>
 <context>

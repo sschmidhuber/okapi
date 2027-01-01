@@ -317,11 +317,11 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
     </message>
     <message>
         <source>Prompt Template</source>
-        <translation>プロンプト テンプレート</translation>
+        <translation>Prompt テンプレート</translation>
     </message>
     <message>
         <source>Insert a prompt template into the composer</source>
-        <translation>プロンプト テンプレートをコンポーザーに挿入する</translation>
+        <translation>Prompt テンプレートをコンポーザーに挿入</translation>
     </message>
     <message>
         <source>Browser</source>
@@ -463,11 +463,11 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
     </message>
     <message>
         <source>Prompt text:</source>
-        <translation>プロンプト テキスト:</translation>
+        <translation>Prompt テキスト:</translation>
     </message>
     <message>
         <source>Prompt text inserted into the composer</source>
-        <translation>コンポーザーに挿入されたプロンプト テキスト</translation>
+        <translation>コンポーザーに挿入された Prompt テキスト</translation>
     </message>
     <message>
         <source>Attachments:</source>
@@ -1267,7 +1267,7 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
     </message>
     <message>
         <source>Prompt (Markdown)</source>
-        <translation>プロンプト (Markdown)</translation>
+        <translation>Prompt (Markdown)</translation>
     </message>
     <message>
         <source>Preview (fields substituted, rendered as Markdown)</source>
@@ -1868,11 +1868,11 @@ Click to open</source>
     </message>
     <message>
         <source>No prompt templates yet</source>
-        <translation>プロンプト テンプレートはまだありません</translation>
+        <translation>Prompt テンプレートはまだありません</translation>
     </message>
     <message>
         <source>New prompt template…</source>
-        <translation>新しいプロンプト テンプレート…</translation>
+        <translation>新しい Prompt テンプレート…</translation>
     </message>
     <message>
         <source>Dictation finished.</source>
@@ -2256,7 +2256,7 @@ OpenAI 互換エンドポイント (ローカルまたはリモート)。</trans
     </message>
     <message>
         <source>prompts</source>
-        <translation>プロンプト</translation>
+        <translation>Prompt</translation>
     </message>
     <message>
         <source>logging</source>
@@ -2315,7 +2315,7 @@ OpenAI 互換エンドポイント (ローカルまたはリモート)。</trans
     </message>
     <message>
         <source>A prompt template needs a name and a prompt text.</source>
-        <translation>プロンプト テンプレートには名前とプロンプトが必要ですtext.</translation>
+        <translation>Prompt テンプレートには名前と Prompt テキストが必要です。</translation>
     </message>
     <message>
         <source>Attach files to the template</source>
@@ -2345,11 +2345,11 @@ OpenAI 互換エンドポイント (ローカルまたはリモート)。</trans
     </message>
     <message>
         <source>System Prompt</source>
-        <translation>システムプロンプト</translation>
+        <translation>システム Prompt</translation>
     </message>
     <message>
         <source>Prompt Templates</source>
-        <translation>プロンプトテンプレート</translation>
+        <translation>Prompt テンプレート</translation>
     </message>
     <message>
         <source>User Interface</source>
@@ -2461,7 +2461,7 @@ Clear the field to remove the shortcut.</source>
     </message>
     <message>
         <source>Insert prompt template</source>
-        <translation>プロンプトテンプレートを挿入</translation>
+        <translation>Prompt テンプレートを挿入</translation>
     </message>
 </context>
 <context>

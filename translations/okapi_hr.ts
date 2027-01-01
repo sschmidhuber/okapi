@@ -317,11 +317,11 @@ Postavite pozadinu putem &quot;Postavke… → Pozadina modela&quot; da biste za
     </message>
     <message>
         <source>Prompt Template</source>
-        <translation>Predložak upita</translation>
+        <translation>Prompt predložak</translation>
     </message>
     <message>
         <source>Insert a prompt template into the composer</source>
-        <translation>Umetni predložak upita u sastavljač</translation>
+        <translation>Umetni Prompt predložak u sastavljač</translation>
     </message>
     <message>
         <source>Browser</source>
@@ -463,11 +463,11 @@ Postavite pozadinu putem &quot;Postavke… → Pozadina modela&quot; da biste za
     </message>
     <message>
         <source>Prompt text:</source>
-        <translation>Tekst upita:</translation>
+        <translation>Prompt tekst:</translation>
     </message>
     <message>
         <source>Prompt text inserted into the composer</source>
-        <translation>Tekst upita umetnut u skladatelj</translation>
+        <translation>Prompt tekst umetnut u sastavljač</translation>
     </message>
     <message>
         <source>Attachments:</source>
@@ -1267,7 +1267,7 @@ Postavite pozadinu putem &quot;Postavke… → Pozadina modela&quot; da biste za
     </message>
     <message>
         <source>Prompt (Markdown)</source>
-        <translation>Odziv (Markdown)</translation>
+        <translation>Prompt (Markdown)</translation>
     </message>
     <message>
         <source>Preview (fields substituted, rendered as Markdown)</source>
@@ -1870,11 +1870,11 @@ Kliknite za otvaranje</translation>
     </message>
     <message>
         <source>No prompt templates yet</source>
-        <translation>Još nema predložaka upita</translation>
+        <translation>Još nema Prompt predložaka</translation>
     </message>
     <message>
         <source>New prompt template…</source>
-        <translation>Novi predložak upita…</translation>
+        <translation>Novi Prompt predložak…</translation>
     </message>
     <message>
         <source>Dictation finished.</source>
@@ -2262,7 +2262,7 @@ OpenAI-kompatibilna krajnja točka (lokalna ili udaljena).</translation>
     </message>
     <message>
         <source>prompts</source>
-        <translation>upiti</translation>
+        <translation>Prompts</translation>
     </message>
     <message>
         <source>logging</source>
@@ -2323,7 +2323,7 @@ OpenAI-kompatibilna krajnja točka (lokalna ili udaljena).</translation>
     </message>
     <message>
         <source>A prompt template needs a name and a prompt text.</source>
-        <translation>Predložak upita treba naziv i tekst upita.</translation>
+        <translation>Prompt predložak treba naziv i Prompt tekst.</translation>
     </message>
     <message>
         <source>Attach files to the template</source>
@@ -2353,11 +2353,11 @@ OpenAI-kompatibilna krajnja točka (lokalna ili udaljena).</translation>
     </message>
     <message>
         <source>System Prompt</source>
-        <translation>Sistemski upit</translation>
+        <translation>Sistem Prompt</translation>
     </message>
     <message>
         <source>Prompt Templates</source>
-        <translation>Predlošci upita</translation>
+        <translation>Prompt predlošci</translation>
     </message>
     <message>
         <source>User Interface</source>
@@ -2469,7 +2469,7 @@ Očistite polje da biste uklonili prečac.</translation>
     </message>
     <message>
         <source>Insert prompt template</source>
-        <translation>Umetni predložak upita</translation>
+        <translation>Umetni Prompt predložak</translation>
     </message>
 </context>
 <context>

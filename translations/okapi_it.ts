@@ -317,11 +317,11 @@ Configura un backend tramite &quot;Impostazioni... → Backend modello&quot; per
     </message>
     <message>
         <source>Prompt Template</source>
-        <translation>Modello di prompt</translation>
+        <translation>Modello di Prompt</translation>
     </message>
     <message>
         <source>Insert a prompt template into the composer</source>
-        <translation>Inserisci un modello di prompt nel compositore</translation>
+        <translation>Inserisci un modello di Prompt nel compositore</translation>
     </message>
     <message>
         <source>Browser</source>
@@ -463,11 +463,11 @@ Configura un backend tramite &quot;Impostazioni... → Backend modello&quot; per
     </message>
     <message>
         <source>Prompt text:</source>
-        <translation>Testo della richiesta:</translation>
+        <translation>Testo del Prompt:</translation>
     </message>
     <message>
         <source>Prompt text inserted into the composer</source>
-        <translation>Testo della richiesta inserito nel compositore</translation>
+        <translation>Testo del Prompt inserito nel compositore</translation>
     </message>
     <message>
         <source>Attachments:</source>
@@ -1267,7 +1267,7 @@ Configura un backend tramite &quot;Impostazioni... → Backend modello&quot; per
     </message>
     <message>
         <source>Prompt (Markdown)</source>
-        <translation>Richiesta (Markdown)</translation>
+        <translation>Prompt (Markdown)</translation>
     </message>
     <message>
         <source>Preview (fields substituted, rendered as Markdown)</source>
@@ -1869,11 +1869,11 @@ Fai clic per aprire</translation>
     </message>
     <message>
         <source>No prompt templates yet</source>
-        <translation>Ancora nessun modello di prompt</translation>
+        <translation>Ancora nessun modello di Prompt</translation>
     </message>
     <message>
         <source>New prompt template…</source>
-        <translation>Nuovo modello di prompt…</translation>
+        <translation>Nuovo modello di Prompt…</translation>
     </message>
     <message>
         <source>Dictation finished.</source>
@@ -2259,7 +2259,7 @@ Endpoint compatibile con OpenAI (locale o remoto).</translation>
     </message>
     <message>
         <source>prompts</source>
-        <translation>prompt</translation>
+        <translation>Prompt</translation>
     </message>
     <message>
         <source>logging</source>
@@ -2319,7 +2319,7 @@ Endpoint compatibile con OpenAI (locale o remoto).</translation>
     </message>
     <message>
         <source>A prompt template needs a name and a prompt text.</source>
-        <translation>Un modello di prompt richiede un nome e un testo di richiesta.</translation>
+        <translation>Un modello di Prompt richiede un nome e un testo di Prompt.</translation>
     </message>
     <message>
         <source>Attach files to the template</source>
@@ -2353,7 +2353,7 @@ Endpoint compatibile con OpenAI (locale o remoto).</translation>
     </message>
     <message>
         <source>Prompt Templates</source>
-        <translation>Modelli di prompt</translation>
+        <translation>Modelli di Prompt</translation>
     </message>
     <message>
         <source>User Interface</source>
@@ -2465,7 +2465,7 @@ Cancella il campo per rimuovere la scorciatoia.</translation>
     </message>
     <message>
         <source>Insert prompt template</source>
-        <translation>Inserisci modello di richiesta</translation>
+        <translation>Inserisci modello di Prompt</translation>
     </message>
 </context>
 <context>

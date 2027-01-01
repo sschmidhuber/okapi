@@ -317,11 +317,11 @@ Configurez un backend via &quot;Paramètres… → Modèle de backends&quot; pou
     </message>
     <message>
         <source>Prompt Template</source>
-        <translation>Modèle d&apos;invite</translation>
+        <translation>Modèle de Prompt</translation>
     </message>
     <message>
         <source>Insert a prompt template into the composer</source>
-        <translation>Insérer un modèle d&apos;invite dans le compositeur</translation>
+        <translation>Insérer un modèle de Prompt dans le compositeur</translation>
     </message>
     <message>
         <source>Browser</source>
@@ -463,11 +463,11 @@ Configurez un backend via &quot;Paramètres… → Modèle de backends&quot; pou
     </message>
     <message>
         <source>Prompt text:</source>
-        <translation>Texte d&apos;invite&#xa0;:</translation>
+        <translation>Texte de Prompt :</translation>
     </message>
     <message>
         <source>Prompt text inserted into the composer</source>
-        <translation>Texte d&apos;invite inséré dans le compositeur</translation>
+        <translation>Texte de Prompt inséré dans le compositeur</translation>
     </message>
     <message>
         <source>Attachments:</source>
@@ -1267,7 +1267,7 @@ Configurez un backend via &quot;Paramètres… → Modèle de backends&quot; pou
     </message>
     <message>
         <source>Prompt (Markdown)</source>
-        <translation>Invite (Markdown)</translation>
+        <translation>Prompt (Markdown)</translation>
     </message>
     <message>
         <source>Preview (fields substituted, rendered as Markdown)</source>
@@ -1869,11 +1869,11 @@ Cliquez pour ouvrir</translation>
     </message>
     <message>
         <source>No prompt templates yet</source>
-        <translation>Aucune invite modèles encore</translation>
+        <translation>Aucun modèle de Prompt pour le moment</translation>
     </message>
     <message>
         <source>New prompt template…</source>
-        <translation>Nouveau modèle d&apos;invite…</translation>
+        <translation>Nouveau modèle de Prompt…</translation>
     </message>
     <message>
         <source>Dictation finished.</source>
@@ -2259,7 +2259,7 @@ Point de terminaison compatible OpenAI (local ou distant).</translation>
     </message>
     <message>
         <source>prompts</source>
-        <translation>invites</translation>
+        <translation>Prompts</translation>
     </message>
     <message>
         <source>logging</source>
@@ -2319,7 +2319,7 @@ Point de terminaison compatible OpenAI (local ou distant).</translation>
     </message>
     <message>
         <source>A prompt template needs a name and a prompt text.</source>
-        <translation>Un modèle d&apos;invite a besoin d&apos;un nom et d&apos;un texte d&apos;invite.</translation>
+        <translation>Un modèle de Prompt nécessite un nom et un texte de Prompt.</translation>
     </message>
     <message>
         <source>Attach files to the template</source>
@@ -2349,11 +2349,11 @@ Point de terminaison compatible OpenAI (local ou distant).</translation>
     </message>
     <message>
         <source>System Prompt</source>
-        <translation>Invite système</translation>
+        <translation>Prompt système</translation>
     </message>
     <message>
         <source>Prompt Templates</source>
-        <translation>Modèles d&apos;invite</translation>
+        <translation>Modèles de Prompt</translation>
     </message>
     <message>
         <source>User Interface</source>
@@ -2465,7 +2465,7 @@ Effacez le champ pour supprimer le raccourci.</translation>
     </message>
     <message>
         <source>Insert prompt template</source>
-        <translation>Insérer un modèle d&apos;invite</translation>
+        <translation>Insérer un modèle de Prompt</translation>
     </message>
 </context>
 <context>

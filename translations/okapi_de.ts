@@ -317,11 +317,11 @@ Richten Sie ein Backend über „Einstellungen… → Modell-Backends“ ein, um
     </message>
     <message>
         <source>Prompt Template</source>
-        <translation>Eingabeaufforderungsvorlage</translation>
+        <translation>Prompt Vorlage</translation>
     </message>
     <message>
         <source>Insert a prompt template into the composer</source>
-        <translation>Eine Eingabeaufforderungsvorlage in den Composer einfügen</translation>
+        <translation>Prompt Vorlage in den Composer einfügen</translation>
     </message>
     <message>
         <source>Browser</source>
@@ -463,11 +463,11 @@ Richten Sie ein Backend über „Einstellungen… → Modell-Backends“ ein, um
     </message>
     <message>
         <source>Prompt text:</source>
-        <translation>Eingabeaufforderungstext:</translation>
+        <translation>Prompt Text:</translation>
     </message>
     <message>
         <source>Prompt text inserted into the composer</source>
-        <translation>Eingabeaufforderungstext, der in den Composer eingefügt wird</translation>
+        <translation>Prompt Text, der in den Composer eingefügt wird</translation>
     </message>
     <message>
         <source>Attachments:</source>
@@ -1162,11 +1162,11 @@ Richten Sie ein Backend über „Einstellungen… → Modell-Backends“ ein, um
     </message>
     <message>
         <source>Shortcut</source>
-        <translation>Verknüpfung</translation>
+        <translation>Tastenkürzel</translation>
     </message>
     <message>
         <source>Edit Shortcut…</source>
-        <translation>Verknüpfung bearbeiten…</translation>
+        <translation>Tastenkürzel bearbeiten…</translation>
     </message>
     <message>
         <source>Reset to Default</source>
@@ -1267,7 +1267,7 @@ Richten Sie ein Backend über „Einstellungen… → Modell-Backends“ ein, um
     </message>
     <message>
         <source>Prompt (Markdown)</source>
-        <translation>Eingabeaufforderung (Markdown)</translation>
+        <translation>Prompt (Markdown)</translation>
     </message>
     <message>
         <source>Preview (fields substituted, rendered as Markdown)</source>
@@ -1869,11 +1869,11 @@ Zum Öffnen klicken</translation>
     </message>
     <message>
         <source>No prompt templates yet</source>
-        <translation>Keine Eingabeaufforderungsvorlagen noch</translation>
+        <translation>Noch keine Prompt Vorlagen</translation>
     </message>
     <message>
         <source>New prompt template…</source>
-        <translation>Neue Eingabeaufforderungsvorlage…</translation>
+        <translation>Neue Prompt Vorlage…</translation>
     </message>
     <message>
         <source>Dictation finished.</source>
@@ -2259,7 +2259,7 @@ OpenAI-kompatibler Endpunkt (lokal oder remote).</translation>
     </message>
     <message>
         <source>prompts</source>
-        <translation>Eingabeaufforderungen</translation>
+        <translation>Prompts</translation>
     </message>
     <message>
         <source>logging</source>
@@ -2319,7 +2319,7 @@ OpenAI-kompatibler Endpunkt (lokal oder remote).</translation>
     </message>
     <message>
         <source>A prompt template needs a name and a prompt text.</source>
-        <translation>Eine Eingabeaufforderungsvorlage benötigt einen Namen und einen Eingabeaufforderungstext.</translation>
+        <translation>Eine Prompt Vorlage benötigt einen Namen und einen Prompt Text.</translation>
     </message>
     <message>
         <source>Attach files to the template</source>
@@ -2349,11 +2349,11 @@ OpenAI-kompatibler Endpunkt (lokal oder remote).</translation>
     </message>
     <message>
         <source>System Prompt</source>
-        <translation>Systemaufforderung</translation>
+        <translation>System Prompt</translation>
     </message>
     <message>
         <source>Prompt Templates</source>
-        <translation>Eingabeaufforderungsvorlagen</translation>
+        <translation>Prompt Vorlagen</translation>
     </message>
     <message>
         <source>User Interface</source>
@@ -2393,7 +2393,7 @@ OpenAI-kompatibler Endpunkt (lokal oder remote).</translation>
     </message>
     <message>
         <source>Shortcuts</source>
-        <translation>Verknüpfungen</translation>
+        <translation>Tastenkürzel</translation>
     </message>
 </context>
 <context>
@@ -2404,29 +2404,29 @@ OpenAI-kompatibler Endpunkt (lokal oder remote).</translation>
     </message>
     <message>
         <source>Set Shortcut</source>
-        <translation>Verknüpfung festlegen</translation>
+        <translation>Tastenkürzel festlegen</translation>
     </message>
     <message>
         <source>Press the new shortcut for &quot;%1&quot;.
 Clear the field to remove the shortcut.</source>
-        <translation>Drücken Sie die neue Verknüpfung für „%1“.
-Löschen Sie das Feld, um die Tastenkombination zu entfernen.</translation>
+        <translation>Drücken Sie das neue Tastenkürzel für „%1“.
+Löschen Sie das Feld, um das Tastenkürzel zu entfernen.</translation>
     </message>
     <message>
         <source>Invalid Shortcut</source>
-        <translation>Ungültige Tastenkombination</translation>
+        <translation>Ungültiges Tastenkürzel</translation>
     </message>
     <message>
         <source>A modifier key alone cannot be used as a shortcut.</source>
-        <translation>Eine Sondertaste allein kann nicht als Tastenkombination verwendet werden.</translation>
+        <translation>Eine Sondertaste allein kann nicht als Tastenkürzel verwendet werden.</translation>
     </message>
     <message>
         <source>Shortcut Conflict</source>
-        <translation>Tastenkombinationskonflikt</translation>
+        <translation>Tastenkürzelkonflikt</translation>
     </message>
     <message>
         <source>The shortcut %1 is already used by &quot;%2&quot;.</source>
-        <translation>Die Tastenkombination %1 wird bereits von „%2“ verwendet.</translation>
+        <translation>Das Tastenkürzel %1 wird bereits von „%2“ verwendet.</translation>
     </message>
 </context>
 <context>
@@ -2465,7 +2465,7 @@ Löschen Sie das Feld, um die Tastenkombination zu entfernen.</translation>
     </message>
     <message>
         <source>Insert prompt template</source>
-        <translation>Eingabeaufforderungsvorlage einfügen</translation>
+        <translation>Prompt Vorlage einfügen</translation>
     </message>
 </context>
 <context>

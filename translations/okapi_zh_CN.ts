@@ -317,11 +317,11 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
     </message>
     <message>
         <source>Prompt Template</source>
-        <translation>提示模板</translation>
+        <translation>Prompt 模板</translation>
     </message>
     <message>
         <source>Insert a prompt template into the composer</source>
-        <translation>将提示模板插入编辑器</translation>
+        <translation>将 Prompt 模板插入编辑器</translation>
     </message>
     <message>
         <source>Browser</source>
@@ -463,11 +463,11 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
     </message>
     <message>
         <source>Prompt text:</source>
-        <translation>提示文本：</translation>
+        <translation>Prompt 文本：</translation>
     </message>
     <message>
         <source>Prompt text inserted into the composer</source>
-        <translation>插入到编辑器中的提示文本</translation>
+        <translation>插入到编辑器中的 Prompt 文本</translation>
     </message>
     <message>
         <source>Attachments:</source>
@@ -1267,7 +1267,7 @@ Set up a backend via &quot;Settings… → Model backends&quot; to get started.<
     </message>
     <message>
         <source>Prompt (Markdown)</source>
-        <translation>提示（Markdown）</translation>
+        <translation>Prompt (Markdown)</translation>
     </message>
     <message>
         <source>Preview (fields substituted, rendered as Markdown)</source>
@@ -1868,11 +1868,11 @@ Click to open</source>
     </message>
     <message>
         <source>No prompt templates yet</source>
-        <translation>没有提示模板尚未</translation>
+        <translation>尚未创建 Prompt 模板</translation>
     </message>
     <message>
         <source>New prompt template…</source>
-        <translation>新提示模板...</translation>
+        <translation>新建 Prompt 模板…</translation>
     </message>
     <message>
         <source>Dictation finished.</source>
@@ -2256,7 +2256,7 @@ OpenAI 兼容端点（本地或远程）。</translation>
     </message>
     <message>
         <source>prompts</source>
-        <translation>提示</translation>
+        <translation>Prompt</translation>
     </message>
     <message>
         <source>logging</source>
@@ -2315,7 +2315,7 @@ OpenAI 兼容端点（本地或远程）。</translation>
     </message>
     <message>
         <source>A prompt template needs a name and a prompt text.</source>
-        <translation>提示模板需要名称和提示文本。</translation>
+        <translation>Prompt 模板需要名称和 Prompt 文本。</translation>
     </message>
     <message>
         <source>Attach files to the template</source>
@@ -2345,11 +2345,11 @@ OpenAI 兼容端点（本地或远程）。</translation>
     </message>
     <message>
         <source>System Prompt</source>
-        <translation>系统提示</translation>
+        <translation>系统 Prompt</translation>
     </message>
     <message>
         <source>Prompt Templates</source>
-        <translation>提示模板</translation>
+        <translation>Prompt 模板</translation>
     </message>
     <message>
         <source>User Interface</source>
@@ -2461,7 +2461,7 @@ Clear the field to remove the shortcut.</source>
     </message>
     <message>
         <source>Insert prompt template</source>
-        <translation>插入提示模板</translation>
+        <translation>插入 Prompt 模板</translation>
     </message>
 </context>
 <context>

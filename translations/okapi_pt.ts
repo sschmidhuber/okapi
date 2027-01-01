@@ -317,11 +317,11 @@ Configure um back-end em &quot;Configurações… → Back-ends de modelo&quot; 
     </message>
     <message>
         <source>Prompt Template</source>
-        <translation>Modelo de prompt</translation>
+        <translation>Modelo de Prompt</translation>
     </message>
     <message>
         <source>Insert a prompt template into the composer</source>
-        <translation>Inserir um modelo de prompt no compositor</translation>
+        <translation>Inserir um modelo de Prompt no compositor</translation>
     </message>
     <message>
         <source>Browser</source>
@@ -463,11 +463,11 @@ Configure um back-end em &quot;Configurações… → Back-ends de modelo&quot; 
     </message>
     <message>
         <source>Prompt text:</source>
-        <translation>Texto do prompt:</translation>
+        <translation>Texto do Prompt:</translation>
     </message>
     <message>
         <source>Prompt text inserted into the composer</source>
-        <translation>Texto do prompt inserido no compositor</translation>
+        <translation>Texto do Prompt inserido no compositor</translation>
     </message>
     <message>
         <source>Attachments:</source>
@@ -1869,11 +1869,11 @@ Clique para abrir</translation>
     </message>
     <message>
         <source>No prompt templates yet</source>
-        <translation>Sem modelos de prompt ainda</translation>
+        <translation>Ainda não há modelos de Prompt</translation>
     </message>
     <message>
         <source>New prompt template…</source>
-        <translation>Novo modelo de prompt…</translation>
+        <translation>Novo modelo de Prompt…</translation>
     </message>
     <message>
         <source>Dictation finished.</source>
@@ -2259,7 +2259,7 @@ Endpoint compatível com OpenAI (local ou remoto).</translation>
     </message>
     <message>
         <source>prompts</source>
-        <translation>prompts</translation>
+        <translation>Prompts</translation>
     </message>
     <message>
         <source>logging</source>
@@ -2319,7 +2319,7 @@ Endpoint compatível com OpenAI (local ou remoto).</translation>
     </message>
     <message>
         <source>A prompt template needs a name and a prompt text.</source>
-        <translation>Um modelo de prompt precisa de um nome e um texto de prompt.</translation>
+        <translation>Um modelo de Prompt precisa de um nome e de um texto de Prompt.</translation>
     </message>
     <message>
         <source>Attach files to the template</source>
@@ -2353,7 +2353,7 @@ Endpoint compatível com OpenAI (local ou remoto).</translation>
     </message>
     <message>
         <source>Prompt Templates</source>
-        <translation>Modelos de prompt</translation>
+        <translation>Modelos de Prompt</translation>
     </message>
     <message>
         <source>User Interface</source>
@@ -2465,7 +2465,7 @@ Limpe o campo para remover o atalho.</translation>
     </message>
     <message>
         <source>Insert prompt template</source>
-        <translation>Inserir modelo de prompt</translation>
+        <translation>Inserir modelo de Prompt</translation>
     </message>
 </context>
 <context>
