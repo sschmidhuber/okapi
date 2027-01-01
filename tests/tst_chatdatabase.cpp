@@ -43,7 +43,12 @@ private slots:
     void sessionDeletedAtRoundTrip();
     void sessionTopicRoundTrip();
     void topicsCrud();
+    void topicContextAndDirectoriesRoundTrip();
+    void topicAttachmentsRoundTrip();
+    void loadTopicsStaysMetadataOnly();
+    void migratesLegacyTopicSchema();
     void deleteTopicClearsSessionAssignment();
+    void deleteTopicRemovesOwnedContent();
     void deleteSessionsDeletedBeforePurgesOnlyOldDeleted();
     void backendRoundTrip();
     void backendUpdateOverwritesEntry();
@@ -504,6 +509,124 @@ void TestChatDatabase::topicsCrud() {
     QCOMPARE(topics.at(0).id, QStringLiteral("t2"));
 }
 
+void TestChatDatabase::topicContextAndDirectoriesRoundTrip() {
+    QVERIFY(db().insertTopic(QStringLiteral("t1"), QStringLiteral("Research")));
+    QVERIFY(db().setTopicContext(QStringLiteral("t1"), QStringLiteral("Use German sources")));
+    QVERIFY(db().setTopicDirectories(
+        QStringLiteral("t1"), {{QStringLiteral("/tmp/one"), QStringLiteral("Primary sources")},
+                               {QStringLiteral("/tmp/two"), QStringLiteral("Background")}}));
+
+    auto topic = db().loadTopic(QStringLiteral("t1"));
+    QVERIFY(topic.has_value());
+    QCOMPARE(topic->context, QStringLiteral("Use German sources"));
+    QCOMPARE(topic->directories.size(), 2);
+    QCOMPARE(topic->directories.at(0).path, QStringLiteral("/tmp/one"));
+    QCOMPARE(topic->directories.at(0).hint, QStringLiteral("Primary sources"));
+    QCOMPARE(topic->directories.at(1).path, QStringLiteral("/tmp/two"));
+
+    QVERIFY(db().setTopicDirectories(QStringLiteral("t1"),
+                                     {{QStringLiteral("/tmp/three"), QString()}}));
+    topic = db().loadTopic(QStringLiteral("t1"));
+    QVERIFY(topic.has_value());
+    QCOMPARE(topic->directories.size(), 1);
+    QCOMPARE(topic->directories.at(0).path, QStringLiteral("/tmp/three"));
+    QVERIFY(!db().loadTopic(QStringLiteral("missing")).has_value());
+}
+
+void TestChatDatabase::topicAttachmentsRoundTrip() {
+    QVERIFY(db().insertTopic(QStringLiteral("t1"), QStringLiteral("Research")));
+    ImageAttachment firstImage;
+    firstImage.mimeType = QStringLiteral("image/png");
+    firstImage.fileName = QStringLiteral("first.png");
+    firstImage.sourcePath = QStringLiteral("/tmp/first.png");
+    firstImage.width = 640;
+    firstImage.height = 480;
+    firstImage.resized = true;
+    firstImage.data = QByteArrayLiteral("first-image");
+    ImageAttachment secondImage;
+    secondImage.mimeType = QStringLiteral("image/jpeg");
+    secondImage.data = QByteArrayLiteral("second-image");
+    FileAttachment file;
+    file.fileName = QStringLiteral("notes.txt");
+    file.mimeType = QStringLiteral("text/plain");
+    file.sourcePath = QStringLiteral("/tmp/notes.txt");
+    file.thumbnail = QByteArrayLiteral("thumbnail");
+    file.extractedText = QStringLiteral("Topic notes");
+
+    QVERIFY2(db().setTopicAttachments(QStringLiteral("t1"), {firstImage, secondImage}, {file}),
+             db().lastError().toUtf8().constData());
+    auto topic = db().loadTopic(QStringLiteral("t1"));
+    QVERIFY(topic.has_value());
+    QCOMPARE(topic->images.size(), 2);
+    QCOMPARE(topic->images.at(0).id, firstImage.id);
+    QCOMPARE(topic->images.at(0).sourcePath, QStringLiteral("/tmp/first.png"));
+    QCOMPARE(topic->images.at(0).width, 640);
+    QCOMPARE(topic->images.at(0).height, 480);
+    QVERIFY(topic->images.at(0).resized);
+    QCOMPARE(topic->images.at(0).data, QByteArrayLiteral("first-image"));
+    QCOMPARE(topic->images.at(1).id, secondImage.id);
+    QCOMPARE(topic->files.size(), 1);
+    QCOMPARE(topic->files.at(0).id, file.id);
+    QCOMPARE(topic->files.at(0).thumbnail, QByteArrayLiteral("thumbnail"));
+    QCOMPARE(topic->files.at(0).extractedText, QStringLiteral("Topic notes"));
+
+    QVERIFY(db().setTopicAttachments(QStringLiteral("t1"), {secondImage}, {}));
+    topic = db().loadTopic(QStringLiteral("t1"));
+    QVERIFY(topic.has_value());
+    QCOMPARE(topic->images.size(), 1);
+    QCOMPARE(topic->images.at(0).id, secondImage.id);
+    QVERIFY(topic->files.isEmpty());
+}
+
+void TestChatDatabase::loadTopicsStaysMetadataOnly() {
+    QVERIFY(db().insertTopic(QStringLiteral("t1"), QStringLiteral("Research")));
+    QVERIFY(db().setTopicContext(QStringLiteral("t1"), QStringLiteral("Context")));
+    QVERIFY(db().setTopicDirectories(QStringLiteral("t1"),
+                                     {{QStringLiteral("/tmp"), QStringLiteral("Hint")}}));
+    ImageAttachment image;
+    image.data = QByteArrayLiteral("large-image-data");
+    FileAttachment file;
+    file.extractedText = QStringLiteral("large extracted text");
+    QVERIFY(db().setTopicAttachments(QStringLiteral("t1"), {image}, {file}));
+
+    const auto topics = db().loadTopics();
+    QCOMPARE(topics.size(), 1);
+    QVERIFY(topics.at(0).context.isEmpty());
+    QVERIFY(topics.at(0).directories.isEmpty());
+    QVERIFY(topics.at(0).images.isEmpty());
+    QVERIFY(topics.at(0).files.isEmpty());
+    QCOMPARE(db().loadTopic(QStringLiteral("t1"))->images.at(0).data, image.data);
+}
+
+void TestChatDatabase::migratesLegacyTopicSchema() {
+    db().close();
+    const QString legacyPath = m_tempDir.filePath(QStringLiteral("legacy-topics.sqlite"));
+    const QString connectionName = QStringLiteral("legacy-topics");
+    {
+        QSqlDatabase raw = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        raw.setDatabaseName(legacyPath);
+        QVERIFY(raw.open());
+        {
+            QSqlQuery query(raw);
+            QVERIFY(query.exec(QStringLiteral(
+                "CREATE TABLE topics (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, "
+                "position INTEGER NOT NULL DEFAULT 0)")));
+            QVERIFY(query.exec(QStringLiteral(
+                "INSERT INTO topics (id, name, position) VALUES ('legacy', 'Legacy', 4)")));
+        }
+        raw.close();
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+
+    QVERIFY2(db().open(legacyPath), db().lastError().toUtf8().constData());
+    auto topic = db().loadTopic(QStringLiteral("legacy"));
+    QVERIFY(topic.has_value());
+    QCOMPARE(topic->name, QStringLiteral("Legacy"));
+    QVERIFY(topic->context.isEmpty());
+    QVERIFY(db().setTopicContext(QStringLiteral("legacy"), QStringLiteral("Migrated")));
+    QCOMPARE(db().loadTopic(QStringLiteral("legacy"))->context, QStringLiteral("Migrated"));
+}
+
 void TestChatDatabase::deleteTopicClearsSessionAssignment() {
     ChatSession session(QStringLiteral("Chat"), QStringLiteral("backend-1"));
     QVERIFY(db().insertSession(session));
@@ -516,6 +639,28 @@ void TestChatDatabase::deleteTopicClearsSessionAssignment() {
     QVERIFY(db().loadTopics().isEmpty());
     QCOMPARE(db().loadSessions().first().topicId, QString());
     QVERIFY(db().sessionIds().contains(id));
+}
+
+void TestChatDatabase::deleteTopicRemovesOwnedContent() {
+    QVERIFY(db().insertTopic(QStringLiteral("t1"), QStringLiteral("Research")));
+    QVERIFY(db().insertTopic(QStringLiteral("t2"), QStringLiteral("Other")));
+    QVERIFY(db().setTopicDirectories(QStringLiteral("t1"),
+                                     {{QStringLiteral("/tmp/one"), QStringLiteral("Hint")}}));
+    QVERIFY(db().setTopicDirectories(QStringLiteral("t2"),
+                                     {{QStringLiteral("/tmp/two"), QStringLiteral("Keep")}}));
+    ImageAttachment image;
+    image.data = QByteArrayLiteral("image");
+    FileAttachment file;
+    file.extractedText = QStringLiteral("text");
+    QVERIFY(db().setTopicAttachments(QStringLiteral("t1"), {image}, {file}));
+
+    QVERIFY(db().deleteTopic(QStringLiteral("t1")));
+    QVERIFY(!db().loadTopic(QStringLiteral("t1")).has_value());
+    QCOMPARE(db().queryScalar(QStringLiteral("SELECT COUNT(*) FROM topic_directories")).toInt(), 1);
+    QCOMPARE(db().queryScalar(QStringLiteral("SELECT COUNT(*) FROM topic_images")).toInt(), 0);
+    QCOMPARE(db().queryScalar(QStringLiteral("SELECT COUNT(*) FROM topic_files")).toInt(), 0);
+    QCOMPARE(db().loadTopic(QStringLiteral("t2"))->directories.at(0).path,
+             QStringLiteral("/tmp/two"));
 }
 
 void TestChatDatabase::deleteSessionsDeletedBeforePurgesOnlyOldDeleted() {

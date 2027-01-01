@@ -9,6 +9,7 @@
 #include "core/chatsession.h"
 #include "core/chattitlegenerator.h"
 #include "core/tooldebug.h"
+#include "core/topiccontext.h"
 #include "core/ttsplayer.h"
 #include "storage/chatdatabase.h"
 #include "ui/composer.h"
@@ -16,6 +17,9 @@
 #include "ui/settingsdialog.h"
 #include "ui/sidebar.h"
 #include "ui/theme.h"
+#include "ui/topicdialog.h"
+#include "ui/topicpage.h"
+#include "ui/topicspage.h"
 #include "ui/webchatview.h"
 
 // The generated ui_mainwindow.h refers to the promoted widgets by their plain
@@ -212,7 +216,11 @@ void MainWindow::showEvent(QShowEvent *event) {
     // The chat composer is where a conversation starts: focus it on every
     // show of the main window (first launch and re-show alike) so the user
     // can start typing immediately.
-    if (m_composer)
+    if (m_topicsOverviewActive && m_topicsPage)
+        m_topicsPage->focusTopicList();
+    else if (!m_currentTopicId.isEmpty() && m_topicPage)
+        m_topicPage->focusContext();
+    else if (m_composer)
         m_composer->focusInput();
     applyComposerHeight();
 }
@@ -243,6 +251,12 @@ void MainWindow::setupUi() {
     m_stopButton = m_ui->stopButton;
     m_cancelEditButton = m_ui->cancelEditButton;
     m_speakButton = m_ui->speakButton;
+    m_topicPage = new TopicPage(&m_database, &m_builtinSettings, m_ui->chatViewHost);
+    m_ui->chatMarginLayout->addWidget(m_topicPage);
+    m_topicPage->hide();
+    m_topicsPage = new TopicsPage(m_ui->chatViewHost);
+    m_ui->chatMarginLayout->addWidget(m_topicsPage);
+    m_topicsPage->hide();
 
     m_ui->browserHostLayout->addWidget(m_builtinManager.browserStack());
     m_ui->contentSplitter->setStretchFactor(0, 1);
@@ -510,6 +524,9 @@ void MainWindow::setupConnections() {
     connect(m_settingsButton, &QAction::triggered, this, [this] { openSettings(QString()); });
     setupComposerSplitter();
     connect(m_sidebar, &Sidebar::sessionSelected, this, &MainWindow::onSessionSelected);
+    connect(m_sidebar, &Sidebar::topicSelected, this, &MainWindow::onTopicSelected);
+    connect(m_sidebar, &Sidebar::topicsOverviewRequested, this,
+            &MainWindow::onTopicsOverviewSelected);
     connect(m_sidebar, &Sidebar::sessionDeleteRequested, this,
             &MainWindow::onSessionDeleteRequested);
     connect(m_sidebar, &Sidebar::sessionPinToggled, this, &MainWindow::onSessionPinToggled);
@@ -525,8 +542,16 @@ void MainWindow::setupConnections() {
             &MainWindow::onSessionRemoveFromTopicRequested);
     connect(m_sidebar, &Sidebar::sessionsDropped, this, &MainWindow::onSessionsDropped);
     connect(m_sidebar, &Sidebar::topicCreateRequested, this, &MainWindow::onTopicCreateRequested);
+    connect(m_sidebar, &Sidebar::topicNewChatRequested, this, &MainWindow::onTopicNewChatRequested);
     connect(m_sidebar, &Sidebar::topicRenameRequested, this, &MainWindow::onTopicRenameRequested);
     connect(m_sidebar, &Sidebar::topicDeleteRequested, this, &MainWindow::onTopicDeleteRequested);
+    connect(m_topicPage, &TopicPage::chatOpenRequested, this, &MainWindow::onSessionSelected);
+    connect(m_topicPage, &TopicPage::newChatRequested, this, &MainWindow::onTopicNewChatRequested);
+    connect(m_topicsPage, &TopicsPage::topicOpenRequested, this, &MainWindow::onTopicSelected);
+    connect(m_topicsPage, &TopicsPage::topicCreateRequested, this,
+            &MainWindow::onTopicCreateRequested);
+    connect(m_topicsPage, &TopicsPage::topicDeleteRequested, this,
+            &MainWindow::onTopicDeleteRequested);
     connect(m_sidebar, &Sidebar::searchTextChanged, this, &MainWindow::onSidebarSearchChanged);
     connect(m_composer, &Composer::sendRequested, this,
             [this](const QString &text, const QVector<ImageAttachment> &images,
@@ -644,6 +669,8 @@ void MainWindow::setupConnections() {
 MainWindow::~MainWindow() {
     // Keep the current chat's unsent composer text as a draft.
     saveCurrentDraft();
+    if (m_topicPage)
+        m_topicPage->saveContext();
     qDeleteAll(m_sessions);
 }
 
@@ -662,7 +689,18 @@ void MainWindow::onNewChat() {
     QTimer::singleShot(0, this, [this]() { m_composer->focusInput(); });
 }
 
-void MainWindow::createSession(const QString &backendId, const QString &model) {
+QString MainWindow::activeTopicId() const {
+    return m_currentSession ? m_currentSession->topicId() : m_currentTopicId;
+}
+
+void MainWindow::createSession(const QString &backendId, const QString &model,
+                               const QString &topicId) {
+    QString inheritedTopicId = topicId.isEmpty() ? activeTopicId() : topicId;
+    if (!inheritedTopicId.isEmpty() &&
+        std::ranges::none_of(m_topics, [&inheritedTopicId](const StoredTopic &topic) {
+            return topic.id == inheritedTopicId;
+        }))
+        inheritedTopicId.clear();
     // A configured default model (Settings > Models > Defaults) wins for
     // every chat started in the GUI, so a new chat starts on the model the
     // user configured instead of inheriting the previous chat's one.
@@ -680,6 +718,7 @@ void MainWindow::createSession(const QString &backendId, const QString &model) {
         effectiveModel = lastModelForBackend(effectiveBackendId);
 
     auto *session = new ChatSession(tr("New chat"), effectiveBackendId, this);
+    session->setTopicId(inheritedTopicId);
     connect(session, &QObject::destroyed, this,
             [this, id = session->id()] { m_browserVisibility.remove(id); });
     if (!effectiveModel.isEmpty())
@@ -714,11 +753,23 @@ void MainWindow::createSession(const QString &backendId, const QString &model) {
 }
 
 void MainWindow::onSessionSelected(const QUuid &id) {
+    const bool wasTopicActive = !m_currentTopicId.isEmpty() || m_topicsOverviewActive;
     if (!m_editingMessageId.isNull())
         cancelEditMessage();
     // The composer text belongs to the previously shown chat: keep it as its
     // unsent draft before switching.
     saveCurrentDraft();
+    if (m_topicPage) {
+        QString error;
+        if (!m_topicPage->saveContext(&error))
+            QMessageBox::warning(this, tr("Topic context"), error);
+    }
+    m_currentTopicId.clear();
+    m_topicsOverviewActive = false;
+    if (m_topicPage)
+        m_topicPage->hide();
+    if (m_topicsPage)
+        m_topicsPage->hide();
     // Switching chats never interrupts a running turn: the context of the
     // previous chat keeps streaming in the background.
     m_currentSession = nullptr;
@@ -753,6 +804,73 @@ void MainWindow::onSessionSelected(const QUuid &id) {
     m_modelPicker->setEnabled(hasSession);
     updateStreamingUi();
     updateEmptyState();
+    if (wasTopicActive)
+        applyComposerHeight();
+}
+
+void MainWindow::onTopicsOverviewSelected() {
+    if (!m_editingMessageId.isNull())
+        cancelEditMessage();
+    saveCurrentDraft();
+    QString error;
+    if (!m_topicPage->saveContext(&error))
+        QMessageBox::warning(this, tr("Topic context"), error);
+
+    m_currentSession = nullptr;
+    m_currentTopicId.clear();
+    m_topicsOverviewActive = true;
+    m_chatView->setSession(nullptr);
+    m_chatView->hide();
+    m_emptyLabel->hide();
+    m_topicPage->hide();
+    m_topicsPage->setTopics(m_topics);
+    m_topicsPage->show();
+    m_composerColumn->hide();
+    m_followUpPanel->hide();
+    syncBrowserToCurrentSession();
+    m_sidebar->selectTopicsOverview();
+    m_modelPicker->setEnabled(false);
+    m_composer->setEnabled(false);
+    m_sendButton->setEnabled(false);
+    setStatusBase(tr("Ready"));
+    updateStreamingUi();
+    updateEmptyState();
+    applyComposerHeight();
+    m_topicsPage->focusTopicList();
+}
+
+void MainWindow::onTopicSelected(const QString &topicId) {
+    if (topicId.isEmpty())
+        return;
+    if (!m_editingMessageId.isNull())
+        cancelEditMessage();
+    saveCurrentDraft();
+    QString error;
+    if (!m_topicPage->setTopic(topicId, &error)) {
+        QMessageBox::warning(this, tr("Topic context"), error);
+        return;
+    }
+
+    m_topicsOverviewActive = false;
+    m_topicsPage->hide();
+    m_currentSession = nullptr;
+    m_currentTopicId = topicId;
+    m_chatView->setSession(nullptr);
+    m_chatView->hide();
+    m_emptyLabel->hide();
+    m_topicPage->show();
+    m_composerColumn->hide();
+    m_followUpPanel->hide();
+    syncBrowserToCurrentSession();
+    m_sidebar->selectTopic(topicId);
+    m_modelPicker->setEnabled(false);
+    m_composer->setEnabled(false);
+    m_sendButton->setEnabled(false);
+    setStatusBase(tr("Ready"));
+    updateStreamingUi();
+    updateEmptyState();
+    applyComposerHeight();
+    m_topicPage->focusContext();
 }
 
 ChatSession *MainWindow::sessionForTest(const QUuid &id) const {
@@ -1026,19 +1144,65 @@ void MainWindow::onSessionsDropped(const QList<QUuid> &ids, const QString &secti
     updateEmptyState();
 }
 
-void MainWindow::onTopicCreateRequested() {
-    bool ok = false;
-    const QString name =
-        QInputDialog::getText(this, tr("New topic"), tr("Topic name:"), QLineEdit::Normal, {}, &ok);
-    if (ok && !name.trimmed().isEmpty())
-        createTopic(name.trimmed());
+void MainWindow::onTopicNewChatRequested(const QString &topicId) {
+    if (std::ranges::none_of(m_topics,
+                             [&topicId](const StoredTopic &topic) { return topic.id == topicId; }))
+        return;
+    const QString backendId = m_currentSession ? m_currentSession->backendId() : QString();
+    const QString model = m_currentSession ? m_currentSession->model() : QString();
+    createSession(backendId, model, topicId);
+    QTimer::singleShot(0, this, [this] { m_composer->focusInput(); });
 }
 
-QString MainWindow::createTopic(const QString &name) {
-    const QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+void MainWindow::onTopicCreateRequested() {
+    if (!m_database.isOpen()) {
+        QMessageBox::warning(this, tr("New topic"), tr("Topic storage is unavailable."));
+        return;
+    }
+    TopicDialog dialog(&m_database, &m_builtinSettings, this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    QString error;
+    const QString topicId = createTopic(dialog.topicName(), dialog.context(), dialog.images(),
+                                        dialog.files(), dialog.directories(), &error);
+    if (topicId.isEmpty()) {
+        QMessageBox::warning(this, tr("New topic"),
+                             error.isEmpty() ? tr("Could not create the topic.") : error);
+        return;
+    }
+    onTopicSelected(topicId);
+}
+
+QString MainWindow::createTopic(const QString &name, const QString &context,
+                                const QVector<ImageAttachment> &images,
+                                const QVector<FileAttachment> &files,
+                                const QVector<TopicDirectory> &directories, QString *error) {
+    if (error)
+        error->clear();
+    QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (m_database.isOpen()) {
+        if (!m_database.insertTopic(id, name)) {
+            if (error)
+                *error = m_database.lastError();
+            return {};
+        }
+        const bool saved = m_database.setTopicContext(id, context) &&
+                           m_database.setTopicAttachments(id, images, files) &&
+                           m_database.setTopicDirectories(id, directories);
+        if (!saved) {
+            const QString message = m_database.lastError();
+            m_database.deleteTopic(id);
+            if (error)
+                *error = message.isEmpty() ? tr("Could not save the topic context.") : message;
+            return {};
+        }
+    } else if (!context.isEmpty() || !images.isEmpty() || !files.isEmpty() ||
+               !directories.isEmpty()) {
+        if (error)
+            *error = tr("Topic storage is unavailable.");
+        return {};
+    }
     m_topics.push_back(StoredTopic{.id = id, .name = name});
-    if (m_database.isOpen())
-        m_database.insertTopic(id, name);
     refreshSidebar();
     return id;
 }
@@ -1069,6 +1233,8 @@ void MainWindow::renameTopic(const QString &topicId, const QString &name) {
     }
     if (m_database.isOpen())
         m_database.renameTopic(topicId, name);
+    if (m_currentTopicId == topicId)
+        m_topicPage->setTopicName(name);
     refreshSidebar();
 }
 
@@ -1077,6 +1243,11 @@ void MainWindow::onTopicDeleteRequested(const QString &topicId) {
 }
 
 void MainWindow::deleteTopic(const QString &topicId) {
+    const bool wasCurrentTopic = m_currentTopicId == topicId;
+    if (wasCurrentTopic) {
+        m_currentTopicId.clear();
+        m_topicPage->setTopic(QString());
+    }
     // The chats that were in the topic are not deleted; they lose their
     // topic assignment and go back to the date-based tree / "Pinned".
     for (auto *session : m_sessions) {
@@ -1089,9 +1260,17 @@ void MainWindow::deleteTopic(const QString &topicId) {
         m_topics, [&topicId](const StoredTopic &topic) { return topic.id == topicId; });
     m_topics.erase(removed.begin(), removed.end());
     refreshSidebar();
+    if (wasCurrentTopic) {
+        selectFallbackSession();
+        applyComposerHeight();
+    } else {
+        updateEmptyState();
+    }
 }
 
 void MainWindow::selectFallbackSession() {
+    if (!m_currentTopicId.isEmpty())
+        return;
     for (auto *session : m_sessions) {
         if (!session->deletedAt().isValid()) {
             onSessionSelected(session->id());
@@ -1171,6 +1350,10 @@ void MainWindow::applyComposerHeight() {
     if (!m_rightSplitter || m_rightSplitter->height() <= 0)
         return;
     const int total = m_rightSplitter->height();
+    if (!m_currentTopicId.isEmpty() || m_topicsOverviewActive) {
+        m_rightSplitter->setSizes({total, 0});
+        return;
+    }
     const int strip = m_composer ? m_composer->attachmentStripHeight() : 0;
     const int followUp = followUpPanelHeight();
     const int base = std::clamp(m_uiSettings.composerHeight(), UiSettings::kMinComposerHeight,
@@ -1184,7 +1367,7 @@ void MainWindow::applyComposerHeight() {
 void MainWindow::onComposerSplitterMoved(int /*pos*/, int /*index*/) {
     // Persist the base composer height (the composer column minus the
     // attachment strip, so adding files does not change the stored value).
-    if (!m_rightSplitter || !m_composer)
+    if (!m_rightSplitter || !m_composer || !m_currentTopicId.isEmpty() || m_topicsOverviewActive)
         return;
     const int column = m_rightSplitter->sizes().value(1);
     m_uiSettings.setComposerHeight(column - m_composer->attachmentStripHeight() -
@@ -1790,7 +1973,7 @@ void MainWindow::persistSession(ChatSession *session) {
 }
 
 void MainWindow::persistMessageForSession(ChatSession *session, const Message &message) {
-    if (!m_database.isOpen() || !session)
+    if (!m_database.isOpen() || !session || message.role == Role::System)
         return;
     // A chat created this launch is persisted with its first message, so an
     // abandoned new chat never leaves a row behind.
@@ -1893,6 +2076,10 @@ void MainWindow::refreshSidebar() {
     std::ranges::sort(m_sessions, [](const ChatSession *a, const ChatSession *b) {
         return a->lastActivityAt() > b->lastActivityAt();
     });
+    if (m_topicPage)
+        m_topicPage->setSessions(m_sessions);
+    if (m_topicsPage)
+        m_topicsPage->setTopics(m_topics);
     // Sessions first: setTopics() also rebuilds the tree, and the sidebar's
     // stored session list must be up to date by then (a session may have
     // been deleted just before this call). Topics are plain values, so a
@@ -1901,6 +2088,10 @@ void MainWindow::refreshSidebar() {
     m_sidebar->setTopics(m_topics);
     if (m_currentSession)
         m_sidebar->selectSession(m_currentSession->id());
+    else if (!m_currentTopicId.isEmpty())
+        m_sidebar->selectTopic(m_currentTopicId);
+    else if (m_topicsOverviewActive)
+        m_sidebar->selectTopicsOverview();
     // While a search is active, re-run it so newly arrived messages/chats
     // are reflected in the filtered tree.
     if (!m_searchQuery.trimmed().isEmpty())
@@ -2194,23 +2385,8 @@ void MainWindow::onSend(const QString &text, const QVector<ImageAttachment> &ima
     context->streaming = true;
     updateStreamingUi();
 
-    // Inject the system prompt (with dynamic fields substituted for right
-    // now) as the session's first message so every backend picks it up from
-    // the conversation. It is prepended without emitting messageAdded, so it
-    // is not persisted and not shown in the chat view.
-    const QString systemPrompt = m_systemPrompt.substituted();
-    if (!systemPrompt.isEmpty()) {
-        const auto &msgs = m_currentSession->messages();
-        if (!msgs.isEmpty() && msgs.constFirst().role == Role::System) {
-            if (msgs.constFirst().content != systemPrompt)
-                m_currentSession->updateMessage(msgs.constFirst().id, systemPrompt, false);
-        } else {
-            Message sys;
-            sys.role = Role::System;
-            sys.content = systemPrompt;
-            m_currentSession->prependMessages({sys});
-        }
-    }
+    m_currentSession->setSystemMessage(TopicContext::buildMessage(
+        m_systemPrompt.substituted(), m_currentSession->topicId(), m_database, m_builtinSettings));
 
     const qsizetype count = m_currentSession->messages().size();
     context->backend->sendMessage(m_currentSession, model);
@@ -2958,6 +3134,36 @@ void MainWindow::onMcpToolsChanged() {
 }
 
 void MainWindow::updateEmptyState() {
+    if (m_topicsOverviewActive) {
+        m_topicsPage->show();
+        m_topicPage->hide();
+        m_chatView->hide();
+        m_emptyLabel->hide();
+        m_composerColumn->hide();
+        m_ui->browserHost->hide();
+        m_composer->setEnabled(false);
+        m_composer->micButton()->setEnabled(false);
+        m_composer->attachButton()->setEnabled(false);
+        m_sendButton->setEnabled(false);
+        m_modelPicker->setEnabled(false);
+        return;
+    }
+    m_topicsPage->hide();
+    if (!m_currentTopicId.isEmpty()) {
+        m_topicPage->show();
+        m_chatView->hide();
+        m_emptyLabel->hide();
+        m_composerColumn->hide();
+        m_ui->browserHost->hide();
+        m_composer->setEnabled(false);
+        m_composer->micButton()->setEnabled(false);
+        m_composer->attachButton()->setEnabled(false);
+        m_sendButton->setEnabled(false);
+        m_modelPicker->setEnabled(false);
+        return;
+    }
+    m_topicPage->hide();
+    m_composerColumn->show();
     const bool noBackends = m_registry.backends().isEmpty();
     const bool noSession = m_currentSession == nullptr;
     m_emptyLabel->setVisible(noBackends || noSession);

@@ -14,6 +14,8 @@
 #include "ui/settingsdialog.h"
 #include "ui/sidebar.h"
 #include "ui/theme.h"
+#include "ui/topicpage.h"
+#include "ui/topicspage.h"
 #include "ui/webchatview.h"
 
 #include <QAction>
@@ -21,7 +23,10 @@
 #include <QCommandLinkButton>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QItemSelectionModel>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -247,6 +252,11 @@ private slots:
     void restoreAndPermanentDeleteFromDeletedSection();
     void chatsDeletedOver30DaysAgoArePurgedOnStartup();
     void topicCreateRenameDeleteInSidebar();
+    void topicsOverviewListsOpensCreatesAndDeletes();
+    void topicPageSelectionAndNewChatInheritance();
+    void topicDialogDataPersistsAndContextMenuChatUsesTarget();
+    void topicChatsTabOpensChatsAndStartsNewChat();
+    void topicContextIsInjectedIntoGuiModelCalls();
     void topicAssignmentIsPersisted();
     void moveChatToTopicAndRemoveFromTopic();
     void pinAndTopicAreMutuallyExclusive();
@@ -1837,6 +1847,7 @@ void TestMainWindow::chatCycleRespectsSidebarSearchFilter() {
 // Ctrl+F (the "focusSearch" shortcut) focuses the sidebar's search field;
 // when the sidebar is hidden it is shown first. Any existing query text is
 // selected, so typing replaces it.
+// NOLINTBEGIN(clang-analyzer-cplusplus.NewDelete): Qt 6.8.2 QPointer false positive
 void TestMainWindow::ctrlFShowsSidebarAndFocusesSearch() {
     MainWindow window;
     window.show();
@@ -1863,6 +1874,7 @@ void TestMainWindow::ctrlFShowsSidebarAndFocusesSearch() {
     QVERIFY(sidebar->isVisible());
     QVERIFY(QApplication::focusWidget() == searchBox);
 }
+// NOLINTEND(clang-analyzer-cplusplus.NewDelete)
 
 int main(int argc, char *argv[]) {
     // MainWindow is a QWidget, so the test needs a QApplication; force the
@@ -2091,6 +2103,350 @@ void TestMainWindow::topicCreateRenameDeleteInSidebar() {
     QCOMPARE(sidebarSectionOf(window, id), QStringLiteral("date"));
     QVERIFY(sidebarHasSession(window, id));
     QVERIFY(window.sessionForTest(id)->topicId().isEmpty());
+}
+
+void TestMainWindow::topicsOverviewListsOpensCreatesAndDeletes() {
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const int initialCount = static_cast<int>(window.topicsForTest().size());
+    const QString first = window.createTopicForTest(QStringLiteral("Overview first"));
+    const QString second = window.createTopicForTest(QStringLiteral("Overview second"));
+    QVERIFY(!first.isEmpty());
+    QVERIFY(!second.isEmpty());
+    const QUuid chatId = window.currentSession()->id();
+    window.moveSessionToTopicForTest(chatId, first);
+
+    auto *overview = window.topicsPageForTest();
+    auto *detail = window.topicPageForTest();
+    auto *composerColumn = window.findChild<QWidget *>(QStringLiteral("composerColumn"));
+    auto *tree = window.findChild<QTreeWidget *>();
+    QVERIFY(overview);
+    QVERIFY(detail);
+    QVERIFY(composerColumn);
+    QVERIFY(tree);
+    auto *list = overview->findChild<QListWidget *>(QStringLiteral("topicsList"));
+    auto *open = overview->findChild<QPushButton *>(QStringLiteral("topicsOpenButton"));
+    auto *create = overview->findChild<QPushButton *>(QStringLiteral("topicsNewButton"));
+    auto *remove = overview->findChild<QPushButton *>(QStringLiteral("topicsDeleteButton"));
+    QVERIFY(list);
+    QVERIFY(open);
+    QVERIFY(create);
+    QVERIFY(remove);
+    const auto selectRow = [list](const QString &topicId) {
+        for (int i = 0; i < list->count(); ++i) {
+            if (list->item(i)->data(Qt::UserRole).toString() != topicId)
+                continue;
+            list->setCurrentRow(i);
+            return true;
+        }
+        return false;
+    };
+
+    emit tree->itemClicked(sectionItem(tree, QStringLiteral("topics")), 0);
+    QVERIFY(window.topicsOverviewActiveForTest());
+    QVERIFY(overview->isVisible());
+    QVERIFY(detail->isHidden());
+    QVERIFY(composerColumn->isHidden());
+    QCOMPARE(list->count(), initialCount + 2);
+
+    QVERIFY(selectRow(second));
+    open->click();
+    QCOMPARE(window.currentTopicIdForTest(), second);
+    QVERIFY(!window.topicsOverviewActiveForTest());
+    QVERIFY(detail->isVisible());
+    QVERIFY(overview->isHidden());
+
+    emit tree->itemClicked(sectionItem(tree, QStringLiteral("topics")), 0);
+    QVERIFY(window.topicsOverviewActiveForTest());
+    QVERIFY(selectRow(first));
+    remove->click();
+    QCOMPARE(static_cast<int>(window.topicsForTest().size()), initialCount + 1);
+    QCOMPARE(list->count(), initialCount + 1);
+    QVERIFY(!selectRow(first));
+    QVERIFY(window.topicsOverviewActiveForTest());
+    QVERIFY(overview->isVisible());
+    QVERIFY(window.sessionForTest(chatId));
+    QVERIFY(window.sessionForTest(chatId)->topicId().isEmpty());
+
+    bool dialogSeen = false;
+    QTimer::singleShot(0, &window, [&dialogSeen]() {
+        QWidget *dialog = QApplication::activeModalWidget();
+        if (!dialog)
+            return;
+        auto *name = dialog->findChild<QLineEdit *>(QStringLiteral("topicNameEdit"));
+        auto *createButton = dialog->findChild<QPushButton *>(QStringLiteral("topicCreateButton"));
+        if (!name || !createButton) {
+            dialog->close();
+            return;
+        }
+        dialogSeen = true;
+        name->setText(QStringLiteral("Created from overview"));
+        createButton->click();
+    });
+    QTimer failsafe;
+    failsafe.setSingleShot(true);
+    connect(&failsafe, &QTimer::timeout, &window, []() {
+        if (QWidget *dialog = QApplication::activeModalWidget())
+            dialog->close();
+    });
+    failsafe.start(5000);
+    create->click();
+    failsafe.stop();
+
+    QVERIFY(dialogSeen);
+    QCOMPARE(static_cast<int>(window.topicsForTest().size()), initialCount + 2);
+    const QString created = window.currentTopicIdForTest();
+    QVERIFY(!created.isEmpty());
+    QVERIFY(created != first);
+    QVERIFY(created != second);
+    QCOMPARE(window.topicsForTest().constLast().name, QStringLiteral("Created from overview"));
+    QVERIFY(!window.topicsOverviewActiveForTest());
+    QVERIFY(detail->isVisible());
+    QVERIFY(overview->isHidden());
+
+    const QString dbPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                           QStringLiteral("/okapi.sqlite");
+    {
+        ChatDatabase db;
+        QVERIFY(db.open(dbPath));
+        QVERIFY(!db.loadTopic(first).has_value());
+        QVERIFY(db.loadTopic(second).has_value());
+        QVERIFY(db.loadTopic(created).has_value());
+    }
+    window.deleteTopicForTest(created);
+    window.deleteTopicForTest(second);
+}
+
+void TestMainWindow::topicPageSelectionAndNewChatInheritance() {
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const QUuid initialId = window.currentSession()->id();
+    const QString topicId = window.createTopicForTest(QStringLiteral("Research"));
+    auto *page = window.topicPageForTest();
+    auto *composerColumn = window.findChild<QWidget *>(QStringLiteral("composerColumn"));
+    QVERIFY(page);
+    QVERIFY(composerColumn);
+
+    window.selectTopicForTest(topicId);
+    QVERIFY(!window.currentSession());
+    QCOMPARE(window.currentTopicIdForTest(), topicId);
+    QVERIFY(page->isVisible());
+    QVERIFY(!composerColumn->isVisible());
+    page->findChild<QPlainTextEdit *>(QStringLiteral("topicContextEdit"))
+        ->setPlainText(QStringLiteral("Unsaved topic context"));
+
+    window.startNewChat();
+    ChatSession *first = window.currentSession();
+    QVERIFY(first);
+    QCOMPARE(first->topicId(), topicId);
+    QVERIFY(window.currentTopicIdForTest().isEmpty());
+    QVERIFY(page->isHidden());
+    QVERIFY(composerColumn->isVisible());
+
+    const QString dbPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                           QStringLiteral("/okapi.sqlite");
+    {
+        ChatDatabase db;
+        QVERIFY(db.open(dbPath));
+        QCOMPARE(db.loadTopic(topicId)->context, QStringLiteral("Unsaved topic context"));
+        QCOMPARE(db.queryScalar(QStringLiteral("SELECT COUNT(*) FROM sessions WHERE id = '%1'")
+                                    .arg(first->id().toString(QUuid::WithoutBraces)))
+                     .toInt(),
+                 0);
+    }
+
+    window.startNewChat();
+    ChatSession *second = window.currentSession();
+    QVERIFY(second);
+    QVERIFY(second != first);
+    QCOMPARE(second->topicId(), topicId);
+
+    window.selectTopicForTest(topicId);
+    QVERIFY(page->isVisible());
+    window.renameTopicForTest(topicId, QStringLiteral("Science"));
+    QCOMPARE(page->findChild<QLabel *>(QStringLiteral("topicTitleLabel"))->text(),
+             QStringLiteral("Science"));
+    window.deleteTopicForTest(topicId);
+    QVERIFY(window.currentSession());
+    QVERIFY(window.currentTopicIdForTest().isEmpty());
+    QVERIFY(page->isHidden());
+    QVERIFY(composerColumn->isVisible());
+    QVERIFY(window.sessionForTest(initialId));
+}
+
+void TestMainWindow::topicDialogDataPersistsAndContextMenuChatUsesTarget() {
+    QTemporaryDir allowed;
+    QVERIFY(allowed.isValid());
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+
+    ImageAttachment image;
+    image.fileName = QStringLiteral("pixel.png");
+    image.data = QByteArrayLiteral("image");
+    FileAttachment file;
+    file.fileName = QStringLiteral("notes.txt");
+    file.extractedText = QStringLiteral("Dialog file text");
+    const QVector<TopicDirectory> directories{
+        {.path = QFileInfo(allowed.path()).canonicalFilePath(),
+         .hint = QStringLiteral("Dialog directory hint")}};
+    QString error;
+    const QString target = window.createTopicWithContextForTest(
+        QStringLiteral("Target"), QStringLiteral("Dialog context"), {image}, {file}, directories,
+        &error);
+    QVERIFY2(!target.isEmpty(), qPrintable(error));
+    const QString other = window.createTopicForTest(QStringLiteral("Other"));
+    QVERIFY(!other.isEmpty());
+
+    window.selectTopicForTest(other);
+    window.startNewChatInTopicForTest(target);
+    ChatSession *session = window.currentSession();
+    QVERIFY(session);
+    QCOMPARE(session->topicId(), target);
+    QVERIFY(window.currentTopicIdForTest().isEmpty());
+
+    const QString dbPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                           QStringLiteral("/okapi.sqlite");
+    {
+        ChatDatabase db;
+        QVERIFY(db.open(dbPath));
+        const auto stored = db.loadTopic(target);
+        QVERIFY(stored.has_value());
+        QCOMPARE(stored->context, QStringLiteral("Dialog context"));
+        QCOMPARE(stored->images.size(), 1);
+        QCOMPARE(stored->images.constFirst().data, QByteArrayLiteral("image"));
+        QCOMPARE(stored->files.size(), 1);
+        QCOMPARE(stored->files.constFirst().extractedText, QStringLiteral("Dialog file text"));
+        QCOMPARE(stored->directories.size(), 1);
+        QCOMPARE(stored->directories.constFirst().hint, QStringLiteral("Dialog directory hint"));
+        QCOMPARE(db.queryScalar(QStringLiteral("SELECT COUNT(*) FROM sessions WHERE id = '%1'")
+                                    .arg(session->id().toString(QUuid::WithoutBraces)))
+                     .toInt(),
+                 0);
+    }
+
+    window.deleteTopicForTest(other);
+    window.deleteTopicForTest(target);
+}
+
+void TestMainWindow::topicChatsTabOpensChatsAndStartsNewChat() {
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    const QString topicId = window.createTopicForTest(QStringLiteral("Target"));
+    const QString other = window.createTopicForTest(QStringLiteral("Other"));
+    QVERIFY(!topicId.isEmpty());
+    QVERIFY(!other.isEmpty());
+    window.startNewChatInTopicForTest(topicId);
+    ChatSession *existing = window.currentSession();
+    QVERIFY(existing);
+
+    window.selectTopicForTest(other);
+    window.selectTopicForTest(topicId);
+    auto *page = window.topicPageForTest();
+    auto *tabs = page->findChild<QTabWidget *>(QStringLiteral("topicTabs"));
+    auto *chats = page->findChild<QListWidget *>(QStringLiteral("topicChatsList"));
+    auto *open = page->findChild<QPushButton *>(QStringLiteral("topicOpenChatButton"));
+    auto *newChat = page->findChild<QPushButton *>(QStringLiteral("topicNewChatButton"));
+    QVERIFY(tabs);
+    QVERIFY(chats);
+    QVERIFY(open);
+    QVERIFY(newChat);
+    QCOMPARE(chats->count(), 1);
+    QCOMPARE(QUuid(chats->item(0)->data(Qt::UserRole).toString()), existing->id());
+
+    tabs->setCurrentIndex(2);
+    chats->setCurrentRow(0);
+    open->click();
+    QCOMPARE(window.currentSession()->id(), existing->id());
+    QVERIFY(page->isHidden());
+
+    window.selectTopicForTest(topicId);
+    tabs->setCurrentIndex(2);
+    newChat->click();
+    ChatSession *created = window.currentSession();
+    QVERIFY(created);
+    QVERIFY(created != existing);
+    QCOMPARE(created->topicId(), topicId);
+    QVERIFY(page->isHidden());
+
+    window.deleteTopicForTest(other);
+    window.deleteTopicForTest(topicId);
+}
+
+void TestMainWindow::topicContextIsInjectedIntoGuiModelCalls() {
+    QTemporaryDir allowed;
+    QVERIFY(allowed.isValid());
+    const QString filePath = allowed.filePath(QStringLiteral("topic.txt"));
+    {
+        QFile file(filePath);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QVERIFY(file.write(QByteArrayLiteral("GUI topic file text")) > 0);
+    }
+
+    MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto &registry = window.registryForTest();
+    auto &backend = registry.add(QStringLiteral("Topic backend"), BackendKind::Ollama);
+    backend.baseUrl = QStringLiteral("http://127.0.0.1:9");
+    backend.enabled = true;
+    registry.save();
+    window.builtinSettingsForTest().setReadDirectories({allowed.path()});
+    window.builtinSettingsForTest().setReadWriteDirectories({});
+
+    const QString topicId = window.createTopicForTest(QStringLiteral("GUI topic"));
+    window.selectTopicForTest(topicId);
+    auto *page = window.topicPageForTest();
+    page->findChild<QPlainTextEdit *>(QStringLiteral("topicContextEdit"))
+        ->setPlainText(QStringLiteral("GUI topic context"));
+    page->findChild<QPushButton *>(QStringLiteral("topicSaveContextButton"))->click();
+    QString error;
+    QVERIFY2(page->addFile(filePath, &error), qPrintable(error));
+    QVERIFY2(page->addDirectory(allowed.path(), QStringLiteral("GUI directory hint"), &error),
+             qPrintable(error));
+
+    window.startNewChat();
+    ChatSession *session = window.currentSession();
+    QVERIFY(session);
+    QCOMPARE(session->topicId(), topicId);
+    session->setBackendId(backend.id.toString());
+    session->setModel(QStringLiteral("mock-model"));
+    window.sendTextForTest(QStringLiteral("Question"));
+
+    const auto &messages = session->messages();
+    QCOMPARE(messages.size(), 3);
+    QCOMPARE(messages.constFirst().role, Role::System);
+    const Message &system = messages.constFirst();
+    QVERIFY(system.content.contains(QStringLiteral("GUI topic context")));
+    QVERIFY(system.content.contains(QStringLiteral("GUI directory hint")));
+    QVERIFY(system.content.contains(QFileInfo(allowed.path()).canonicalFilePath()));
+    QVERIFY(system.textForModel().contains(QStringLiteral("GUI topic file text")));
+    QCOMPARE(system.files.size(), 1);
+    QCOMPARE(std::ranges::count_if(
+                 messages, [](const Message &message) { return message.role == Role::System; }),
+             1);
+
+    const QString dbPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+                           QStringLiteral("/okapi.sqlite");
+    ChatDatabase db;
+    QVERIFY(db.open(dbPath));
+    const auto stored = db.messagesForSession(session->id().toString(QUuid::WithoutBraces));
+    QCOMPARE(std::ranges::count_if(stored,
+                                   [](const StoredMessage &message) {
+                                       return message.role == QLatin1String("user");
+                                   }),
+             1);
+    for (const StoredMessage &message : stored) {
+        QVERIFY(message.role != QLatin1String("system"));
+        QVERIFY(!message.content.contains(QStringLiteral("GUI topic context")));
+        QVERIFY(message.images.isEmpty());
+        QVERIFY(message.files.isEmpty());
+    }
+    db.close();
+    window.deleteTopicForTest(topicId);
 }
 
 // A topic assignment survives a restart: it is persisted in the database and

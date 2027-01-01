@@ -54,6 +54,8 @@ class Composer;
 class FollowUpPanel;
 class IBackend;
 class Sidebar;
+class TopicPage;
+class TopicsPage;
 
 // One in-flight model turn per chat: chats run in parallel, so the backend
 // instance and the streaming/tool-round bookkeeping live per session
@@ -116,6 +118,14 @@ public:
         onSessionsDropped(ids, section, topicId);
     }
     QString createTopicForTest(const QString &name) { return createTopic(name); }
+    QString createTopicWithContextForTest(const QString &name, const QString &context,
+                                          const QVector<ImageAttachment> &images,
+                                          const QVector<FileAttachment> &files,
+                                          const QVector<TopicDirectory> &directories,
+                                          QString *error = nullptr) {
+        return createTopic(name, context, images, files, directories, error);
+    }
+    void startNewChatInTopicForTest(const QString &topicId) { onTopicNewChatRequested(topicId); }
     void renameTopicForTest(const QString &topicId, const QString &name) {
         renameTopic(topicId, name);
     }
@@ -124,6 +134,11 @@ public:
     void markUnreadForTest(const QUuid &id) { m_unreadSessions.insert(id); }
     [[nodiscard]] ChatSession *sessionForTest(const QUuid &id) const;
     void selectSessionForTest(const QUuid &id) { onSessionSelected(id); }
+    void selectTopicForTest(const QString &topicId) { onTopicSelected(topicId); }
+    [[nodiscard]] QString currentTopicIdForTest() const { return m_currentTopicId; }
+    [[nodiscard]] TopicPage *topicPageForTest() const { return m_topicPage; }
+    [[nodiscard]] TopicsPage *topicsPageForTest() const { return m_topicsPage; }
+    [[nodiscard]] bool topicsOverviewActiveForTest() const { return m_topicsOverviewActive; }
     // Drives the streaming UI state of the current chat directly.
     void simulateStreamStartForTest();
     void simulateStreamFinishForTest();
@@ -169,6 +184,8 @@ private slots:
     // its search field (Ctrl+F by default).
     void focusSidebarSearch();
     void onSessionSelected(const QUuid &id);
+    void onTopicSelected(const QString &topicId);
+    void onTopicsOverviewSelected();
     // The sidebar's search field changed: runs the full-text search (chat
     // titles and message contents) in the database, pushes the matching
     // ids to the sidebar (which filters/highlights the tree) and forwards
@@ -227,6 +244,7 @@ private slots:
     void onSessionsDropped(const QList<QUuid> &ids, const QString &section, const QString &topicId);
     // Topic management (sidebar context menus on "Topic"/a topic).
     void onTopicCreateRequested();
+    void onTopicNewChatRequested(const QString &topicId);
     void onTopicRenameRequested(const QString &topicId);
     void onTopicDeleteRequested(const QString &topicId);
     // Selects the next (direction 1) or previous (direction -1) chat of the
@@ -292,7 +310,9 @@ private:
     void onStreamFinished(StreamContext *context, const QUuid &messageId);
     void onStreamFailed(StreamContext *context, const QUuid &messageId, const QString &error,
                         int httpStatus = 0);
-    void createSession(const QString &backendId = {}, const QString &model = {});
+    void createSession(const QString &backendId = {}, const QString &model = {},
+                       const QString &topicId = {});
+    [[nodiscard]] QString activeTopicId() const;
     // Moves a chat to the "Deleted" section (keeps it restorable).
     void softDeleteSession(const QUuid &id);
     // Applies a rename to a session and persists it (also used by tests).
@@ -302,7 +322,10 @@ private:
     void moveSessionToTopic(const QUuid &id, const QString &topicId);
     // Creates/renames/deletes a topic (context menus; the ForTest wrappers
     // above drive the same code paths). Returns the new topic's id.
-    QString createTopic(const QString &name);
+    QString createTopic(const QString &name, const QString &context = {},
+                        const QVector<ImageAttachment> &images = {},
+                        const QVector<FileAttachment> &files = {},
+                        const QVector<TopicDirectory> &directories = {}, QString *error = nullptr);
     void renameTopic(const QString &topicId, const QString &name);
     void deleteTopic(const QString &topicId);
     // Removes a chat completely (messages included) and cancels its turn.
@@ -451,6 +474,8 @@ private:
     // topics table.
     QVector<StoredTopic> m_topics;
     ChatSession *m_currentSession = nullptr;
+    QString m_currentTopicId;
+    bool m_topicsOverviewActive = false;
     QHash<QUuid, bool> m_browserVisibility;
     QHash<QUuid, FollowUpRequest> m_followUpRequests;
     // One in-flight model turn per chat, keyed by session id: chats run in
@@ -509,6 +534,8 @@ private:
 
     Sidebar *m_sidebar = nullptr;
     WebChatView *m_chatView = nullptr;
+    TopicPage *m_topicPage = nullptr;
+    TopicsPage *m_topicsPage = nullptr;
     Composer *m_composer = nullptr;
     FollowUpPanel *m_followUpPanel = nullptr;
     // Vertical splitter between chat area and composer column.

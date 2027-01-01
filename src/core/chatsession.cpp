@@ -91,6 +91,22 @@ void ChatSession::prependMessages(const QVector<Message> &messages) {
     m_messages = messages + m_messages;
 }
 
+void ChatSession::setSystemMessage(std::optional<Message> message) {
+    if (message) {
+        message->role = Role::System;
+        message->streaming = false;
+    }
+    if (!m_messages.isEmpty() && m_messages.constFirst().role == Role::System) {
+        if (message)
+            m_messages.first() = std::move(*message);
+        else
+            m_messages.removeFirst();
+        return;
+    }
+    if (message)
+        m_messages.prepend(std::move(*message));
+}
+
 void ChatSession::updateMessage(const QUuid &id, const QString &content, bool streaming) {
     for (auto &message : m_messages) {
         if (message.id == id) {

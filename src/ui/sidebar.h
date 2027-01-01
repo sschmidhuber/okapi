@@ -45,8 +45,8 @@ class ChatSession;
 // topic" (submenu listing the available topics), "Delete chat" — chats
 // inside a topic additionally offer "Remove from topic", deleted chats
 // offer "Restore"/"Permanently delete" (plus "Rename"/"Move to topic").
-// The "Topic" section header offers "New topic"; a topic offers "New
-// topic"/"Rename topic"/"Delete topic". Chats can also be dragged between
+// The "Topic" section header offers "New topic"; a topic offers "New Chat",
+// "New topic"/"Rename topic"/"Delete topic". Chats can also be dragged between
 // the top-level sections and topics (pinned/date/deleted/topic targets).
 class Sidebar : public QWidget {
     Q_OBJECT
@@ -64,6 +64,10 @@ public:
     void setTopics(const QVector<StoredTopic> &topics);
     void selectSession(const QUuid &id);
     [[nodiscard]] QUuid currentSessionId() const;
+    void selectTopic(const QString &topicId);
+    void selectTopicsOverview();
+    [[nodiscard]] QString currentTopicId() const { return m_selectedTopicId; }
+    [[nodiscard]] bool topicsOverviewSelected() const { return m_topicsOverviewSelected; }
 
     // Session ids of the current selection; a selected group header
     // contributes all of its descendant chats.
@@ -100,6 +104,8 @@ public:
 
 signals:
     void sessionSelected(const QUuid &id);
+    void topicSelected(const QString &topicId);
+    void topicsOverviewRequested();
     // Emitted with the deletable selected session ids (context menu or Delete
     // key); the main window soft-deletes them (they land in the "Deleted"
     // section) without asking for confirmation.
@@ -122,6 +128,7 @@ signals:
     void sessionsDropped(const QList<QUuid> &ids, const QString &section, const QString &topicId);
     // Topic management (context menu on "Topic" / a topic).
     void topicCreateRequested();
+    void topicNewChatRequested(const QString &topicId);
     void topicRenameRequested(const QString &topicId);
     void topicDeleteRequested(const QString &topicId);
     // Emitted whenever the search field changes (including when cleared);
@@ -130,6 +137,7 @@ signals:
 
 private:
     void rebuildTree();
+    void restoreSelection(const QUuid &current, const QString &currentTopic);
     // Search handling: the field's text changed; updates the query, emits
     // searchTextChanged() and rebuilds the (filtered) tree.
     void onSearchTextChanged(const QString &text);
@@ -191,6 +199,8 @@ private:
     // the selected chat does not lose it (resetting the search restores
     // the selection).
     QUuid m_selectedId;
+    QString m_selectedTopicId;
+    bool m_topicsOverviewSelected = false;
 };
 
 } // namespace okapi

@@ -13,6 +13,7 @@ set(OKAPI_TESTS
     tst_backendfactory
     tst_ollamabackend
     tst_openaiapibackend
+    tst_anthropicbackend
     tst_geminibackend
     tst_sseparser
     tst_chatdatabase
@@ -27,6 +28,7 @@ set(OKAPI_TESTS
     tst_sttconfig
     tst_sttregistry
     tst_systemprompt
+    tst_topiccontext
     tst_voiceinput
     tst_audiochunker
     tst_sttclient
@@ -78,6 +80,25 @@ add_executable(tst_followuppanel tst_followuppanel.cpp
 target_include_directories(tst_followuppanel PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_followuppanel PRIVATE okapi-core Qt6::Test Qt6::Widgets)
 add_test(NAME tst_followuppanel COMMAND tst_followuppanel)
+
+add_executable(tst_topicpage tst_topicpage.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/topicpage.cpp)
+target_include_directories(tst_topicpage PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_topicpage PRIVATE okapi-core Qt6::Test Qt6::Widgets)
+add_test(NAME tst_topicpage COMMAND tst_topicpage)
+
+add_executable(tst_topicspage tst_topicspage.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/topicspage.cpp)
+target_include_directories(tst_topicspage PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_topicspage PRIVATE okapi-core Qt6::Test Qt6::Widgets)
+add_test(NAME tst_topicspage COMMAND tst_topicspage)
+
+add_executable(tst_topicdialog tst_topicdialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/topicdialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/topicpage.cpp)
+target_include_directories(tst_topicdialog PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_topicdialog PRIVATE okapi-core Qt6::Test Qt6::Widgets)
+add_test(NAME tst_topicdialog COMMAND tst_topicdialog)
 
 add_executable(tst_modelpickerbutton tst_modelpickerbutton.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/modelpickerbutton.cpp)
@@ -199,6 +220,9 @@ add_executable(tst_mainwindow tst_mainwindow.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/chatdelegate.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/composer.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/composer.ui
+    ${CMAKE_SOURCE_DIR}/src/ui/topicdialog.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/topicpage.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/topicspage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/followuppanel.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/sidebar.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/backendpage.cpp

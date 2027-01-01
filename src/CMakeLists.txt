@@ -81,6 +81,8 @@ set(OKAPI_CORE_SOURCES
     core/sttregistry.cpp
     core/systemprompt.h
     core/systemprompt.cpp
+    core/topiccontext.h
+    core/topiccontext.cpp
     core/ttsconfig.h
     core/ttsconfig.cpp
     core/ttsregistry.h
@@ -256,6 +258,12 @@ set(OKAPI_UI_SOURCES
     ui/composer.h
     ui/composer.cpp
     ui/composer.ui
+    ui/topicdialog.h
+    ui/topicdialog.cpp
+    ui/topicpage.h
+    ui/topicpage.cpp
+    ui/topicspage.h
+    ui/topicspage.cpp
     ui/followuppanel.h
     ui/followuppanel.cpp
     ui/sidebar.h

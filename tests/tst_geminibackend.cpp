@@ -51,6 +51,7 @@ public:
 
     // Request target (path + query) of the most recently completed request.
     [[nodiscard]] QString lastRequestTarget() const { return m_lastTarget; }
+    [[nodiscard]] QJsonObject lastRequest() const { return m_lastRequest; }
 
 private:
     void respondIfComplete(QTcpSocket *socket) {
@@ -70,6 +71,7 @@ private:
 
         const QString requestLine = QString::fromLatin1(buffer.left(buffer.indexOf("\r\n")));
         m_lastTarget = requestLine.split(QLatin1Char(' ')).value(1);
+        m_lastRequest = QJsonDocument::fromJson(buffer.mid(headerEnd + 4, contentLength)).object();
         // Consume the parsed request so a keep-alive connection does not
         // re-report the previous request (see tst_openaiapibackend).
         buffer.remove(0, headerEnd + 4 + contentLength);
@@ -110,6 +112,7 @@ private:
     QByteArray m_rawContentType;
     QByteArray m_rawBody;
     QString m_lastTarget;
+    QJsonObject m_lastRequest;
 };
 
 BackendConfig geminiConfig(quint16 port) {
@@ -146,6 +149,7 @@ private slots:
     void sendMessageRequestsSseAndStreamsText();
     void httpErrorIsReportedAsFailure();
     void nonSseResponseStillFinishes();
+    void systemFilesAndImagesAreSerialized();
 
 private:
     FakeGeminiServer m_server;
@@ -214,6 +218,55 @@ void TestGeminiBackend::nonSseResponseStillFinishes() {
 
     QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 10000);
     QCOMPARE(tokenSpy.count(), 0);
+}
+
+void TestGeminiBackend::systemFilesAndImagesAreSerialized() {
+    QVERIFY(m_server.start());
+    m_server.setStreamEvents({geminiEvent(QStringLiteral("done"), QStringLiteral("STOP"))});
+
+    GeminiBackend backend(geminiConfig(m_server.port()));
+    ChatSession session;
+    session.appendMessage(Role::User, QStringLiteral("question"));
+    Message system;
+    system.content = QStringLiteral("Topic context");
+    FileAttachment file;
+    file.fileName = QStringLiteral("topic.txt");
+    file.extractedText = QStringLiteral("Topic file text");
+    system.files.append(file);
+    ImageAttachment image;
+    image.mimeType = QStringLiteral("image/png");
+    image.data = QByteArrayLiteral("topic-image");
+    system.images.append(image);
+    session.setSystemMessage(system);
+
+    QSignalSpy finishedSpy(&backend, &IBackend::finished);
+    backend.sendMessage(&session, QStringLiteral("gemini-test"));
+    QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 10000);
+
+    const QJsonObject request = m_server.lastRequest();
+    const QJsonArray systemParts = request.value(QStringLiteral("systemInstruction"))
+                                       .toObject()
+                                       .value(QStringLiteral("parts"))
+                                       .toArray();
+    QCOMPARE(systemParts.size(), 1);
+    const QString systemText =
+        systemParts.first().toObject().value(QStringLiteral("text")).toString();
+    QVERIFY(systemText.contains(QStringLiteral("Topic context")));
+    QVERIFY(systemText.contains(QStringLiteral("Topic file text")));
+    const QJsonArray contents = request.value(QStringLiteral("contents")).toArray();
+    QCOMPARE(contents.size(), 1);
+    const QJsonObject user = contents.first().toObject();
+    QCOMPARE(user.value(QStringLiteral("role")).toString(), QStringLiteral("user"));
+    const QJsonArray parts = user.value(QStringLiteral("parts")).toArray();
+    QCOMPARE(parts.size(), 2);
+    QCOMPARE(parts.at(0).toObject().value(QStringLiteral("text")).toString(),
+             QStringLiteral("question"));
+    const QJsonObject inlineData =
+        parts.at(1).toObject().value(QStringLiteral("inlineData")).toObject();
+    QCOMPARE(inlineData.value(QStringLiteral("mimeType")).toString(), QStringLiteral("image/png"));
+    QCOMPARE(inlineData.value(QStringLiteral("data")).toString(),
+             QString::fromLatin1(image.data.toBase64()));
+    QCOMPARE(session.messages().size(), 3);
 }
 
 QTEST_GUILESS_MAIN(TestGeminiBackend)

@@ -122,6 +122,7 @@ private slots:
     void reasoningIsNotSentBackInConversationHistory();
     void toolCallNameSurvivesArgumentDeltas();
     void toolImageIsSentAsUserContent();
+    void systemFilesAndImagesUseCompatibleRequestMessages();
 
 private:
     FakeOpenAiServer m_server;
@@ -391,6 +392,51 @@ void TestOpenAiApiBackend::toolImageIsSentAsUserContent() {
         part.value(QStringLiteral("image_url")).toObject().value(QStringLiteral("url")).toString();
     QVERIFY(imageUrl.startsWith(QStringLiteral("data:image/png;base64,")));
     QVERIFY(imageUrl.endsWith(QString::fromLatin1(image.data.toBase64())));
+}
+
+void TestOpenAiApiBackend::systemFilesAndImagesUseCompatibleRequestMessages() {
+    QVERIFY(m_server.start());
+    m_server.setStreamEvents({chunkJson(
+        QJsonObject{{QStringLiteral("content"), QStringLiteral("done")}}, QStringLiteral("stop"))});
+
+    OpenAiApiBackend backend(apiConfig(m_server.port()));
+    ChatSession session;
+    session.appendMessage(Role::User, QStringLiteral("question"));
+    Message system;
+    system.content = QStringLiteral("Topic context");
+    FileAttachment file;
+    file.fileName = QStringLiteral("topic.txt");
+    file.extractedText = QStringLiteral("Topic file text");
+    system.files.append(file);
+    ImageAttachment image;
+    image.mimeType = QStringLiteral("image/png");
+    image.data = QByteArrayLiteral("topic-image");
+    system.images.append(image);
+    session.setSystemMessage(system);
+
+    QSignalSpy finishedSpy(&backend, &IBackend::finished);
+    backend.sendMessage(&session, QStringLiteral("fake-model"));
+    QTRY_VERIFY_WITH_TIMEOUT(finishedSpy.count() >= 1, 10000);
+
+    const QJsonArray messages = m_server.lastRequest().value(QStringLiteral("messages")).toArray();
+    QCOMPARE(messages.size(), 3);
+    const QJsonObject systemMessage = messages.at(0).toObject();
+    QCOMPARE(systemMessage.value(QStringLiteral("role")).toString(), QStringLiteral("system"));
+    QVERIFY(systemMessage.value(QStringLiteral("content")).isString());
+    const QString systemText = systemMessage.value(QStringLiteral("content")).toString();
+    QVERIFY(systemText.contains(QStringLiteral("Topic context")));
+    QVERIFY(systemText.contains(QStringLiteral("Topic file text")));
+    const QJsonObject imageMessage = messages.at(1).toObject();
+    QCOMPARE(imageMessage.value(QStringLiteral("role")).toString(), QStringLiteral("user"));
+    const QJsonArray imageParts = imageMessage.value(QStringLiteral("content")).toArray();
+    QCOMPARE(imageParts.size(), 1);
+    QCOMPARE(imageParts.first().toObject().value(QStringLiteral("type")).toString(),
+             QStringLiteral("image_url"));
+    QCOMPARE(messages.at(2).toObject().value(QStringLiteral("role")).toString(),
+             QStringLiteral("user"));
+    QCOMPARE(messages.at(2).toObject().value(QStringLiteral("content")).toString(),
+             QStringLiteral("question"));
+    QCOMPARE(session.messages().size(), 3);
 }
 
 QTEST_GUILESS_MAIN(TestOpenAiApiBackend)

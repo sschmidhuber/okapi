@@ -9,6 +9,8 @@
 #include <QVariant>
 #include <QVector>
 
+#include <optional>
+
 #include "core/backendconfig.h"
 #include "core/imagemessage.h"
 #include "core/mcpserverconfig.h"
@@ -49,10 +51,19 @@ struct StoredModelUsage {
     QDateTime lastActivityAt;
 };
 
+struct TopicDirectory {
+    QString path;
+    QString hint;
+};
+
 // One user-created topic row (sidebar "Topic" section).
 struct StoredTopic {
     QString id;
     QString name;
+    QString context;
+    QVector<ImageAttachment> images;
+    QVector<FileAttachment> files;
+    QVector<TopicDirectory> directories;
 };
 
 struct StoredMessage {
@@ -146,6 +157,11 @@ public:
     bool setSessionTopic(const QString &sessionId, const QString &topicId);
     // Topics (sidebar "Topic" section), ordered by creation.
     [[nodiscard]] QVector<StoredTopic> loadTopics() const;
+    [[nodiscard]] std::optional<StoredTopic> loadTopic(const QString &topicId) const;
+    bool setTopicContext(const QString &topicId, const QString &context);
+    bool setTopicDirectories(const QString &topicId, const QVector<TopicDirectory> &directories);
+    bool setTopicAttachments(const QString &topicId, const QVector<ImageAttachment> &images,
+                             const QVector<FileAttachment> &files);
     bool insertTopic(const QString &topicId, const QString &name);
     bool renameTopic(const QString &topicId, const QString &name);
     // Deletes a topic; chats that were in it lose their topic assignment.

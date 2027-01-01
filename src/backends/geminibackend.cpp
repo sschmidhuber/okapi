@@ -33,6 +33,82 @@ QString geminiRole(Role role) {
     }
 }
 
+QJsonArray imagePartsForMessage(const Message &message) {
+    QJsonArray parts;
+    for (const auto &image : message.images) {
+        parts.append(QJsonObject{
+            {QStringLiteral("inlineData"),
+             QJsonObject{
+                 {QStringLiteral("mimeType"), image.mimeType},
+                 {QStringLiteral("data"), image.base64Data()},
+             }},
+        });
+    }
+    return parts;
+}
+
+QJsonArray partsForMessage(const Message &message) {
+    QJsonArray parts;
+    const QString text = message.textForModel();
+    if (!text.isEmpty())
+        parts.append(QJsonObject{{QStringLiteral("text"), text}});
+    for (const auto &part : imagePartsForMessage(message))
+        parts.append(part);
+    return parts;
+}
+
+struct ConversationData {
+    QString systemPrompt;
+    QJsonArray contents;
+};
+
+ConversationData buildConversation(const QVector<Message> &messages,
+                                   const QUuid &currentMessageId) {
+    ConversationData result;
+    QJsonArray pendingSystemImageParts;
+    for (const auto &message : messages) {
+        // Skip the assistant message currently being generated only while it is
+        // still empty (initial send); once it carries tool calls it must be
+        // part of the conversation, and tool-result messages appended after
+        // it must stay in the conversation as well.
+        if (message.id == currentMessageId && message.content.isEmpty() && !message.hasToolCalls())
+            continue;
+        if (!message.error.isEmpty())
+            continue;
+        if (message.role == Role::System) {
+            result.systemPrompt.append(message.textForModel()).append(QLatin1Char('\n'));
+            for (const auto &part : imagePartsForMessage(message))
+                pendingSystemImageParts.append(part);
+            continue;
+        }
+        if (!pendingSystemImageParts.isEmpty() && message.role != Role::User) {
+            result.contents.append(QJsonObject{
+                {QStringLiteral("role"), QStringLiteral("user")},
+                {QStringLiteral("parts"), pendingSystemImageParts},
+            });
+            pendingSystemImageParts = QJsonArray();
+        }
+        QJsonArray parts = partsForMessage(message);
+        for (const auto &part : pendingSystemImageParts)
+            parts.append(part);
+        pendingSystemImageParts = QJsonArray();
+        if (parts.isEmpty())
+            continue;
+        result.contents.append(QJsonObject{
+            {QStringLiteral("role"), geminiRole(message.role)},
+            {QStringLiteral("parts"), parts},
+        });
+    }
+    if (!pendingSystemImageParts.isEmpty()) {
+        result.contents.append(QJsonObject{
+            {QStringLiteral("role"), QStringLiteral("user")},
+            {QStringLiteral("parts"), pendingSystemImageParts},
+        });
+    }
+    result.systemPrompt = result.systemPrompt.trimmed();
+    return result;
+}
+
 } // namespace
 
 QStringList fallbackModels() {
@@ -96,55 +172,21 @@ void GeminiBackend::sendMessage(ChatSession *session, const QString &model,
     m_currentMessageId =
         beginAssistantMessage(session, continueMessageId, m_accumulated, m_accumulatedReasoning);
 
-    QString systemPrompt;
-    QJsonArray contents;
-    for (const auto &message : session->messages()) {
-        // Skip the assistant message currently being generated only while it is
-        // still empty (initial send); once it carries tool calls it must be
-        // part of the conversation, and tool-result messages appended after
-        // it must stay in the conversation as well.
-        if (message.id == m_currentMessageId && message.content.isEmpty() &&
-            !message.hasToolCalls())
-            continue;
-        if (!message.error.isEmpty())
-            continue;
-        if (message.role == Role::System) {
-            systemPrompt.append(message.content).append(QLatin1Char('\n'));
-            continue;
-        }
-        QJsonArray parts;
-        const QString text = message.textForModel();
-        if (!text.isEmpty())
-            parts.append(QJsonObject{{QStringLiteral("text"), text}});
-        for (const auto &image : message.images) {
-            parts.append(QJsonObject{
-                {QStringLiteral("inlineData"),
-                 QJsonObject{
-                     {QStringLiteral("mimeType"), image.mimeType},
-                     {QStringLiteral("data"), image.base64Data()},
-                 }},
-            });
-        }
-        if (parts.isEmpty())
-            continue;
-        contents.append(QJsonObject{
-            {QStringLiteral("role"), geminiRole(message.role)},
-            {QStringLiteral("parts"), parts},
-        });
-    }
-    systemPrompt = systemPrompt.trimmed();
+    const ConversationData conversation =
+        buildConversation(session->messages(), m_currentMessageId);
 
-    debugLogRequest(QStringLiteral("GeminiBackend"), contents);
+    debugLogRequest(QStringLiteral("GeminiBackend"), conversation.contents);
     QJsonObject payload{
-        {QStringLiteral("contents"), contents},
+        {QStringLiteral("contents"), conversation.contents},
     };
-    if (!systemPrompt.isEmpty()) {
-        payload.insert(QStringLiteral("systemInstruction"),
-                       QJsonObject{
-                           {QStringLiteral("parts"), QJsonArray{QJsonObject{
-                                                         {QStringLiteral("text"), systemPrompt},
-                                                     }}},
-                       });
+    if (!conversation.systemPrompt.isEmpty()) {
+        payload.insert(
+            QStringLiteral("systemInstruction"),
+            QJsonObject{
+                {QStringLiteral("parts"), QJsonArray{QJsonObject{
+                                              {QStringLiteral("text"), conversation.systemPrompt},
+                                          }}},
+            });
     }
 
     QUrl url(m_config.effectiveBaseUrl() + QStringLiteral("/models/") + model +
