@@ -24,8 +24,8 @@ package. DEB, RPM, and Windows builds verify the binary's version before packing
 The repository has a manually triggered workflow,
 [`.github/workflows/release.yml`](../.github/workflows/release.yml), that
 builds all six package formats. It is **not** part of the CI pipeline
-(`ci.yml` builds and tests the application and produces the Linux packages on
-every PR); trigger it from the GitHub UI:
+(`ci.yml` builds and tests the application and produces the Linux packages —
+DEB, RPM and Flatpak — on every PR); trigger it from the GitHub UI:
 **Actions → Release packages → Run workflow**.
 
 - The version defaults to the current UTC date (`YYYY.MM.DD`); override it
@@ -68,6 +68,11 @@ required `org.kde.Platform//6.10` / `org.kde.Sdk//6.10` runtimes and the
 `io.qt.qtwebengine.BaseApp//6.10` base app on first run (one-time
 download), so no manual setup is needed beyond `flatpak` and
 `flatpak-builder` themselves.
+
+The CI pipeline (`.github/workflows/ci.yml`) includes a `package-flatpak`
+job that builds the bundle on every PR and pushes to `main`, verifies the
+resulting `.flatpak` file exists and has a reasonable size, and uploads it
+as a workflow artifact (`okapi-flatpak-ci`).
 
 Everything happens in the **user** installation (`~/.local/share/flatpak`),
 which needs no privileges. Point `FLATPAK_INSTALLATION=system` at the

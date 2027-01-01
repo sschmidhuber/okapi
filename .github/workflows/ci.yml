@@ -184,6 +184,45 @@ jobs:
           path: dist/*.rpm
           if-no-files-found: error
 
+  package-flatpak:
+    name: Package Flatpak
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install flatpak and flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+
+      # The build script adds the Flathub remote and installs the KDE
+      # runtime, the Qt WebEngine base app and the build dependencies in
+      # the user installation on first run (one-time download).
+      - name: Build Flatpak bundle
+        run: packaging/flatpak/build-flatpak.sh 0.0.0-ci dist
+
+      - name: Verify bundle exists and is non-trivial
+        run: |
+          bundle="dist/dev.sschmidhuber.okapi-0.0.0-ci.flatpak"
+          if [ ! -f "$bundle" ]; then
+            echo "::error::Flatpak bundle not found: $bundle"
+            exit 1
+          fi
+          size=$(stat -c%s "$bundle")
+          echo "Bundle size: $size bytes"
+          if [ "$size" -lt 1000000 ]; then
+            echo "::error::Flatpak bundle is suspiciously small ($size bytes)"
+            exit 1
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: okapi-flatpak-ci
+          path: dist/*.flatpak
+          if-no-files-found: error
+
   web-lint:
     name: Web lint (ESLint/Stylelint/HTMLHint/Prettier)
     runs-on: ubuntu-latest
