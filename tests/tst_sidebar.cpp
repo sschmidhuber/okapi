@@ -224,6 +224,7 @@ private slots:
     void deleteKeyEmitsDeletableSelection();
     void selectSessionClearsMultiSelection();
     void topicSelectionIsExclusiveAndSurvivesRebuildsAndSearch();
+    void topicsHeaderClickOpensOverviewAndSurvivesRebuilds();
     void searchHighlightRendersWithoutRawMarkup();
     void searchFiltersTreeExpandsHitsAndHidesRest();
     void searchHighlightsTitleMatches();
@@ -1216,6 +1217,41 @@ void TestSidebar::topicSelectionIsExclusiveAndSurvivesRebuildsAndSearch() {
 
     sidebar.setTopics({StoredTopic{.id = QStringLiteral("t2"), .name = QStringLiteral("Work")}});
     QVERIFY(sidebar.currentTopicId().isEmpty());
+}
+
+void TestSidebar::topicsHeaderClickOpensOverviewAndSurvivesRebuilds() {
+    auto chat = makeSession(QStringLiteral("topic chat"), QDateTime::currentDateTime());
+    chat->setTopicId(QStringLiteral("t1"));
+    const QVector<ChatSession *> sessions{chat.get()};
+    const QVector<StoredTopic> topics{
+        StoredTopic{.id = QStringLiteral("t1"), .name = QStringLiteral("Research")}};
+    Sidebar sidebar;
+    auto *tree = sidebar.findChild<QTreeWidget *>();
+    QVERIFY(tree);
+    sidebar.setSessions(sessions);
+    sidebar.setTopics(topics);
+    QSignalSpy overviewSpy(&sidebar, &Sidebar::topicsOverviewRequested);
+    QSignalSpy topicSpy(&sidebar, &Sidebar::topicSelected);
+
+    emit tree->itemClicked(sectionItem(tree, QStringLiteral("topics")), 0);
+    QCOMPARE(overviewSpy.count(), 1);
+    QCOMPARE(topicSpy.count(), 0);
+    QVERIFY(sidebar.topicsOverviewSelected());
+    QVERIFY(sidebar.currentTopicId().isEmpty());
+    QVERIFY(sidebar.currentSessionId().isNull());
+
+    sidebar.setTopics(topics);
+    QVERIFY(sidebar.topicsOverviewSelected());
+    QCOMPARE(tree->currentItem(), sectionItem(tree, QStringLiteral("topics")));
+
+    emit tree->itemClicked(topicItem(tree, QStringLiteral("t1")), 0);
+    QVERIFY(!sidebar.topicsOverviewSelected());
+    QCOMPARE(topicSpy.count(), 1);
+    emit tree->itemClicked(sectionItem(tree, QStringLiteral("topics")), 0);
+    QCOMPARE(overviewSpy.count(), 2);
+    QVERIFY(sidebar.topicsOverviewSelected());
+    sidebar.selectSession(chat->id());
+    QVERIFY(!sidebar.topicsOverviewSelected());
 }
 
 // While a search is active, only the matching chats stay visible, the

@@ -216,6 +216,11 @@ and chats.
 
 ## Topic context
 
+Clicking the **Topic** section header opens an overview listing every topic.
+**Open selected** opens its detail page, **New topic** opens the creation
+dialog, and **Delete selected** removes the topic while preserving its chats
+and clearing only their topic assignment.
+
 Selecting a topic in the sidebar opens its **Topic context** page. The page
 stores a shared context text, file attachments, and directories with optional
 hints for the model. Context edits are saved with **Save context** and when

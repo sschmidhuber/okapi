@@ -241,14 +241,23 @@ Sidebar::Sidebar(QWidget *parent) : QWidget(parent) {
             return;
         if (item->data(0, kIsGroupRole).toBool()) {
             const QString topicId = item->data(0, kTopicIdRole).toString();
-            if (topicId.isEmpty())
+            if (topicId.isEmpty()) {
+                if (item->data(0, kSectionRole).toString() == QLatin1String("topics")) {
+                    m_selectedId = QUuid();
+                    m_selectedTopicId.clear();
+                    m_topicsOverviewSelected = true;
+                    emit topicsOverviewRequested();
+                }
                 return;
+            }
+            m_topicsOverviewSelected = false;
             m_selectedId = QUuid();
             m_selectedTopicId = topicId;
             emit topicSelected(topicId);
             return;
         }
         const QUuid id(item->data(0, kSessionIdRole).toString());
+        m_topicsOverviewSelected = false;
         m_selectedTopicId.clear();
         m_selectedId = id;
         emit sessionSelected(id);
@@ -584,11 +593,21 @@ void Sidebar::rebuildTree() {
             makeChatItem(deletedSection, session);
     }
 
-    if (!current.isNull())
-        selectSession(current);
-    else if (!currentTopic.isEmpty())
-        selectTopic(currentTopic);
+    restoreSelection(current, currentTopic);
     applyIndicators();
+}
+
+void Sidebar::restoreSelection(const QUuid &current, const QString &currentTopic) {
+    if (!current.isNull()) {
+        selectSession(current);
+        return;
+    }
+    if (!currentTopic.isEmpty()) {
+        selectTopic(currentTopic);
+        return;
+    }
+    if (m_topicsOverviewSelected)
+        selectTopicsOverview();
 }
 
 void Sidebar::addMoveToTopicSubmenu(QMenu *menu, const QUuid &chatId,
@@ -771,6 +790,7 @@ void Sidebar::selectSession(const QUuid &id) {
             m_tree->setAutoScroll(false);
             m_tree->setCurrentItem(item);
             m_tree->setAutoScroll(autoScroll);
+            m_topicsOverviewSelected = false;
             m_selectedTopicId.clear();
             m_selectedId = id;
             return;
@@ -790,8 +810,26 @@ void Sidebar::selectTopic(const QString &topicId) {
         m_tree->setAutoScroll(false);
         m_tree->setCurrentItem(item);
         m_tree->setAutoScroll(autoScroll);
+        m_topicsOverviewSelected = false;
         m_selectedId = QUuid();
         m_selectedTopicId = topicId;
+        return;
+    }
+}
+
+void Sidebar::selectTopicsOverview() {
+    for (int i = 0; i < m_tree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem *item = m_tree->topLevelItem(i);
+        if (item->data(0, kSessionIdRole).toString() != QLatin1String("topics"))
+            continue;
+        m_tree->clearSelection();
+        const bool autoScroll = m_tree->hasAutoScroll();
+        m_tree->setAutoScroll(false);
+        m_tree->setCurrentItem(item);
+        m_tree->setAutoScroll(autoScroll);
+        m_selectedId = QUuid();
+        m_selectedTopicId.clear();
+        m_topicsOverviewSelected = true;
         return;
     }
 }

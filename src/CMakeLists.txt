@@ -262,6 +262,8 @@ set(OKAPI_UI_SOURCES
     ui/topicdialog.cpp
     ui/topicpage.h
     ui/topicpage.cpp
+    ui/topicspage.h
+    ui/topicspage.cpp
     ui/followuppanel.h
     ui/followuppanel.cpp
     ui/sidebar.h

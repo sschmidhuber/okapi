@@ -87,6 +87,12 @@ target_include_directories(tst_topicpage PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(tst_topicpage PRIVATE okapi-core Qt6::Test Qt6::Widgets)
 add_test(NAME tst_topicpage COMMAND tst_topicpage)
 
+add_executable(tst_topicspage tst_topicspage.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/topicspage.cpp)
+target_include_directories(tst_topicspage PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(tst_topicspage PRIVATE okapi-core Qt6::Test Qt6::Widgets)
+add_test(NAME tst_topicspage COMMAND tst_topicspage)
+
 add_executable(tst_topicdialog tst_topicdialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/topicdialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/topicpage.cpp)
@@ -216,6 +222,7 @@ add_executable(tst_mainwindow tst_mainwindow.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/composer.ui
     ${CMAKE_SOURCE_DIR}/src/ui/topicdialog.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/topicpage.cpp
+    ${CMAKE_SOURCE_DIR}/src/ui/topicspage.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/followuppanel.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/sidebar.cpp
     ${CMAKE_SOURCE_DIR}/src/ui/backendpage.cpp

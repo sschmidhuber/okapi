@@ -55,6 +55,7 @@ class FollowUpPanel;
 class IBackend;
 class Sidebar;
 class TopicPage;
+class TopicsPage;
 
 // One in-flight model turn per chat: chats run in parallel, so the backend
 // instance and the streaming/tool-round bookkeeping live per session
@@ -136,6 +137,8 @@ public:
     void selectTopicForTest(const QString &topicId) { onTopicSelected(topicId); }
     [[nodiscard]] QString currentTopicIdForTest() const { return m_currentTopicId; }
     [[nodiscard]] TopicPage *topicPageForTest() const { return m_topicPage; }
+    [[nodiscard]] TopicsPage *topicsPageForTest() const { return m_topicsPage; }
+    [[nodiscard]] bool topicsOverviewActiveForTest() const { return m_topicsOverviewActive; }
     // Drives the streaming UI state of the current chat directly.
     void simulateStreamStartForTest();
     void simulateStreamFinishForTest();
@@ -182,6 +185,7 @@ private slots:
     void focusSidebarSearch();
     void onSessionSelected(const QUuid &id);
     void onTopicSelected(const QString &topicId);
+    void onTopicsOverviewSelected();
     // The sidebar's search field changed: runs the full-text search (chat
     // titles and message contents) in the database, pushes the matching
     // ids to the sidebar (which filters/highlights the tree) and forwards
@@ -471,6 +475,7 @@ private:
     QVector<StoredTopic> m_topics;
     ChatSession *m_currentSession = nullptr;
     QString m_currentTopicId;
+    bool m_topicsOverviewActive = false;
     QHash<QUuid, bool> m_browserVisibility;
     QHash<QUuid, FollowUpRequest> m_followUpRequests;
     // One in-flight model turn per chat, keyed by session id: chats run in
@@ -530,6 +535,7 @@ private:
     Sidebar *m_sidebar = nullptr;
     WebChatView *m_chatView = nullptr;
     TopicPage *m_topicPage = nullptr;
+    TopicsPage *m_topicsPage = nullptr;
     Composer *m_composer = nullptr;
     FollowUpPanel *m_followUpPanel = nullptr;
     // Vertical splitter between chat area and composer column.

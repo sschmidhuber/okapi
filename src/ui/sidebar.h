@@ -65,7 +65,9 @@ public:
     void selectSession(const QUuid &id);
     [[nodiscard]] QUuid currentSessionId() const;
     void selectTopic(const QString &topicId);
+    void selectTopicsOverview();
     [[nodiscard]] QString currentTopicId() const { return m_selectedTopicId; }
+    [[nodiscard]] bool topicsOverviewSelected() const { return m_topicsOverviewSelected; }
 
     // Session ids of the current selection; a selected group header
     // contributes all of its descendant chats.
@@ -103,6 +105,7 @@ public:
 signals:
     void sessionSelected(const QUuid &id);
     void topicSelected(const QString &topicId);
+    void topicsOverviewRequested();
     // Emitted with the deletable selected session ids (context menu or Delete
     // key); the main window soft-deletes them (they land in the "Deleted"
     // section) without asking for confirmation.
@@ -134,6 +137,7 @@ signals:
 
 private:
     void rebuildTree();
+    void restoreSelection(const QUuid &current, const QString &currentTopic);
     // Search handling: the field's text changed; updates the query, emits
     // searchTextChanged() and rebuilds the (filtered) tree.
     void onSearchTextChanged(const QString &text);
@@ -196,6 +200,7 @@ private:
     // the selection).
     QUuid m_selectedId;
     QString m_selectedTopicId;
+    bool m_topicsOverviewSelected = false;
 };
 
 } // namespace okapi
