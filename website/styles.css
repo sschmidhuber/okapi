@@ -392,9 +392,10 @@ p {
 .hero-grid {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
+  width: min(1392px, calc(100% - 48px));
+  grid-template-columns: minmax(0, 0.556fr) minmax(0, 1fr);
   align-items: center;
-  gap: 64px;
+  gap: 48px;
   padding-block: 92px 86px;
 }
 
@@ -1460,7 +1461,7 @@ code {
   }
 
   .app-preview {
-    width: min(100%, 720px);
+    width: min(100%, 1080px);
     margin-inline: auto;
   }
 
