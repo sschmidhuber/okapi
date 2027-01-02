@@ -98,6 +98,7 @@
             <div class="preview-glow"></div>
             <a
               class="hero-screenshot"
+              data-screenshot
               href="assets/screenshots/okapi-chat.png"
               aria-label="Open full-size screenshot of the Okapi chat workspace"
             >
@@ -297,6 +298,7 @@
             <figure class="screenshot-card">
               <a
                 class="screenshot-link"
+                data-screenshot
                 href="assets/screenshots/okapi-chat.png"
                 aria-label="Open full-size screenshot of the Okapi chat workspace"
               >
@@ -318,6 +320,7 @@
             <figure class="screenshot-card">
               <a
                 class="screenshot-link"
+                data-screenshot
                 href="assets/screenshots/okapi-markdown-math.png"
                 aria-label="Open full-size screenshot of Markdown and math rendering in Okapi"
               >
@@ -559,6 +562,26 @@ cmake --build build
         <span>Licensed under GPL-3.0-or-later</span>
       </div>
     </footer>
+    <dialog
+      class="screenshot-dialog"
+      id="screenshot-dialog"
+      aria-label="Full-screen screenshot"
+      data-screenshot-dialog
+    >
+      <button
+        class="screenshot-dialog-close"
+        type="button"
+        aria-label="Close full-screen screenshot"
+        aria-controls="screenshot-dialog"
+        data-screenshot-close
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m6 6 12 12M18 6 6 18"></path>
+        </svg>
+        <span>Close</span>
+      </button>
+      <div class="screenshot-dialog-content" data-screenshot-content></div>
+    </dialog>
     <div class="sr-only" aria-live="polite" data-copy-status></div>
   </body>
 </html>

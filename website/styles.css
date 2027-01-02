@@ -498,6 +498,7 @@ p {
   display: block;
   overflow: hidden;
   border-radius: 18px;
+  cursor: zoom-in;
   transition:
     border-color 200ms ease,
     box-shadow 200ms ease;
@@ -879,6 +880,7 @@ p {
 .screenshot-link {
   display: block;
   overflow: hidden;
+  cursor: zoom-in;
   transition:
     transform 200ms ease,
     box-shadow 200ms ease,
@@ -906,6 +908,88 @@ p {
   color: var(--muted);
   font-size: 14px;
   line-height: 1.65;
+}
+
+body.screenshot-dialog-open {
+  overflow: hidden;
+}
+
+.screenshot-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: #171310;
+  color: white;
+}
+
+.screenshot-dialog::backdrop {
+  background: #171310;
+}
+
+.screenshot-dialog[open] {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.screenshot-dialog-content {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 76px 24px 24px;
+}
+
+.screenshot-dialog-image {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.screenshot-dialog-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 1;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid #6f675f;
+  border-radius: 999px;
+  background: var(--dark);
+  color: white;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.screenshot-dialog-close:hover {
+  border-color: #df9a7f;
+  background: var(--dark-raised);
+}
+
+.screenshot-dialog-close:focus-visible {
+  outline-color: white;
+}
+
+.screenshot-dialog-close svg {
+  width: 18px;
+  height: 18px;
 }
 
 .workflow {
@@ -1601,6 +1685,15 @@ code {
 }
 
 @media (max-width: 520px) {
+  .screenshot-dialog-content {
+    padding: 72px 12px 12px;
+  }
+
+  .screenshot-dialog-close {
+    top: 12px;
+    right: 12px;
+  }
+
   .hero-actions {
     align-items: stretch;
     flex-direction: column;

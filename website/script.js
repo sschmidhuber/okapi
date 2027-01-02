@@ -37,6 +37,54 @@ if (navToggle && navigation) {
   });
 }
 
+const screenshotDialog = document.querySelector('[data-screenshot-dialog]');
+const screenshotContent = document.querySelector('[data-screenshot-content]');
+const screenshotClose = document.querySelector('[data-screenshot-close]');
+let activeScreenshotLink = null;
+
+function closeScreenshot() {
+  if (screenshotDialog && screenshotDialog.open) {
+    screenshotDialog.close();
+  }
+}
+
+if (screenshotDialog && screenshotContent && screenshotClose) {
+  document.querySelectorAll('[data-screenshot]').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      const thumbnail = link.querySelector('img');
+      if (!thumbnail || typeof screenshotDialog.showModal !== 'function') {
+        return;
+      }
+
+      event.preventDefault();
+      activeScreenshotLink = link;
+      const image = document.createElement('img');
+      image.className = 'screenshot-dialog-image';
+      image.src = link.href;
+      image.alt = thumbnail.alt;
+      screenshotContent.replaceChildren(image);
+      screenshotDialog.showModal();
+      document.body.classList.add('screenshot-dialog-open');
+      screenshotClose.focus();
+    });
+  });
+
+  screenshotClose.addEventListener('click', closeScreenshot);
+  screenshotDialog.addEventListener('click', (event) => {
+    if (event.target === screenshotDialog || event.target === screenshotContent) {
+      closeScreenshot();
+    }
+  });
+  screenshotDialog.addEventListener('close', () => {
+    document.body.classList.remove('screenshot-dialog-open');
+    screenshotContent.replaceChildren();
+    if (activeScreenshotLink) {
+      activeScreenshotLink.focus();
+      activeScreenshotLink = null;
+    }
+  });
+}
+
 async function copyText(text) {
   if (navigator.clipboard && window.isSecureContext) {
     return navigator.clipboard.writeText(text);
